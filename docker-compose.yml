@@ -1,11 +1,15 @@
 services:
-  redis:
-    image: redis:7-alpine
-    container_name: lumedu-redis
+  postgres:
+    image: postgres:16-alpine
+    container_name: lumedu-postgres
+    environment:
+      POSTGRES_USER: lumedu_user
+      POSTGRES_PASSWORD: lumedu_pass
+      POSTGRES_DB: lumedu
     ports:
-      - "6379:6379"
+      - "5432:5432"
     volumes:
-      - redis_data:/data
-    command: redis-server --appendonly yes
+      - postgres_data:/var/lib/postgresql/data
+
 volumes:
-  redis_data:
+  postgres_data:
