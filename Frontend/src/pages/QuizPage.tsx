@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDsa } from '../context/DsaContext';
 
 export interface DomandaQuiz {
   id: string;
@@ -29,6 +30,7 @@ const domandeIniziali: DomandaQuiz[] = [
 ];
 
 export function QuizPage() {
+  const { leggiTesto } = useDsa();
   const [domande] = useState<DomandaQuiz[]>(domandeIniziali);
   const [risposteSelezionate, setRisposteSelezionate] = useState<Record<string, number>>({});
   const [verificato, setVerificato] = useState<boolean>(false);
@@ -39,6 +41,13 @@ export function QuizPage() {
       ...precedenti,
       [idDomanda]: indiceOpzione,
     }));
+  };
+
+  const ascoltaDomanda = (domanda: DomandaQuiz) => {
+    const elencoOpzioni = domanda.opzioni
+      .map((opzione, indice) => `Opzione ${indice + 1}: ${opzione}`)
+      .join('. ');
+    leggiTesto(`${domanda.testo}. ${elencoOpzioni}`);
   };
 
   const punteggio = domande.reduce((totale, domanda) => {
@@ -91,18 +100,45 @@ export function QuizPage() {
               lineHeight: 'var(--dsa-line-height, 1.6)',
             }}
           >
-            <span
+            <div
               style={{
-                fontSize: '0.8rem',
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                color: '#2563eb',
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '12px',
+                marginBottom: '12px',
               }}
             >
-              Domanda {indiceDomanda + 1} · {domanda.materia}
-            </span>
+              <span
+                style={{
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  color: '#2563eb',
+                }}
+              >
+                Domanda {indiceDomanda + 1} · {domanda.materia}
+              </span>
 
-            <h2 style={{ marginTop: '8px', fontSize: '1.15rem' }}>{domanda.testo}</h2>
+              <button
+                type="button"
+                onClick={() => ascoltaDomanda(domanda)}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '6px',
+                  border: '1px solid #059669',
+                  backgroundColor: '#059669',
+                  color: '#ffffff',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Ascolta domanda
+              </button>
+            </div>
+
+            <h2 style={{ marginTop: 0, fontSize: '1.15rem' }}>{domanda.testo}</h2>
 
             <div style={{ display: 'grid', gap: '10px' }}>
               {domanda.opzioni.map((opzione, indiceOpzione) => {
