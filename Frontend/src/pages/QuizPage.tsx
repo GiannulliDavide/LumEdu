@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import type { FormEvent } from 'react';
 import { useDsa } from '../context/DsaContext';
+import { useAuth } from '../context/AuthContext';
 
 export interface DomandaQuiz {
   id: string;
@@ -31,9 +33,19 @@ const domandeIniziali: DomandaQuiz[] = [
 
 export function QuizPage() {
   const { leggiTesto } = useDsa();
-  const [domande] = useState<DomandaQuiz[]>(domandeIniziali);
+  const { ruolo } = useAuth();
+
+  const [domande, setDomande] = useState<DomandaQuiz[]>(domandeIniziali);
   const [risposteSelezionate, setRisposteSelezionate] = useState<Record<string, number>>({});
   const [verificato, setVerificato] = useState<boolean>(false);
+
+  const [materiaNuova, setMateriaNuova] = useState('Scienze');
+  const [testoNuovo, setTestoNuovo] = useState('');
+  const [opzione1, setOpzione1] = useState('');
+  const [opzione2, setOpzione2] = useState('');
+  const [opzione3, setOpzione3] = useState('');
+  const [indiceCorrettoNuovo, setIndiceCorrettoNuovo] = useState<number>(0);
+  const [spiegazioneNuova, setSpiegazioneNuova] = useState('');
 
   const selezionaRisposta = (idDomanda: string, indiceOpzione: number) => {
     if (verificato) return;
@@ -53,6 +65,28 @@ export function QuizPage() {
   const ripetiQuiz = () => {
     setRisposteSelezionate({});
     setVerificato(false);
+  };
+
+  const aggiungiDomanda = (evento: FormEvent) => {
+    evento.preventDefault();
+    if (!testoNuovo.trim() || !opzione1.trim() || !opzione2.trim() || !opzione3.trim()) return;
+
+    const nuovaDomanda: DomandaQuiz = {
+      id: `quiz-${Date.now()}`,
+      materia: materiaNuova.trim() || 'Generale',
+      testo: testoNuovo.trim(),
+      opzioni: [opzione1.trim(), opzione2.trim(), opzione3.trim()],
+      indiceCorretto: indiceCorrettoNuovo,
+      spiegazione: spiegazioneNuova.trim() || 'Rivedi la spiegazione nella lezione collegata.',
+    };
+
+    setDomande([...domande, nuovaDomanda]);
+    setTestoNuovo('');
+    setOpzione1('');
+    setOpzione2('');
+    setOpzione3('');
+    setIndiceCorrettoNuovo(0);
+    setSpiegazioneNuova('');
   };
 
   const punteggio = domande.reduce((totale, domanda) => {
@@ -88,6 +122,110 @@ export function QuizPage() {
           </strong>
         )}
       </div>
+
+      {ruolo === 'docente' && (
+        <form
+          onSubmit={aggiungiDomanda}
+          aria-label="Aggiungi nuova domanda al quiz"
+          style={{
+            backgroundColor: 'var(--bg-card, #ffffff)',
+            border: '2px solid #2563eb',
+            borderRadius: '12px',
+            padding: '20px',
+            display: 'grid',
+            gap: '12px',
+          }}
+        >
+          <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#2563eb' }}>
+            Inserisci nuova domanda (Area Docente)
+          </h2>
+
+          <div style={{ display: 'grid', gap: '10px', gridTemplateColumns: '1fr 2fr' }}>
+            <input
+              type="text"
+              placeholder="Materia (es. Scienze)"
+              value={materiaNuova}
+              onChange={(e) => setMateriaNuova(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
+            />
+
+            <input
+              type="text"
+              placeholder="Testo della domanda"
+              value={testoNuovo}
+              onChange={(e) => setTestoNuovo(e.target.value)}
+              required
+              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
+            />
+          </div>
+
+          <div style={{ display: 'grid', gap: '8px', gridTemplateColumns: '1fr 1fr 1fr' }}>
+            <input
+              type="text"
+              placeholder="Opzione 1"
+              value={opzione1}
+              onChange={(e) => setOpzione1(e.target.value)}
+              required
+              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
+            />
+
+            <input
+              type="text"
+              placeholder="Opzione 2"
+              value={opzione2}
+              onChange={(e) => setOpzione2(e.target.value)}
+              required
+              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
+            />
+
+            <input
+              type="text"
+              placeholder="Opzione 3"
+              value={opzione3}
+              onChange={(e) => setOpzione3(e.target.value)}
+              required
+              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
+            />
+          </div>
+
+          <div style={{ display: 'grid', gap: '10px', gridTemplateColumns: '1fr 2fr' }}>
+            <select
+              aria-label="Seleziona risposta corretta"
+              value={indiceCorrettoNuovo}
+              onChange={(e) => setIndiceCorrettoNuovo(Number(e.target.value))}
+              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
+            >
+              <option value={0}>Risposta corretta: Opzione 1</option>
+              <option value={1}>Risposta corretta: Opzione 2</option>
+              <option value={2}>Risposta corretta: Opzione 3</option>
+            </select>
+
+            <input
+              type="text"
+              placeholder="Breve spiegazione del feedback"
+              value={spiegazioneNuova}
+              onChange={(e) => setSpiegazioneNuova(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
+            />
+          </div>
+
+          <button
+            type="submit"
+            style={{
+              justifySelf: 'start',
+              padding: '8px 16px',
+              borderRadius: '6px',
+              border: 'none',
+              backgroundColor: '#2563eb',
+              color: '#ffffff',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Aggiungi domanda
+          </button>
+        </form>
+      )}
 
       {domande.map((domanda, indiceDomanda) => {
         const sceltaUtente = risposteSelezionate[domanda.id];
