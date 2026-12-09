@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useDsa } from '../context/DsaContext';
 
 export interface MessaggioChat {
   id: string;
@@ -29,6 +30,7 @@ const messaggiIniziali: MessaggioChat[] = [
 
 export function ChatPage() {
   const { ruolo, nomeUtente } = useAuth();
+  const { leggiTesto } = useDsa();
   const [messaggi, setMessaggi] = useState<MessaggioChat[]>(messaggiIniziali);
   const [nuovoTesto, setNuovoTesto] = useState('');
 
@@ -51,6 +53,10 @@ export function ChatPage() {
 
     setMessaggi([...messaggi, nuovoMessaggio]);
     setNuovoTesto('');
+  };
+
+  const ascoltaMessaggio = (msg: MessaggioChat) => {
+    leggiTesto(`${msg.autore} scrive: ${msg.testo}`);
   };
 
   return (
@@ -88,8 +94,10 @@ export function ChatPage() {
               <div
                 style={{
                   display: 'flex',
+                  flexWrap: 'wrap',
                   justifyContent: 'space-between',
                   alignItems: 'center',
+                  gap: '8px',
                   marginBottom: '6px',
                   fontSize: '0.85rem',
                 }}
@@ -97,7 +105,27 @@ export function ChatPage() {
                 <strong>
                   {msg.autore} ({isDocente ? 'Docente' : 'Studente'})
                 </strong>
-                <span style={{ opacity: 0.75 }}>{msg.orario}</span>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span style={{ opacity: 0.75 }}>{msg.orario}</span>
+                  <button
+                    type="button"
+                    onClick={() => ascoltaMessaggio(msg)}
+                    aria-label={`Ascolta messaggio di ${msg.autore}`}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #059669',
+                      backgroundColor: '#059669',
+                      color: '#ffffff',
+                      fontWeight: 600,
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Ascolta
+                  </button>
+                </div>
               </div>
               <p style={{ margin: 0 }}>{msg.testo}</p>
             </article>
