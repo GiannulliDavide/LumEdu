@@ -11,6 +11,8 @@ export function DsaToolbar() {
     setLineHeight,
     righelloAttivo,
     setRighelloAttivo,
+    leggiTesto,
+    fermaLettura,
   } = useDsa();
 
   const temi: { id: TemaDsa; label: string; colore: string }[] = [
@@ -18,6 +20,14 @@ export function DsaToolbar() {
     { id: 'azzurro', label: 'Azzurro', colore: '#e8f4f8' },
     { id: 'grigio', label: 'Grigio', colore: '#f0f2f5' },
   ];
+
+  const gestisciLetturaPagina = () => {
+    const contenitore = document.querySelector('main');
+    const testoDaLeggere = contenitore ? contenitore.innerText : document.body.innerText;
+    if (testoDaLeggere.trim()) {
+      leggiTesto(testoDaLeggere);
+    }
+  };
 
   return (
     <header
@@ -99,6 +109,40 @@ export function DsaToolbar() {
       >
         {righelloAttivo ? 'Righello: ON' : 'Righello: OFF'}
       </button>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <button
+          type="button"
+          onClick={gestisciLetturaPagina}
+          style={{
+            padding: '6px 12px',
+            borderRadius: '6px',
+            border: '1px solid #059669',
+            backgroundColor: '#059669',
+            color: '#ffffff',
+            cursor: 'pointer',
+            fontWeight: 600,
+          }}
+        >
+          Ascolta
+        </button>
+
+        <button
+          type="button"
+          onClick={fermaLettura}
+          style={{
+            padding: '6px 12px',
+            borderRadius: '6px',
+            border: '1px solid #dc2626',
+            backgroundColor: 'transparent',
+            color: '#dc2626',
+            cursor: 'pointer',
+            fontWeight: 600,
+          }}
+        >
+          Ferma
+        </button>
+      </div>
     </header>
   );
 }
