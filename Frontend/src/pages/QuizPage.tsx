@@ -30,54 +30,158 @@ const domandeIniziali: DomandaQuiz[] = [
 
 export function QuizPage() {
   const [domande] = useState<DomandaQuiz[]>(domandeIniziali);
+  const [risposteSelezionate, setRisposteSelezionate] = useState<Record<string, number>>({});
+  const [verificato, setVerificato] = useState<boolean>(false);
+
+  const selezionaRisposta = (idDomanda: string, indiceOpzione: number) => {
+    if (verificato) return;
+    setRisposteSelezionate((precedenti) => ({
+      ...precedenti,
+      [idDomanda]: indiceOpzione,
+    }));
+  };
+
+  const punteggio = domande.reduce((totale, domanda) => {
+    return risposteSelezionate[domanda.id] === domanda.indiceCorretto ? totale + 1 : totale;
+  }, 0);
 
   return (
     <section aria-labelledby="titolo-sez-quiz" style={{ display: 'grid', gap: '20px' }}>
-      <h1 id="titolo-sez-quiz" style={{ margin: 0, fontSize: '1.6rem' }}>
-        Quiz di Autovalutazione
-      </h1>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '12px',
+        }}
+      >
+        <h1 id="titolo-sez-quiz" style={{ margin: 0, fontSize: '1.6rem' }}>
+          Quiz di Autovalutazione
+        </h1>
 
-      {domande.map((domanda, indiceDomanda) => (
-        <article
-          key={domanda.id}
-          style={{
-            backgroundColor: 'var(--bg-card, #ffffff)',
-            border: '1px solid var(--border-color, #cbd5e1)',
-            borderRadius: '12px',
-            padding: '24px',
-            letterSpacing: 'var(--dsa-letter-spacing, 0.04em)',
-            lineHeight: 'var(--dsa-line-height, 1.6)',
-          }}
-        >
-          <span
+        {verificato && (
+          <strong
+            role="status"
             style={{
-              fontSize: '0.8rem',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              color: '#2563eb',
+              padding: '6px 14px',
+              borderRadius: '8px',
+              backgroundColor: 'rgba(37, 99, 235, 0.12)',
+              color: '#1d4ed8',
             }}
           >
-            Domanda {indiceDomanda + 1} · {domanda.materia}
-          </span>
+            Risultato: {punteggio} su {domande.length}
+          </strong>
+        )}
+      </div>
 
-          <h2 style={{ marginTop: '8px', fontSize: '1.15rem' }}>{domanda.testo}</h2>
+      {domande.map((domanda, indiceDomanda) => {
+        const sceltaUtente = risposteSelezionate[domanda.id];
+        const rispostaEsatta = sceltaUtente === domanda.indiceCorretto;
 
-          <div style={{ display: 'grid', gap: '10px' }}>
-            {domanda.opzioni.map((opzione, indiceOpzione) => (
+        return (
+          <article
+            key={domanda.id}
+            style={{
+              backgroundColor: 'var(--bg-card, #ffffff)',
+              border: '1px solid var(--border-color, #cbd5e1)',
+              borderRadius: '12px',
+              padding: '24px',
+              letterSpacing: 'var(--dsa-letter-spacing, 0.04em)',
+              lineHeight: 'var(--dsa-line-height, 1.6)',
+            }}
+          >
+            <span
+              style={{
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                color: '#2563eb',
+              }}
+            >
+              Domanda {indiceDomanda + 1} · {domanda.materia}
+            </span>
+
+            <h2 style={{ marginTop: '8px', fontSize: '1.15rem' }}>{domanda.testo}</h2>
+
+            <div style={{ display: 'grid', gap: '10px' }}>
+              {domanda.opzioni.map((opzione, indiceOpzione) => {
+                const selezionata = sceltaUtente === indiceOpzione;
+                let coloreBordo = selezionata ? '2px solid #2563eb' : '1px solid #94a3b8';
+
+                if (verificato) {
+                  if (indiceOpzione === domanda.indiceCorretto) {
+                    coloreBordo = '2px solid #059669';
+                  } else if (selezionata) {
+                    coloreBordo = '2px solid #dc2626';
+                  }
+                }
+
+                return (
+                  <button
+                    key={opzione}
+                    type="button"
+                    onClick={() => selezionaRisposta(domanda.id, indiceOpzione)}
+                    aria-pressed={selezionata}
+                    style={{
+                      textAlign: 'left',
+                      padding: '10px 14px',
+                      borderRadius: '8px',
+                      border: coloreBordo,
+                      backgroundColor: selezionata ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
+                      color: 'inherit',
+                      fontWeight: selezionata ? 700 : 500,
+                      cursor: verificato ? 'default' : 'pointer',
+                    }}
+                  >
+                    {indiceOpzione + 1}. {opzione}
+                  </button>
+                );
+              })}
+            </div>
+
+            {verificato && (
               <div
-                key={opzione}
                 style={{
-                  padding: '10px 14px',
+                  marginTop: '14px',
+                  padding: '12px',
                   borderRadius: '8px',
-                  border: '1px solid #94a3b8',
+                  backgroundColor: rispostaEsatta
+                    ? 'rgba(5, 150, 105, 0.12)'
+                    : 'rgba(220, 38, 38, 0.1)',
                 }}
               >
-                {indiceOpzione + 1}. {opzione}
+                <strong>
+                  {rispostaEsatta
+                    ? 'Risposta corretta! '
+                    : `Risposta da rivedere (corretta: ${domanda.opzioni[domanda.indiceCorretto]}). `}
+                </strong>
+                <span>{domanda.spiegazione}</span>
               </div>
-            ))}
-          </div>
-        </article>
-      ))}
+            )}
+          </article>
+        );
+      })}
+
+      {!verificato && (
+        <div>
+          <button
+            type="button"
+            onClick={() => setVerificato(true)}
+            style={{
+              padding: '10px 18px',
+              borderRadius: '8px',
+              border: 'none',
+              backgroundColor: '#2563eb',
+              color: '#ffffff',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Verifica risposte
+          </button>
+        </div>
+      )}
     </section>
   );
 }
