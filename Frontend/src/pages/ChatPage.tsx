@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import type { FormEvent } from 'react';
+import { useAuth } from '../context/AuthContext';
 
 export interface MessaggioChat {
   id: string;
@@ -26,7 +28,30 @@ const messaggiIniziali: MessaggioChat[] = [
 ];
 
 export function ChatPage() {
-  const [messaggi] = useState<MessaggioChat[]>(messaggiIniziali);
+  const { ruolo, nomeUtente } = useAuth();
+  const [messaggi, setMessaggi] = useState<MessaggioChat[]>(messaggiIniziali);
+  const [nuovoTesto, setNuovoTesto] = useState('');
+
+  const inviaMessaggio = (evento: FormEvent) => {
+    evento.preventDefault();
+    if (!nuovoTesto.trim()) return;
+
+    const orarioCorrente = new Date().toLocaleTimeString('it-IT', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const nuovoMessaggio: MessaggioChat = {
+      id: `msg-${Date.now()}`,
+      autore: nomeUtente,
+      ruolo,
+      testo: nuovoTesto.trim(),
+      orario: orarioCorrente,
+    };
+
+    setMessaggi([...messaggi, nuovoMessaggio]);
+    setNuovoTesto('');
+  };
 
   return (
     <section aria-labelledby="titolo-sez-chat" style={{ display: 'grid', gap: '20px' }}>
@@ -79,6 +104,40 @@ export function ChatPage() {
           );
         })}
       </div>
+
+      <form
+        onSubmit={inviaMessaggio}
+        aria-label="Scrivi un messaggio in chat"
+        style={{ display: 'flex', gap: '10px' }}
+      >
+        <input
+          type="text"
+          placeholder={`Scrivi come ${nomeUtente}...`}
+          value={nuovoTesto}
+          onChange={(e) => setNuovoTesto(e.target.value)}
+          style={{
+            flex: 1,
+            padding: '10px 14px',
+            borderRadius: '8px',
+            border: '1px solid #94a3b8',
+            fontFamily: 'inherit',
+          }}
+        />
+        <button
+          type="submit"
+          style={{
+            padding: '10px 18px',
+            borderRadius: '8px',
+            border: 'none',
+            backgroundColor: '#2563eb',
+            color: '#ffffff',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          Invia
+        </button>
+      </form>
     </section>
   );
 }
