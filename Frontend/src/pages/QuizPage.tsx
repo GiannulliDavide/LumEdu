@@ -50,6 +50,11 @@ export function QuizPage() {
     leggiTesto(`${domanda.testo}. ${elencoOpzioni}`);
   };
 
+  const ripetiQuiz = () => {
+    setRisposteSelezionate({});
+    setVerificato(false);
+  };
+
   const punteggio = domande.reduce((totale, domanda) => {
     return risposteSelezionate[domanda.id] === domanda.indiceCorretto ? totale + 1 : totale;
   }, 0);
@@ -199,8 +204,8 @@ export function QuizPage() {
         );
       })}
 
-      {!verificato && (
-        <div>
+      <div style={{ display: 'flex', gap: '12px' }}>
+        {!verificato ? (
           <button
             type="button"
             onClick={() => setVerificato(true)}
@@ -216,8 +221,24 @@ export function QuizPage() {
           >
             Verifica risposte
           </button>
-        </div>
-      )}
+        ) : (
+          <button
+            type="button"
+            onClick={ripetiQuiz}
+            style={{
+              padding: '10px 18px',
+              borderRadius: '8px',
+              border: '1px solid #2563eb',
+              backgroundColor: 'transparent',
+              color: 'inherit',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Riprova quiz
+          </button>
+        )}
+      </div>
     </section>
   );
 }
