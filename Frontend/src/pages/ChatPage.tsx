@@ -1,0 +1,84 @@
+import { useState } from 'react';
+
+export interface MessaggioChat {
+  id: string;
+  autore: string;
+  ruolo: 'studente' | 'docente';
+  testo: string;
+  orario: string;
+}
+
+const messaggiIniziali: MessaggioChat[] = [
+  {
+    id: 'msg-1',
+    autore: 'Prof.ssa Elena Bianchi',
+    ruolo: 'docente',
+    testo: 'Ciao! Se hai dubbi sulla lezione di Scienze o sulle frazioni, scrivimi pure qui.',
+    orario: '10:15',
+  },
+  {
+    id: 'msg-2',
+    autore: 'Marco Rossi',
+    ruolo: 'studente',
+    testo: 'Grazie professoressa! Ho riletto la scheda sulla fotosintesi con il righello ed è tutto chiaro.',
+    orario: '10:18',
+  },
+];
+
+export function ChatPage() {
+  const [messaggi] = useState<MessaggioChat[]>(messaggiIniziali);
+
+  return (
+    <section aria-labelledby="titolo-sez-chat" style={{ display: 'grid', gap: '20px' }}>
+      <h1 id="titolo-sez-chat" style={{ margin: 0, fontSize: '1.6rem' }}>
+        Chat di Supporto Didattico
+      </h1>
+
+      <div
+        role="log"
+        aria-label="Cronologia messaggi"
+        style={{
+          backgroundColor: 'var(--bg-card, #ffffff)',
+          border: '1px solid var(--border-color, #cbd5e1)',
+          borderRadius: '12px',
+          padding: '20px',
+          display: 'grid',
+          gap: '14px',
+          letterSpacing: 'var(--dsa-letter-spacing, 0.04em)',
+          lineHeight: 'var(--dsa-line-height, 1.6)',
+        }}
+      >
+        {messaggi.map((msg) => {
+          const isDocente = msg.ruolo === 'docente';
+          return (
+            <article
+              key={msg.id}
+              style={{
+                padding: '14px 16px',
+                borderRadius: '10px',
+                border: isDocente ? '1px solid #2563eb' : '1px solid #94a3b8',
+                backgroundColor: isDocente ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: '6px',
+                  fontSize: '0.85rem',
+                }}
+              >
+                <strong>
+                  {msg.autore} ({isDocente ? 'Docente' : 'Studente'})
+                </strong>
+                <span style={{ opacity: 0.75 }}>{msg.orario}</span>
+              </div>
+              <p style={{ margin: 0 }}>{msg.testo}</p>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
