@@ -6,16 +6,22 @@ export type Ruolo = 'studente' | 'docente';
 interface AuthContextType {
   ruolo: Ruolo;
   nomeUtente: string;
+  cambiaRuolo: (nuovoRuolo: Ruolo) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [ruolo] = useState<Ruolo>('studente');
-  const [nomeUtente] = useState<string>('Marco Rossi');
+  const [ruolo, setRuolo] = useState<Ruolo>('studente');
+  const [nomeUtente, setNomeUtente] = useState<string>('Marco Rossi');
+
+  const cambiaRuolo = (nuovoRuolo: Ruolo) => {
+    setRuolo(nuovoRuolo);
+    setNomeUtente(nuovoRuolo === 'studente' ? 'Marco Rossi' : 'Prof.ssa Elena Bianchi');
+  };
 
   return (
-    <AuthContext.Provider value={{ ruolo, nomeUtente }}>
+    <AuthContext.Provider value={{ ruolo, nomeUtente, cambiaRuolo }}>
       {children}
     </AuthContext.Provider>
   );
