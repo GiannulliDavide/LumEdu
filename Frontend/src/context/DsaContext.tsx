@@ -12,7 +12,6 @@ interface DsaContextType {
   righelloAttivo: boolean;
   setRighelloAttivo: (v: boolean) => void;
   leggiTesto: (testo: string) => void;
-  fermaLettura: () => void;
 }
 
 const DsaContext = createContext<DsaContextType | undefined>(undefined);
@@ -45,12 +44,6 @@ export function DsaProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const fermaLettura = () => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-  };
-
   return (
     <DsaContext.Provider
       value={{
@@ -63,7 +56,6 @@ export function DsaProvider({ children }: { children: ReactNode }) {
         righelloAttivo,
         setRighelloAttivo,
         leggiTesto,
-        fermaLettura,
       }}
     >
       {children}
