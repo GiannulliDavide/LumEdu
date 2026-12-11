@@ -94,30 +94,14 @@ export function QuizPage() {
   }, 0);
 
   return (
-    <section aria-labelledby="titolo-sez-quiz" style={{ display: 'grid', gap: '20px' }}>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '12px',
-        }}
-      >
-        <h1 id="titolo-sez-quiz" style={{ margin: 0, fontSize: '1.6rem' }}>
+    <section className="page-section" aria-labelledby="titolo-sez-quiz">
+      <div className="page-header">
+        <h1 id="titolo-sez-quiz" className="page-title">
           Quiz di Autovalutazione
         </h1>
 
         {verificato && (
-          <strong
-            role="status"
-            style={{
-              padding: '6px 14px',
-              borderRadius: '8px',
-              backgroundColor: 'rgba(37, 99, 235, 0.12)',
-              color: '#1d4ed8',
-            }}
-          >
+          <strong role="status" className="score-badge">
             Risultato: {punteggio} su {domande.length}
           </strong>
         )}
@@ -125,75 +109,66 @@ export function QuizPage() {
 
       {ruolo === 'docente' && (
         <form
+          className="teacher-form"
           onSubmit={aggiungiDomanda}
           aria-label="Aggiungi nuova domanda al quiz"
-          style={{
-            backgroundColor: 'var(--bg-card, #ffffff)',
-            border: '2px solid #2563eb',
-            borderRadius: '12px',
-            padding: '20px',
-            display: 'grid',
-            gap: '12px',
-          }}
         >
-          <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#2563eb' }}>
-            Inserisci nuova domanda (Area Docente)
-          </h2>
+          <h2 className="teacher-form-title">Inserisci nuova domanda (Area Docente)</h2>
 
-          <div style={{ display: 'grid', gap: '10px', gridTemplateColumns: '1fr 2fr' }}>
+          <div className="form-row-2">
             <input
               type="text"
+              className="form-input"
               placeholder="Materia (es. Scienze)"
               value={materiaNuova}
               onChange={(e) => setMateriaNuova(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
             />
 
             <input
               type="text"
+              className="form-input"
               placeholder="Testo della domanda"
               value={testoNuovo}
               onChange={(e) => setTestoNuovo(e.target.value)}
               required
-              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
             />
           </div>
 
-          <div style={{ display: 'grid', gap: '8px', gridTemplateColumns: '1fr 1fr 1fr' }}>
+          <div className="form-row-3">
             <input
               type="text"
+              className="form-input"
               placeholder="Opzione 1"
               value={opzione1}
               onChange={(e) => setOpzione1(e.target.value)}
               required
-              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
             />
 
             <input
               type="text"
+              className="form-input"
               placeholder="Opzione 2"
               value={opzione2}
               onChange={(e) => setOpzione2(e.target.value)}
               required
-              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
             />
 
             <input
               type="text"
+              className="form-input"
               placeholder="Opzione 3"
               value={opzione3}
               onChange={(e) => setOpzione3(e.target.value)}
               required
-              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
             />
           </div>
 
-          <div style={{ display: 'grid', gap: '10px', gridTemplateColumns: '1fr 2fr' }}>
+          <div className="form-row-2">
             <select
               aria-label="Seleziona risposta corretta"
+              className="form-select"
               value={indiceCorrettoNuovo}
               onChange={(e) => setIndiceCorrettoNuovo(Number(e.target.value))}
-              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
             >
               <option value={0}>Risposta corretta: Opzione 1</option>
               <option value={1}>Risposta corretta: Opzione 2</option>
@@ -202,28 +177,18 @@ export function QuizPage() {
 
             <input
               type="text"
+              className="form-input"
               placeholder="Breve spiegazione del feedback"
               value={spiegazioneNuova}
               onChange={(e) => setSpiegazioneNuova(e.target.value)}
-              style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #94a3b8' }}
             />
           </div>
 
-          <button
-            type="submit"
-            style={{
-              justifySelf: 'start',
-              padding: '8px 16px',
-              borderRadius: '6px',
-              border: 'none',
-              backgroundColor: '#2563eb',
-              color: '#ffffff',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            Aggiungi domanda
-          </button>
+          <div>
+            <button type="submit" className="btn btn-primary">
+              Aggiungi domanda
+            </button>
+          </div>
         </form>
       )}
 
@@ -232,86 +197,47 @@ export function QuizPage() {
         const rispostaEsatta = sceltaUtente === domanda.indiceCorretto;
 
         return (
-          <article
-            key={domanda.id}
-            style={{
-              backgroundColor: 'var(--bg-card, #ffffff)',
-              border: '1px solid var(--border-color, #cbd5e1)',
-              borderRadius: '12px',
-              padding: '24px',
-              letterSpacing: 'var(--dsa-letter-spacing, 0.04em)',
-              lineHeight: 'var(--dsa-line-height, 1.6)',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '12px',
-                marginBottom: '12px',
-              }}
-            >
-              <span
-                style={{
-                  fontSize: '0.8rem',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  color: '#2563eb',
-                }}
-              >
-                Domanda {indiceDomanda + 1} · {domanda.materia}
-              </span>
+          <article key={domanda.id} className="card">
+            <div className="card-header">
+              <div>
+                <span className="subject-tag">
+                  Domanda {indiceDomanda + 1} · {domanda.materia}
+                </span>
+                <h2 className="card-title">{domanda.testo}</h2>
+              </div>
 
               <button
                 type="button"
+                className="btn btn-audio"
                 onClick={() => ascoltaDomanda(domanda)}
-                style={{
-                  padding: '6px 14px',
-                  borderRadius: '6px',
-                  border: '1px solid #059669',
-                  backgroundColor: '#059669',
-                  color: '#ffffff',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
               >
                 Ascolta domanda
               </button>
             </div>
 
-            <h2 style={{ marginTop: 0, fontSize: '1.15rem' }}>{domanda.testo}</h2>
-
-            <div style={{ display: 'grid', gap: '10px' }}>
+            <div className="quiz-options">
               {domanda.opzioni.map((opzione, indiceOpzione) => {
                 const selezionata = sceltaUtente === indiceOpzione;
-                let coloreBordo = selezionata ? '2px solid #2563eb' : '1px solid #94a3b8';
+                let classeOpzione = 'quiz-option';
 
                 if (verificato) {
                   if (indiceOpzione === domanda.indiceCorretto) {
-                    coloreBordo = '2px solid #059669';
+                    classeOpzione += ' correct';
                   } else if (selezionata) {
-                    coloreBordo = '2px solid #dc2626';
+                    classeOpzione += ' wrong';
                   }
+                } else if (selezionata) {
+                  classeOpzione += ' selected';
                 }
 
                 return (
                   <button
                     key={opzione}
                     type="button"
+                    className={classeOpzione}
                     onClick={() => selezionaRisposta(domanda.id, indiceOpzione)}
                     aria-pressed={selezionata}
-                    style={{
-                      textAlign: 'left',
-                      padding: '10px 14px',
-                      borderRadius: '8px',
-                      border: coloreBordo,
-                      backgroundColor: selezionata ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
-                      color: 'inherit',
-                      fontWeight: selezionata ? 700 : 500,
-                      cursor: verificato ? 'default' : 'pointer',
-                    }}
+                    disabled={verificato}
                   >
                     {indiceOpzione + 1}. {opzione}
                   </button>
@@ -320,16 +246,7 @@ export function QuizPage() {
             </div>
 
             {verificato && (
-              <div
-                style={{
-                  marginTop: '14px',
-                  padding: '12px',
-                  borderRadius: '8px',
-                  backgroundColor: rispostaEsatta
-                    ? 'rgba(5, 150, 105, 0.12)'
-                    : 'rgba(220, 38, 38, 0.1)',
-                }}
-              >
+              <div className={`quiz-feedback ${rispostaEsatta ? 'correct' : 'wrong'}`}>
                 <strong>
                   {rispostaEsatta
                     ? 'Risposta corretta! '
@@ -342,36 +259,20 @@ export function QuizPage() {
         );
       })}
 
-      <div style={{ display: 'flex', gap: '12px' }}>
+      <div>
         {!verificato ? (
           <button
             type="button"
+            className="btn btn-primary"
             onClick={() => setVerificato(true)}
-            style={{
-              padding: '10px 18px',
-              borderRadius: '8px',
-              border: 'none',
-              backgroundColor: '#2563eb',
-              color: '#ffffff',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
           >
             Verifica risposte
           </button>
         ) : (
           <button
             type="button"
+            className="btn btn-outline"
             onClick={ripetiQuiz}
-            style={{
-              padding: '10px 18px',
-              borderRadius: '8px',
-              border: '1px solid #2563eb',
-              backgroundColor: 'transparent',
-              color: 'inherit',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
           >
             Riprova quiz
           </button>
