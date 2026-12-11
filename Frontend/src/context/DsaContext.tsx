@@ -5,10 +5,10 @@ import type { TemaDsa } from '../types/models';
 interface DsaContextType {
   tema: TemaDsa;
   setTema: (t: TemaDsa) => void;
-  letterSpacing: number;
-  setLetterSpacing: (v: number) => void;
-  lineHeight: number;
-  setLineHeight: (v: number) => void;
+  spaziaturaLettere: number;
+  setSpaziaturaLettere: (v: number) => void;
+  interlinea: number;
+  setInterlinea: (v: number) => void;
   righelloAttivo: boolean;
   setRighelloAttivo: (v: boolean) => void;
   leggiTesto: (testo: string) => void;
@@ -19,8 +19,8 @@ const DsaContext = createContext<DsaContextType | undefined>(undefined);
 
 export function DsaProvider({ children }: { children: ReactNode }) {
   const [tema, setTema] = useState<TemaDsa>('crema');
-  const [letterSpacing, setLetterSpacing] = useState<number>(0.04);
-  const [lineHeight, setLineHeight] = useState<number>(1.6);
+  const [spaziaturaLettere, setSpaziaturaLettere] = useState<number>(0.04);
+  const [interlinea, setInterlinea] = useState<number>(1.6);
   const [righelloAttivo, setRighelloAttivo] = useState<boolean>(false);
 
   useEffect(() => {
@@ -28,12 +28,12 @@ export function DsaProvider({ children }: { children: ReactNode }) {
   }, [tema]);
 
   useEffect(() => {
-    document.documentElement.style.setProperty('--dsa-letter-spacing', `${letterSpacing}em`);
-  }, [letterSpacing]);
+    document.documentElement.style.setProperty('--dsa-letter-spacing', `${spaziaturaLettere}em`);
+  }, [spaziaturaLettere]);
 
   useEffect(() => {
-    document.documentElement.style.setProperty('--dsa-line-height', `${lineHeight}`);
-  }, [lineHeight]);
+    document.documentElement.style.setProperty('--dsa-line-height', `${interlinea}`);
+  }, [interlinea]);
 
   const leggiTesto = (testo: string) => {
     if ('speechSynthesis' in window) {
@@ -56,10 +56,10 @@ export function DsaProvider({ children }: { children: ReactNode }) {
       value={{
         tema,
         setTema,
-        letterSpacing,
-        setLetterSpacing,
-        lineHeight,
-        setLineHeight,
+        spaziaturaLettere,
+        setSpaziaturaLettere,
+        interlinea,
+        setInterlinea,
         righelloAttivo,
         setRighelloAttivo,
         leggiTesto,

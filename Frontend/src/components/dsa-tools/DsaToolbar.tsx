@@ -1,148 +1,98 @@
 import { useDsa } from '../../context/DsaContext';
-import type { TemaDsa } from '../../types/models';
 
 export function DsaToolbar() {
   const {
     tema,
     setTema,
-    letterSpacing,
-    setLetterSpacing,
-    lineHeight,
-    setLineHeight,
+    spaziaturaLettere,
+    setSpaziaturaLettere,
+    interlinea,
+    setInterlinea,
     righelloAttivo,
     setRighelloAttivo,
-    leggiTesto,
     fermaLettura,
   } = useDsa();
 
-  const temi: { id: TemaDsa; label: string; colore: string }[] = [
-    { id: 'crema', label: 'Crema', colore: '#fdf6e3' },
-    { id: 'azzurro', label: 'Azzurro', colore: '#e8f4f8' },
-    { id: 'grigio', label: 'Grigio', colore: '#f0f2f5' },
-  ];
-
-  const gestisciLetturaPagina = () => {
-    const contenitore = document.querySelector('main');
-    const testoDaLeggere = contenitore ? contenitore.innerText : document.body.innerText;
-    if (testoDaLeggere.trim()) {
-      leggiTesto(testoDaLeggere);
-    }
-  };
-
   return (
-    <header
-      role="region"
-      aria-label="Strumenti compensativi DSA"
-      style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: '16px',
-        padding: '12px 20px',
-        backgroundColor: 'var(--bg-card, #ffffff)',
-        borderBottom: '1px solid var(--border-color, #cbd5e1)',
-        position: 'sticky',
-        top: 0,
-        zIndex: 100,
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Sfondo:</span>
-        {temi.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTema(t.id)}
-            aria-pressed={tema === t.id}
-            style={{
-              backgroundColor: t.colore,
-              color: '#1e293b',
-              border: tema === t.id ? '2px solid #2563eb' : '1px solid #94a3b8',
-              borderRadius: '6px',
-              padding: '4px 10px',
-              cursor: 'pointer',
-              fontWeight: tema === t.id ? 700 : 500,
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
+    <aside className="dsa-toolbar" aria-label="Strumenti compensativi DSA">
+      <div className="dsa-group">
+        <span className="dsa-label">Sfondo:</span>
+        <button
+          type="button"
+          className={`dsa-chip ${tema === 'crema' ? 'active' : ''}`}
+          aria-pressed={tema === 'crema'}
+          onClick={() => setTema('crema')}
+        >
+          Crema
+        </button>
+        <button
+          type="button"
+          className={`dsa-chip ${tema === 'azzurro' ? 'active' : ''}`}
+          aria-pressed={tema === 'azzurro'}
+          onClick={() => setTema('azzurro')}
+        >
+          Azzurro
+        </button>
+        <button
+          type="button"
+          className={`dsa-chip ${tema === 'grigio' ? 'active' : ''}`}
+          aria-pressed={tema === 'grigio'}
+          onClick={() => setTema('grigio')}
+        >
+          Grigio
+        </button>
       </div>
 
-      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem' }}>
-        <span>Lettere:</span>
+      <div className="dsa-group">
+        <label htmlFor="slider-spaziatura" className="dsa-label">
+          Spaziatura:
+        </label>
         <input
+          id="slider-spaziatura"
           type="range"
+          className="dsa-slider"
           min="0"
-          max="0.15"
-          step="0.01"
-          value={letterSpacing}
-          onChange={(e) => setLetterSpacing(Number(e.target.value))}
+          max="0.14"
+          step="0.02"
+          value={spaziaturaLettere}
+          onChange={(e) => setSpaziaturaLettere(Number(e.target.value))}
         />
-      </label>
+      </div>
 
-      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem' }}>
-        <span>Interlinea:</span>
+      <div className="dsa-group">
+        <label htmlFor="slider-interlinea" className="dsa-label">
+          Interlinea:
+        </label>
         <input
+          id="slider-interlinea"
           type="range"
+          className="dsa-slider"
           min="1.4"
-          max="2.4"
+          max="2.2"
           step="0.1"
-          value={lineHeight}
-          onChange={(e) => setLineHeight(Number(e.target.value))}
+          value={interlinea}
+          onChange={(e) => setInterlinea(Number(e.target.value))}
         />
-      </label>
+      </div>
 
-      <button
-        type="button"
-        onClick={() => setRighelloAttivo(!righelloAttivo)}
-        aria-pressed={righelloAttivo}
-        style={{
-          padding: '6px 12px',
-          borderRadius: '6px',
-          border: '1px solid #2563eb',
-          backgroundColor: righelloAttivo ? '#2563eb' : 'transparent',
-          color: righelloAttivo ? '#ffffff' : 'inherit',
-          cursor: 'pointer',
-          fontWeight: 600,
-        }}
-      >
-        {righelloAttivo ? 'Righello: ON' : 'Righello: OFF'}
-      </button>
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <div className="dsa-group">
         <button
           type="button"
-          onClick={gestisciLetturaPagina}
-          style={{
-            padding: '6px 12px',
-            borderRadius: '6px',
-            border: '1px solid #059669',
-            backgroundColor: '#059669',
-            color: '#ffffff',
-            cursor: 'pointer',
-            fontWeight: 600,
-          }}
+          className={`dsa-chip ${righelloAttivo ? 'active' : ''}`}
+          aria-pressed={righelloAttivo}
+          onClick={() => setRighelloAttivo(!righelloAttivo)}
         >
-          Ascolta
+          Righello: {righelloAttivo ? 'Attivo' : 'Disattivo'}
         </button>
 
         <button
           type="button"
+          className="btn btn-sm btn-outline"
           onClick={fermaLettura}
-          style={{
-            padding: '6px 12px',
-            borderRadius: '6px',
-            border: '1px solid #dc2626',
-            backgroundColor: 'transparent',
-            color: '#dc2626',
-            cursor: 'pointer',
-            fontWeight: 600,
-          }}
         >
-          Ferma
+          Ferma lettura
         </button>
       </div>
-    </header>
+    </aside>
   );
 }
