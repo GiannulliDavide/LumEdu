@@ -60,109 +60,57 @@ export function ChatPage() {
   };
 
   return (
-    <section aria-labelledby="titolo-sez-chat" style={{ display: 'grid', gap: '20px' }}>
-      <h1 id="titolo-sez-chat" style={{ margin: 0, fontSize: '1.6rem' }}>
-        Chat di Supporto Didattico
-      </h1>
+    <section className="page-section" aria-labelledby="titolo-sez-chat">
+      <div className="page-header">
+        <h1 id="titolo-sez-chat" className="page-title">
+          Chat di Supporto Didattico
+        </h1>
+      </div>
 
-      <div
-        role="log"
-        aria-label="Cronologia messaggi"
-        style={{
-          backgroundColor: 'var(--bg-card, #ffffff)',
-          border: '1px solid var(--border-color, #cbd5e1)',
-          borderRadius: '12px',
-          padding: '20px',
-          display: 'grid',
-          gap: '14px',
-          letterSpacing: 'var(--dsa-letter-spacing, 0.04em)',
-          lineHeight: 'var(--dsa-line-height, 1.6)',
-        }}
-      >
+      <div className="chat-log" role="log" aria-label="Cronologia messaggi">
         {messaggi.map((msg) => {
           const isDocente = msg.ruolo === 'docente';
           return (
             <article
               key={msg.id}
-              style={{
-                padding: '14px 16px',
-                borderRadius: '10px',
-                border: isDocente ? '1px solid #2563eb' : '1px solid #94a3b8',
-                backgroundColor: isDocente ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
-              }}
+              className={`chat-bubble ${isDocente ? 'docente' : ''}`}
             >
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '8px',
-                  marginBottom: '6px',
-                  fontSize: '0.85rem',
-                }}
-              >
+              <div className="chat-meta">
                 <strong>
                   {msg.autore} ({isDocente ? 'Docente' : 'Studente'})
                 </strong>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{ opacity: 0.75 }}>{msg.orario}</span>
+                <div className="dsa-group">
+                  <span>{msg.orario}</span>
                   <button
                     type="button"
+                    className="btn btn-sm btn-audio"
                     onClick={() => ascoltaMessaggio(msg)}
                     aria-label={`Ascolta messaggio di ${msg.autore}`}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid #059669',
-                      backgroundColor: '#059669',
-                      color: '#ffffff',
-                      fontWeight: 600,
-                      fontSize: '0.8rem',
-                      cursor: 'pointer',
-                    }}
                   >
                     Ascolta
                   </button>
                 </div>
               </div>
-              <p style={{ margin: 0 }}>{msg.testo}</p>
+              <p>{msg.testo}</p>
             </article>
           );
         })}
       </div>
 
       <form
+        className="chat-form"
         onSubmit={inviaMessaggio}
         aria-label="Scrivi un messaggio in chat"
-        style={{ display: 'flex', gap: '10px' }}
       >
         <input
           type="text"
+          className="form-input"
           placeholder={`Scrivi come ${nomeUtente}...`}
           value={nuovoTesto}
           onChange={(e) => setNuovoTesto(e.target.value)}
-          style={{
-            flex: 1,
-            padding: '10px 14px',
-            borderRadius: '8px',
-            border: '1px solid #94a3b8',
-            fontFamily: 'inherit',
-          }}
         />
-        <button
-          type="submit"
-          style={{
-            padding: '10px 18px',
-            borderRadius: '8px',
-            border: 'none',
-            backgroundColor: '#2563eb',
-            color: '#ffffff',
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
-        >
+        <button type="submit" className="btn btn-primary">
           Invia
         </button>
       </form>
