@@ -15,19 +15,12 @@ export default function App() {
   return (
     <AuthProvider>
       <DsaProvider>
-        <div
-          style={{
-            minHeight: '100vh',
-            backgroundColor: 'var(--bg-primary, #fdf6e3)',
-            color: 'var(--text-primary, #1e293b)',
-            transition: 'background-color 0.2s ease, color 0.2s ease',
-          }}
-        >
+        <div className="app-shell">
           <Navbar sezioneAttiva={sezioneAttiva} onCambiaSezione={setSezioneAttiva} />
           <DsaToolbar />
           <ReadingRuler />
 
-          <main style={{ maxWidth: '840px', margin: '32px auto', padding: '0 20px 48px' }}>
+          <main className="main-container">
             {sezioneAttiva === 'lezioni' && <LezioniPage />}
             {sezioneAttiva === 'quiz' && <QuizPage />}
             {sezioneAttiva === 'chat' && <ChatPage />}
