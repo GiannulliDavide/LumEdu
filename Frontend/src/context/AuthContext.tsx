@@ -46,6 +46,9 @@ interface AuthContextType {
     ruoloScelto: 'studente' | 'docente',
     nomeInserito?: string
   ) => EsitoOperazione;
+  cambiaIstitutoAttivo: (istitutoId: string) => void;
+  collegaNuovoIstituto: (emailSecondaria: string) => EsitoOperazione;
+  completaOnboardingStudente: () => void;
   cambiaRuolo: (nuovoRuolo: RuoloUtente) => void;
   esci: () => void;
 }
@@ -163,6 +166,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: true };
   };
 
+  const cambiaIstitutoAttivo = (istitutoId: string) => {
+    if (!utente) return;
+    if (!utente.istitutiCollegati.some((i) => i.id === istitutoId)) return;
+    salvaSessione({
+      ...utente,
+      istitutoAttivoId: istitutoId,
+    });
+  };
+
+  const collegaNuovoIstituto = (emailSecondaria: string): EsitoOperazione => {
+    if (!utente || utente.ruolo !== 'docente') {
+      return { ok: false, errore: 'Funzione riservata agli account docente.' };
+    }
+
+    const nuovoIst = trovaIstitutoDaEmail(emailSecondaria);
+    if (!nuovoIst) {
+      return {
+        ok: false,
+        errore: 'Il dominio inserito non corrisponde a nessun istituto registrato.',
+      };
+    }
+
+    if (utente.istitutiCollegati.some((i) => i.id === nuovoIst.id)) {
+      return { ok: false, errore: 'Questo istituto risulta già collegato al tuo profilo.' };
+    }
+
+    salvaSessione({
+      ...utente,
+      istitutiCollegati: [...utente.istitutiCollegati, nuovoIst],
+      istitutoAttivoId: nuovoIst.id,
+      materiePerIstituto: {
+        ...utente.materiePerIstituto,
+        [nuovoIst.id]: recuperaMaterieDocente(nuovoIst.id),
+      },
+    });
+
+    return { ok: true };
+  };
+
+  const completaOnboardingStudente = () => {
+    if (!utente || !utente.figliAssociati) return;
+    const aggiornati = utente.figliAssociati.map((f) =>
+      f.id === utente.figlioAttivoId ? { ...f, onboardingCompletato: true } : f
+    );
+    salvaSessione({
+      ...utente,
+      figliAssociati: aggiornati,
+    });
+  };
+
   const esci = () => {
     salvaSessione(null);
   };
@@ -210,6 +263,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         materieAttive,
         figlioAttivo,
         accediIstituzionale,
+        cambiaIstitutoAttivo,
+        collegaNuovoIstituto,
+        completaOnboardingStudente,
         cambiaRuolo,
         esci,
       }}
