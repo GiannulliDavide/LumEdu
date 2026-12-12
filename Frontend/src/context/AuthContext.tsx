@@ -28,6 +28,11 @@ export const ISTITUTI_REGISTRATI: Istituto[] = [
   },
 ];
 
+export interface EsitoOperazione {
+  ok: boolean;
+  errore?: string;
+}
+
 interface AuthContextType {
   utente: AccountUtente | null;
   isAutenticato: boolean;
@@ -36,6 +41,11 @@ interface AuthContextType {
   istitutoAttivo: Istituto | null;
   materieAttive: string[];
   figlioAttivo: ProfiloStudente | null;
+  accediIstituzionale: (
+    email: string,
+    ruoloScelto: 'studente' | 'docente',
+    nomeInserito?: string
+  ) => EsitoOperazione;
   cambiaRuolo: (nuovoRuolo: RuoloUtente) => void;
   esci: () => void;
 }
@@ -65,34 +75,118 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const trovaIstitutoDaEmail = (email: string): Istituto | undefined => {
+    const parti = email.trim().toLowerCase().split('@');
+    if (parti.length !== 2) return undefined;
+    return ISTITUTI_REGISTRATI.find((ist) => ist.dominio === parti[1]);
+  };
+
+  const recuperaMaterieDocente = (istitutoId: string): string[] => {
+    if (istitutoId === 'ist-salvemini') return ['Scienze', 'Matematica'];
+    if (istitutoId === 'ist-panetti') return ['Informatica', 'Matematica'];
+    return ['Italiano', 'Storia'];
+  };
+
+  const formattaNomeDaEmail = (email: string, ruoloScelto: 'studente' | 'docente'): string => {
+    const prefisso = email.split('@')[0] || '';
+    const parole = prefisso
+      .split('.')
+      .filter(Boolean)
+      .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase());
+    if (parole.length >= 2) {
+      return ruoloScelto === 'docente' ? `Prof. ${parole.join(' ')}` : parole.join(' ');
+    }
+    return ruoloScelto === 'docente' ? 'Prof.ssa Elena Bianchi' : 'Marco Rossi';
+  };
+
+  const accediIstituzionale = (
+    email: string,
+    ruoloScelto: 'studente' | 'docente',
+    nomeInserito?: string
+  ): EsitoOperazione => {
+    const emailPulita = email.trim().toLowerCase();
+    const istituto = trovaIstitutoDaEmail(emailPulita);
+
+    if (!istituto) {
+      return {
+        ok: false,
+        errore:
+          'Dominio non riconosciuto. Seleziona un istituto registrato (es. @salvemini.edu.it).',
+      };
+    }
+
+    const nomeFinale =
+      nomeInserito && nomeInserito.trim().length > 0
+        ? nomeInserito.trim()
+        : formattaNomeDaEmail(emailPulita, ruoloScelto);
+
+    if (ruoloScelto === 'docente') {
+      const accountDocente: AccountUtente = {
+        id: `doc-${Date.now()}`,
+        nome: nomeFinale,
+        email: emailPulita,
+        ruolo: 'docente',
+        istitutiCollegati: [istituto],
+        istitutoAttivoId: istituto.id,
+        materiePerIstituto: {
+          [istituto.id]: recuperaMaterieDocente(istituto.id),
+        },
+      };
+      salvaSessione(accountDocente);
+      return { ok: true };
+    }
+
+    const profiloStudente: ProfiloStudente = {
+      id: `stu-${Date.now()}`,
+      nome: nomeFinale,
+      email: emailPulita,
+      istitutoId: istituto.id,
+      classe: '2A',
+      onboardingCompletato: false,
+    };
+
+    const accountStudente: AccountUtente = {
+      id: profiloStudente.id,
+      nome: nomeFinale,
+      email: emailPulita,
+      ruolo: 'studente',
+      istitutiCollegati: [istituto],
+      istitutoAttivoId: istituto.id,
+      materiePerIstituto: {
+        [istituto.id]: ['Scienze', 'Matematica', 'Italiano', 'Inglese'],
+      },
+      figliAssociati: [profiloStudente],
+      figlioAttivoId: profiloStudente.id,
+    };
+
+    salvaSessione(accountStudente);
+    return { ok: true };
+  };
+
   const esci = () => {
     salvaSessione(null);
   };
 
   const cambiaRuolo = (nuovoRuolo: RuoloUtente) => {
+    if (nuovoRuolo === 'docente') {
+      accediIstituzionale('elena.bianchi@salvemini.edu.it', 'docente', 'Prof.ssa Elena Bianchi');
+      return;
+    }
+    if (nuovoRuolo === 'studente') {
+      accediIstituzionale('marco.rossi@salvemini.edu.it', 'studente', 'Marco Rossi');
+      return;
+    }
+
     const istitutoDefault = ISTITUTI_REGISTRATI[0];
-    const accountDemo: AccountUtente = {
-      id: `demo-${nuovoRuolo}`,
-      nome:
-        nuovoRuolo === 'docente'
-          ? 'Prof.ssa Elena Bianchi'
-          : nuovoRuolo === 'famiglia'
-            ? 'Laura Rossi (Genitore)'
-            : 'Marco Rossi',
-      email:
-        nuovoRuolo === 'docente'
-          ? 'elena.bianchi@salvemini.edu.it'
-          : nuovoRuolo === 'famiglia'
-            ? 'famiglia.rossi@gmail.com'
-            : 'marco.rossi@salvemini.edu.it',
-      ruolo: nuovoRuolo,
+    salvaSessione({
+      id: 'demo-famiglia',
+      nome: 'Laura Rossi (Genitore)',
+      email: 'famiglia.rossi@gmail.com',
+      ruolo: 'famiglia',
       istitutiCollegati: [istitutoDefault],
       istitutoAttivoId: istitutoDefault.id,
-      materiePerIstituto: {
-        [istitutoDefault.id]: ['Scienze', 'Matematica'],
-      },
-    };
-    salvaSessione(accountDemo);
+      materiePerIstituto: {},
+    });
   };
 
   const istitutoAttivo =
@@ -115,6 +209,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         istitutoAttivo,
         materieAttive,
         figlioAttivo,
+        accediIstituzionale,
         cambiaRuolo,
         esci,
       }}
