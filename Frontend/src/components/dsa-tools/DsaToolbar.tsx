@@ -6,10 +6,14 @@ export function DsaToolbar() {
     setTema,
     spaziaturaLettere,
     setSpaziaturaLettere,
+    spaziaturaParole,
+    setSpaziaturaParole,
     interlinea,
     setInterlinea,
     righelloAttivo,
     setRighelloAttivo,
+    supportoNumericoAttivo,
+    setSupportoNumericoAttivo,
     fermaLettura,
   } = useDsa();
 
@@ -44,18 +48,34 @@ export function DsaToolbar() {
       </div>
 
       <div className="dsa-group">
-        <label htmlFor="slider-spaziatura" className="dsa-label">
-          Spaziatura:
+        <label htmlFor="slider-spaziatura-lettere" className="dsa-label">
+          Lettere:
         </label>
         <input
-          id="slider-spaziatura"
+          id="slider-spaziatura-lettere"
           type="range"
           className="dsa-slider"
           min="0"
-          max="0.14"
-          step="0.02"
+          max="0.15"
+          step="0.01"
           value={spaziaturaLettere}
           onChange={(e) => setSpaziaturaLettere(Number(e.target.value))}
+        />
+      </div>
+
+      <div className="dsa-group">
+        <label htmlFor="slider-spaziatura-parole" className="dsa-label">
+          Parole:
+        </label>
+        <input
+          id="slider-spaziatura-parole"
+          type="range"
+          className="dsa-slider"
+          min="0"
+          max="0.3"
+          step="0.02"
+          value={spaziaturaParole}
+          onChange={(e) => setSpaziaturaParole(Number(e.target.value))}
         />
       </div>
 
@@ -67,8 +87,8 @@ export function DsaToolbar() {
           id="slider-interlinea"
           type="range"
           className="dsa-slider"
-          min="1.4"
-          max="2.2"
+          min="1.0"
+          max="2.0"
           step="0.1"
           value={interlinea}
           onChange={(e) => setInterlinea(Number(e.target.value))}
@@ -83,6 +103,15 @@ export function DsaToolbar() {
           onClick={() => setRighelloAttivo(!righelloAttivo)}
         >
           Righello: {righelloAttivo ? 'Attivo' : 'Disattivo'}
+        </button>
+
+        <button
+          type="button"
+          className={`dsa-chip ${supportoNumericoAttivo ? 'active' : ''}`}
+          aria-pressed={supportoNumericoAttivo}
+          onClick={() => setSupportoNumericoAttivo(!supportoNumericoAttivo)}
+        >
+          Aiuti Calcolo: {supportoNumericoAttivo ? 'Attivi' : 'Disattivi'}
         </button>
 
         <button
