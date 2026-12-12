@@ -1,32 +1,84 @@
-import type { DomandaQuiz, MessaggioChat, Ruolo, Utente } from '../types/models';
+import type {
+  AccountUtente,
+  DomandaQuiz,
+  MessaggioChat,
+  RuoloUtente,
+} from '../types/models';
 
-export const MOCK_UTENTI: { [key in Ruolo]: Utente } = {
+export const MOCK_UTENTI: Record<RuoloUtente, AccountUtente> = {
   docente: {
-    id: 1,
-    nome: 'Prof.ssa Elena Conti',
-    email: 'elena.conti@liceomatera.edu.it',
+    id: 'doc-1',
+    nome: 'Prof.ssa Elena Bianchi',
+    email: 'elena.bianchi@salvemini.edu.it',
     ruolo: 'docente',
-    istituto: 'Liceo Scientifico Dante Alighieri',
-    xp_totali: 0,
-    badge: [],
+    istitutiCollegati: [
+      {
+        id: 'ist-salvemini',
+        nome: 'Liceo Scientifico G. Salvemini',
+        citta: 'Bari',
+        dominio: 'salvemini.edu.it',
+      },
+    ],
+    istitutoAttivoId: 'ist-salvemini',
+    materiePerIstituto: {
+      'ist-salvemini': ['Scienze', 'Matematica'],
+    },
   },
   studente: {
-    id: 2,
+    id: 'stu-marco',
     nome: 'Marco Rossi',
-    email: 'marco.rossi@liceomatera.edu.it',
+    email: 'marco.rossi@salvemini.edu.it',
     ruolo: 'studente',
-    istituto: 'Liceo Scientifico Dante Alighieri',
-    xp_totali: 240,
-    badge: ['Primo Quiz Completato', 'Costanza Settimanale'],
+    istitutiCollegati: [
+      {
+        id: 'ist-salvemini',
+        nome: 'Liceo Scientifico G. Salvemini',
+        citta: 'Bari',
+        dominio: 'salvemini.edu.it',
+      },
+    ],
+    istitutoAttivoId: 'ist-salvemini',
+    materiePerIstituto: {
+      'ist-salvemini': ['Scienze', 'Matematica', 'Italiano', 'Inglese'],
+    },
+    figliAssociati: [
+      {
+        id: 'stu-marco',
+        nome: 'Marco Rossi',
+        email: 'marco.rossi@salvemini.edu.it',
+        istitutoId: 'ist-salvemini',
+        classe: '2A',
+        onboardingCompletato: true,
+      },
+    ],
+    figlioAttivoId: 'stu-marco',
   },
   famiglia: {
-    id: 3,
-    nome: 'Laura Bianchi (Genitore di Marco)',
-    email: 'famiglia.rossi@esempio.it',
+    id: 'fam-1',
+    nome: 'Laura Rossi (Genitore di Marco)',
+    email: 'famiglia.rossi@gmail.com',
     ruolo: 'famiglia',
-    istituto: 'Liceo Scientifico Dante Alighieri',
-    xp_totali: 0,
-    badge: [],
+    istitutiCollegati: [
+      {
+        id: 'ist-salvemini',
+        nome: 'Liceo Scientifico G. Salvemini',
+        citta: 'Bari',
+        dominio: 'salvemini.edu.it',
+      },
+    ],
+    istitutoAttivoId: 'ist-salvemini',
+    materiePerIstituto: {},
+    figliAssociati: [
+      {
+        id: 'stu-marco',
+        nome: 'Marco Rossi',
+        email: 'marco.rossi@salvemini.edu.it',
+        istitutoId: 'ist-salvemini',
+        classe: '2A',
+        onboardingCompletato: true,
+      },
+    ],
+    figlioAttivoId: 'stu-marco',
   },
 };
 
@@ -41,30 +93,40 @@ export const MOCK_TESTO_STUDIO = {
 
 export const MOCK_QUIZ: DomandaQuiz[] = [
   {
-    id: 1,
+    id: 'quiz-mock-1',
+    materia: 'Scienze',
+    tipo: 'chiusa',
     testo: 'Quale sostanza cattura l’energia della luce solare nelle foglie?',
     opzioni: ['La clorofilla', 'L’ossigeno', 'L’azoto'],
-    rispostaCorretta: 'La clorofilla',
+    indiceCorretto: 0,
+    spiegazione: 'La clorofilla è il pigmento verde che assorbe la luce del sole.',
+    tolleranzaOrtografica: false,
   },
   {
-    id: 2,
+    id: 'quiz-mock-2',
+    materia: 'Scienze',
+    tipo: 'chiusa',
     testo: 'Quale gas viene liberato nell’aria al termine della fotosintesi?',
     opzioni: ['Anidride carbonica', 'Ossigeno', 'Elio'],
-    rispostaCorretta: 'Ossigeno',
+    indiceCorretto: 1,
+    spiegazione: 'Durante la fotosintesi le piante producono glucosio e liberano ossigeno.',
+    tolleranzaOrtografica: false,
   },
 ];
 
 export const MOCK_MESSAGGI: MessaggioChat[] = [
   {
-    id: 1,
-    mittente: 'Prof.ssa Elena Conti',
+    id: 'msg-mock-1',
+    stanzaId: 'stanza-scienze-2a',
+    autore: 'Prof.ssa Elena Bianchi',
     ruolo: 'docente',
     testo: 'Buongiorno ragazzi, ho caricato la scheda semplificata sulla fotosintesi!',
     orario: '09:15',
   },
   {
-    id: 2,
-    mittente: 'Marco Rossi',
+    id: 'msg-mock-2',
+    stanzaId: 'stanza-scienze-2a',
+    autore: 'Marco Rossi',
     ruolo: 'studente',
     testo: 'Grazie prof, la sto ascoltando ora con la sintesi vocale.',
     orario: '09:18',
