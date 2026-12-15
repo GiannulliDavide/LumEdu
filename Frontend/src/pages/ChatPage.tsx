@@ -2,6 +2,8 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useDidattica } from '../context/DidatticaContext';
+import { TtsTextReader } from '../components/dsa-tools/TtsTextReader';
+import { VoiceDictationButton } from '../components/dsa-tools/VoiceDictationButton';
 import type { RuoloUtente } from '../types/models';
 
 export function ChatPage() {
@@ -173,7 +175,12 @@ export function ChatPage() {
                       </span>
                     </div>
 
-                    <p style={{ margin: 0 }}>{msg.testo}</p>
+                    <TtsTextReader
+                      idSorgente={`chat-msg-${msg.id}`}
+                      testo={msg.testo}
+                      mostraControllo={true}
+                      etichettaAscolta="Ascolta messaggio"
+                    />
                   </article>
                 );
               })
@@ -190,7 +197,7 @@ export function ChatPage() {
             }}
           >
             <label htmlFor="chat-nuovo-messaggio" className="dsa-label">
-              Scrivi un messaggio in {stanzaAttiva.nomeStanza}:
+              Scrivi oppure detta un messaggio in {stanzaAttiva.nomeStanza}:
             </label>
 
             <textarea
@@ -198,7 +205,7 @@ export function ChatPage() {
               rows={2}
               value={testoMessaggio}
               onChange={(e) => setTestoMessaggio(e.target.value)}
-              placeholder="Scrivi qui la tua domanda o comunicazione..."
+              placeholder="Scrivi qui la tua domanda o usa il microfono..."
               style={{ padding: '10px 12px', borderRadius: '8px', fontFamily: 'inherit' }}
             />
 
@@ -210,6 +217,15 @@ export function ChatPage() {
               >
                 Invia messaggio
               </button>
+
+              <VoiceDictationButton
+                etichetta="Detta messaggio"
+                onTrascrizione={(testoVocale) =>
+                  setTestoMessaggio((prev) =>
+                    prev.trim() ? `${prev.trim()} ${testoVocale}` : testoVocale
+                  )
+                }
+              />
             </div>
           </form>
         </section>
