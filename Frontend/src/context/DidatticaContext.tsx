@@ -70,6 +70,24 @@ export interface StanzaChatDidattica {
   nomeStanza: string;
 }
 
+export type TipoNotifica =
+  | 'allerta_errori'
+  | 'traguardo_raggiunto'
+  | 'nuovo_materiale'
+  | 'comunicazione';
+
+export interface NotificaDidattica {
+  id: string;
+  destinatarioRuolo: 'docente' | 'famiglia' | 'tutti';
+  studenteRiferimento?: string;
+  materia?: string;
+  tipo: TipoNotifica;
+  titolo: string;
+  messaggio: string;
+  dataOra: string;
+  letta: boolean;
+}
+
 interface DidatticaContextType {
   gruppiClasse: GruppoClasse[];
   materiali: MaterialeDidattico[];
@@ -81,6 +99,7 @@ interface DidatticaContextType {
   obiettivoClasse: ObiettivoClasse;
   stanzeChat: StanzaChatDidattica[];
   messaggiChat: MessaggioChat[];
+  notifiche: NotificaDidattica[];
   creaGruppoClasse: (istitutoId: string, nome: string, materia: string) => void;
   aggiungiStudenteAClasse: (gruppoId: string, nomeStudente: string) => void;
   pubblicaMateriale: (dati: NuovoMaterialeInput) => void;
@@ -108,6 +127,9 @@ interface DidatticaContextType {
     ruolo: RuoloUtente,
     testo: string
   ) => void;
+  inviaNotifica: (dati: Omit<NotificaDidattica, 'id' | 'dataOra' | 'letta'>) => void;
+  segnaNotificaLetta: (notificaId: string) => void;
+  segnaTutteNotificheLette: (ruolo?: 'docente' | 'famiglia') => void;
 }
 
 const SOGLIA_ERRORI_CONSECUTIVI = 2;
@@ -360,6 +382,44 @@ const MESSAGGI_CHAT_INIZIALI: MessaggioChat[] = [
   },
 ];
 
+const NOTIFICHE_INIZIALI: NotificaDidattica[] = [
+  {
+    id: 'not-1',
+    destinatarioRuolo: 'famiglia',
+    studenteRiferimento: 'Marco Rossi',
+    materia: 'Scienze',
+    tipo: 'traguardo_raggiunto',
+    titolo: 'Nuovo badge sbloccato da Marco Rossi',
+    messaggio: 'Marco ha ottenuto il badge "Costanza Settimanale" completando le attività di Scienze.',
+    dataOra: 'Oggi, 09:42',
+    letta: false,
+  },
+  {
+    id: 'not-2',
+    destinatarioRuolo: 'famiglia',
+    studenteRiferimento: 'Marco Rossi',
+    materia: 'Matematica',
+    tipo: 'nuovo_materiale',
+    titolo: 'Nuovo piano personalizzato pubblicato',
+    messaggio:
+      'La Prof.ssa Elena Bianchi ha condiviso lo schema passo-passo sulle equivalenze con il metro.',
+    dataOra: 'Ieri, 15:10',
+    letta: true,
+  },
+  {
+    id: 'not-3',
+    destinatarioRuolo: 'docente',
+    studenteRiferimento: 'Marco Rossi',
+    materia: 'Scienze',
+    tipo: 'comunicazione',
+    titolo: 'Verifica completata con supporti compensativi',
+    messaggio:
+      'Marco Rossi ha completato il quiz di Scienze utilizzando la sintesi vocale sincronizzata.',
+    dataOra: 'Oggi, 09:41',
+    letta: false,
+  },
+];
+
 function normalizzaTesto(valore: string): string {
   return valore
     .trim()
@@ -414,6 +474,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
   });
   const [stanzeChat] = useState<StanzaChatDidattica[]>(STANZE_CHAT_INIZIALI);
   const [messaggiChat, setMessaggiChat] = useState<MessaggioChat[]>(MESSAGGI_CHAT_INIZIALI);
+  const [notifiche, setNotifiche] = useState<NotificaDidattica[]>(NOTIFICHE_INIZIALI);
 
   const creaGruppoClasse = (istitutoId: string, nome: string, materia: string) => {
     const nomePulito = nome.trim().toUpperCase();
@@ -703,9 +764,24 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       [dati.materia]: aggiornati,
     }));
 
-    return {
-      allertaAttivata: !dati.corretta && aggiornati >= SOGLIA_ERRORI_CONSECUTIVI,
-    };
+    const allertaAttivata = !dati.corretta && aggiornati >= SOGLIA_ERRORI_CONSECUTIVI;
+
+    if (allertaAttivata) {
+      const nuovaNotifica: NotificaDidattica = {
+        id: `not-${Date.now()}-err`,
+        destinatarioRuolo: 'docente',
+        studenteRiferimento: dati.studenteNome,
+        materia: dati.materia,
+        tipo: 'allerta_errori',
+        titolo: `Supporto consigliato in ${dati.materia}`,
+        messaggio: `${dati.studenteNome} ha commesso ${aggiornati} errori consecutivi in ${dati.materia} durante la verifica.`,
+        dataOra: `Oggi, ${ora}`,
+        letta: false,
+      };
+      setNotifiche((prev) => [nuovaNotifica, ...prev]);
+    }
+
+    return { allertaAttivata };
   };
 
   const verificaAllertaErrori = (materia: string): boolean => {
@@ -798,6 +874,54 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     setMessaggiChat((prev) => [...prev, nuovoMessaggio]);
   };
 
+  const inviaNotifica = (dati: Omit<NotificaDidattica, 'id' | 'dataOra' | 'letta'>) => {
+    const titoloPulito = dati.titolo.trim();
+    const messaggioPulito = dati.messaggio.trim();
+    if (!titoloPulito || !messaggioPulito) return;
+
+    const ora = new Date().toLocaleTimeString('it-IT', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const nuovaNotifica: NotificaDidattica = {
+      id: `not-${Date.now()}`,
+      destinatarioRuolo: dati.destinatarioRuolo,
+      studenteRiferimento: dati.studenteRiferimento?.trim() || undefined,
+      materia: dati.materia?.trim() || undefined,
+      tipo: dati.tipo,
+      titolo: titoloPulito,
+      messaggio: messaggioPulito,
+      dataOra: `Oggi, ${ora}`,
+      letta: false,
+    };
+
+    setNotifiche((prev) => [nuovaNotifica, ...prev]);
+  };
+
+  const segnaNotificaLetta = (notificaId: string) => {
+    setNotifiche((prev) =>
+      prev.map((notifica) =>
+        notifica.id === notificaId ? { ...notifica, letta: true } : notifica
+      )
+    );
+  };
+
+  const segnaTutteNotificheLette = (ruolo?: 'docente' | 'famiglia') => {
+    setNotifiche((prev) =>
+      prev.map((notifica) => {
+        if (
+          !ruolo ||
+          notifica.destinatarioRuolo === ruolo ||
+          notifica.destinatarioRuolo === 'tutti'
+        ) {
+          return { ...notifica, letta: true };
+        }
+        return notifica;
+      })
+    );
+  };
+
   return (
     <DidatticaContext.Provider
       value={{
@@ -811,6 +935,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         obiettivoClasse,
         stanzeChat,
         messaggiChat,
+        notifiche,
         creaGruppoClasse,
         aggiungiStudenteAClasse,
         pubblicaMateriale,
@@ -826,6 +951,9 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         generaDomandeDaMaterialeIA,
         assegnaXp,
         inviaMessaggioChat,
+        inviaNotifica,
+        segnaNotificaLetta,
+        segnaTutteNotificheLette,
       }}
     >
       {children}
