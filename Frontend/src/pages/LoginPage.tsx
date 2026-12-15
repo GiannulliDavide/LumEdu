@@ -1,358 +1,389 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ISTITUTI_REGISTRATI, useAuth } from '../context/AuthContext';
-import type { Istituto, RuoloUtente } from '../types/models';
+
+type ModalitaAccesso = 'istituzionale' | 'famiglia_token' | 'famiglia_login';
 
 export function LoginPage() {
-  const { accediIstituzionale, attivaTokenFamiglia, accediFamiglia } = useAuth();
+  const {
+    accediIstituzionale,
+    attivaTokenFamiglia,
+    accediFamiglia,
+    cambiaRuolo,
+  } = useAuth();
 
-  const [ruoloSelezionato, setRuoloSelezionato] = useState<RuoloUtente>('studente');
-  const [modalitaFamiglia, setModalitaFamiglia] = useState<'accedi' | 'attiva_token'>('attiva_token');
+  const [modalita, setModalita] = useState<ModalitaAccesso>('istituzionale');
+  const [messaggioErrore, setMessaggioErrore] = useState('');
 
-  const [nomeCompleto, setNomeCompleto] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  // Stati per accesso istituzionale (Studente / Docente)
+  const [ruoloIstituzionale, setRuoloIstituzionale] = useState<'studente' | 'docente'>('studente');
+  const [nomeIstituzionale, setNomeIstituzionale] = useState('');
+  const [emailIstituzionale, setEmailIstituzionale] = useState('');
+
+  // Stati per attivazione Famiglia con token (RF-05/06)
   const [codiceToken, setCodiceToken] = useState('');
-  const [mostraSuggerimenti, setMostraSuggerimenti] = useState(false);
-  const [errore, setErrore] = useState('');
+  const [nomeGenitore, setNomeGenitore] = useState('');
+  const [emailFamigliaToken, setEmailFamigliaToken] = useState('');
+  const [passwordFamigliaToken, setPasswordFamigliaToken] = useState('');
 
-  const calcolaSuggerimentiIstituti = (): Istituto[] => {
-    if (ruoloSelezionato === 'famiglia') return [];
-    const valore = email.trim().toLowerCase();
-    if (!valore) return [];
+  // Stati per login Famiglia esistente
+  const [emailFamigliaLogin, setEmailFamigliaLogin] = useState('');
+  const [passwordFamigliaLogin, setPasswordFamigliaLogin] = useState('');
 
-    if (valore.includes('@')) {
-      const dominioDigitato = valore.split('@')[1] ?? '';
-      return ISTITUTI_REGISTRATI.filter(
-        (ist) =>
-          ist.dominio.toLowerCase().includes(dominioDigitato) &&
-          ist.dominio.toLowerCase() !== dominioDigitato
-      );
-    }
-
-    return ISTITUTI_REGISTRATI.filter(
-      (ist) =>
-        ist.dominio.toLowerCase().includes(valore) ||
-        ist.nome.toLowerCase().includes(valore)
-    );
+  const selezionaModalita = (nuovaModalita: ModalitaAccesso) => {
+    setModalita(nuovaModalita);
+    setMessaggioErrore('');
   };
 
-  const suggerimentiIstituti = mostraSuggerimenti ? calcolaSuggerimentiIstituti() : [];
-
-  const selezionaIstituto = (istituto: Istituto) => {
-    const parteLocale = email.includes('@')
-      ? email.split('@')[0].trim()
-      : email.trim().replace(/\s+/g, '.').toLowerCase();
-
-    const prefissoValido = parteLocale.length > 0 ? parteLocale : 'utente';
-    setEmail(`${prefissoValido}@${istituto.dominio}`);
-    setMostraSuggerimenti(false);
-    setErrore('');
-  };
-
-  const cambiaRuoloSelezionato = (nuovoRuolo: RuoloUtente) => {
-    setRuoloSelezionato(nuovoRuolo);
-    setErrore('');
-    setMostraSuggerimenti(false);
-  };
-
-  const gestisciSubmit = (evento: FormEvent) => {
+  const gestisciSubmitIstituzionale = (evento: FormEvent) => {
     evento.preventDefault();
-    setErrore('');
+    setMessaggioErrore('');
 
-    if (ruoloSelezionato === 'studente' || ruoloSelezionato === 'docente') {
-      const esito = accediIstituzionale(email, ruoloSelezionato, nomeCompleto);
-      if (!esito.ok && esito.errore) {
-        setErrore(esito.errore);
-      }
-      return;
-    }
+    const esito = accediIstituzionale(
+      emailIstituzionale,
+      ruoloIstituzionale,
+      nomeIstituzionale
+    );
 
-    if (modalitaFamiglia === 'attiva_token') {
-      const esito = attivaTokenFamiglia(codiceToken, email, password, nomeCompleto);
-      if (!esito.ok && esito.errore) {
-        setErrore(esito.errore);
-      }
-      return;
-    }
-
-    const esito = accediFamiglia(email, password);
     if (!esito.ok && esito.errore) {
-      setErrore(esito.errore);
+      setMessaggioErrore(esito.errore);
+    }
+  };
+
+  const gestisciSubmitTokenFamiglia = (evento: FormEvent) => {
+    evento.preventDefault();
+    setMessaggioErrore('');
+
+    const esito = attivaTokenFamiglia(
+      codiceToken,
+      emailFamigliaToken,
+      passwordFamigliaToken,
+      nomeGenitore
+    );
+
+    if (!esito.ok && esito.errore) {
+      setMessaggioErrore(esito.errore);
+    }
+  };
+
+  const gestisciSubmitLoginFamiglia = (evento: FormEvent) => {
+    evento.preventDefault();
+    setMessaggioErrore('');
+
+    const esito = accediFamiglia(emailFamigliaLogin, passwordFamigliaLogin);
+    if (!esito.ok && esito.errore) {
+      setMessaggioErrore(esito.errore);
     }
   };
 
   return (
-    <main className="auth-layout">
-      <section className="auth-hero" aria-labelledby="titolo-benvenuto-lumedu">
-        <div>
-          <span className="subject-tag" style={{ backgroundColor: 'rgba(255,255,255,0.2)', color: '#ffffff' }}>
-            Piattaforma Didattica Inclusiva DSA
-          </span>
-          <h1 id="titolo-benvenuto-lumedu" style={{ fontSize: '2.2rem', marginTop: '16px' }}>
-            LumEdu
-          </h1>
-          <p style={{ fontSize: '1.1rem', opacity: 0.95 }}>
-            Ambiente di studio accessibile, supporto intelligenza artificiale per docenti e
-            alleanza educativa con le famiglie.
-          </p>
-
-          <div className="auth-feature-list">
-            <div className="auth-feature-pill">
-              <strong>Accesso Istituzionale Multi-Scuola (RF-01 / RF-04)</strong>
-              <p style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
-                Riconoscimento automatico dell’istituto dal dominio scolastico e delle materie insegnate.
-              </p>
-            </div>
-
-            <div className="auth-feature-pill">
-              <strong>Attivazione Rapida Famiglia con Token (RF-05 / RNF-04)</strong>
-              <p style={{ margin: '4px 0 0', fontSize: '0.92rem' }}>
-                Collegamento sicuro al percorso scolastico tramite codice univoco a utilizzi limitati.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <p style={{ margin: 0, fontSize: '0.88rem', opacity: 0.85 }}>
-          Conforme a WCAG 2.1 · Tipografia ad alta leggibilità · Zero timer punitivi
-        </p>
-      </section>
-
-      <section className="auth-panel" aria-label="Modulo di autenticazione">
-        <div className="auth-card">
+    <div className="app-shell">
+      <main
+        className="main-container"
+        style={{
+          maxWidth: '780px',
+          margin: '32px auto',
+          display: 'grid',
+          gap: '20px',
+        }}
+      >
+        <section className="card" style={{ display: 'grid', gap: '16px' }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: '1.5rem' }}>Accedi a LumEdu</h2>
-            <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-              Seleziona il tuo profilo per continuare.
+            <span className="subject-tag">Piattaforma Didattica Inclusiva DSA</span>
+            <h1 className="page-title" style={{ marginTop: '10px' }}>
+              Accesso a LumEdu
+            </h1>
+            <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)' }}>
+              Scegli il tuo profilo per accedere agli strumenti compensativi, ai materiali
+              didattici e al monitoraggio condiviso tra scuola e famiglia.
             </p>
           </div>
 
-          <div className="role-selector-grid" role="group" aria-label="Seleziona tipo di profilo">
+          <div
+            className="role-selector-grid"
+            role="tablist"
+            aria-label="Modalità di accesso"
+          >
             <button
               type="button"
-              className={`role-card ${ruoloSelezionato === 'studente' ? 'active' : ''}`}
-              aria-pressed={ruoloSelezionato === 'studente'}
-              onClick={() => cambiaRuoloSelezionato('studente')}
+              role="tab"
+              aria-selected={modalita === 'istituzionale'}
+              className={`role-card ${modalita === 'istituzionale' ? 'active' : ''}`}
+              onClick={() => selezionaModalita('istituzionale')}
             >
-              Studente
+              Scuola (Studente / Docente)
             </button>
+
             <button
               type="button"
-              className={`role-card ${ruoloSelezionato === 'docente' ? 'active' : ''}`}
-              aria-pressed={ruoloSelezionato === 'docente'}
-              onClick={() => cambiaRuoloSelezionato('docente')}
+              role="tab"
+              aria-selected={modalita === 'famiglia_token'}
+              className={`role-card ${modalita === 'famiglia_token' ? 'active' : ''}`}
+              onClick={() => selezionaModalita('famiglia_token')}
             >
-              Docente
+              Famiglia (Attiva Token)
             </button>
+
             <button
               type="button"
-              className={`role-card ${ruoloSelezionato === 'famiglia' ? 'active' : ''}`}
-              aria-pressed={ruoloSelezionato === 'famiglia'}
-              onClick={() => cambiaRuoloSelezionato('famiglia')}
+              role="tab"
+              aria-selected={modalita === 'famiglia_login'}
+              className={`role-card ${modalita === 'famiglia_login' ? 'active' : ''}`}
+              onClick={() => selezionaModalita('famiglia_login')}
             >
-              Famiglia
+              Famiglia (Accedi)
             </button>
           </div>
 
-          {ruoloSelezionato === 'famiglia' && (
-            <div className="form-row-2" role="group" aria-label="Modalità accesso famiglia">
-              <button
-                type="button"
-                className={`btn ${modalitaFamiglia === 'attiva_token' ? 'btn-primary' : 'btn-outline'}`}
-                onClick={() => {
-                  setModalitaFamiglia('attiva_token');
-                  setErrore('');
-                }}
-              >
-                Attiva con Token
-              </button>
-              <button
-                type="button"
-                className={`btn ${modalitaFamiglia === 'accedi' ? 'btn-primary' : 'btn-outline'}`}
-                onClick={() => {
-                  setModalitaFamiglia('accedi');
-                  setErrore('');
-                }}
-              >
-                Accedi con E-mail
-              </button>
+          {messaggioErrore && (
+            <div
+              role="alert"
+              aria-live="polite"
+              style={{
+                padding: '12px 14px',
+                borderRadius: '8px',
+                border: '2px solid #dc2626',
+                backgroundColor: '#fef2f2',
+                color: '#991b1b',
+                fontWeight: 600,
+              }}
+            >
+              {messaggioErrore}
             </div>
           )}
 
-          <form onSubmit={gestisciSubmit} style={{ display: 'grid', gap: '14px' }}>
-            {ruoloSelezionato === 'famiglia' && modalitaFamiglia === 'attiva_token' && (
-              <div>
-                <label htmlFor="input-token-famiglia" className="dsa-label">
-                  Codice Token Studente (min. 8 caratteri)
-                </label>
-                <input
-                  id="input-token-famiglia"
-                  type="text"
-                  className="form-input mono-code"
-                  placeholder="Es. FAM89X2K"
-                  value={codiceToken}
-                  onChange={(e) => setCodiceToken(e.target.value.toUpperCase())}
-                  required
-                />
+          {modalita === 'istituzionale' && (
+            <form onSubmit={gestisciSubmitIstituzionale} style={{ display: 'grid', gap: '14px' }}>
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <span className="dsa-label">Seleziona il tuo ruolo scolastico:</span>
+                <div className="form-row-2" role="group" aria-label="Ruolo istituzionale">
+                  <button
+                    type="button"
+                    className={`role-card ${ruoloIstituzionale === 'studente' ? 'active' : ''}`}
+                    aria-pressed={ruoloIstituzionale === 'studente'}
+                    onClick={() => setRuoloIstituzionale('studente')}
+                  >
+                    Studente
+                  </button>
+                  <button
+                    type="button"
+                    className={`role-card ${ruoloIstituzionale === 'docente' ? 'active' : ''}`}
+                    aria-pressed={ruoloIstituzionale === 'docente'}
+                    onClick={() => setRuoloIstituzionale('docente')}
+                  >
+                    Docente
+                  </button>
+                </div>
               </div>
-            )}
 
-            {(ruoloSelezionato !== 'famiglia' || modalitaFamiglia === 'attiva_token') && (
-              <div>
-                <label htmlFor="input-nome-utente" className="dsa-label">
-                  Nome e Cognome (opzionale per profilo istituzionale)
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <label htmlFor="login-nome-ist" className="dsa-label">
+                  Nome e Cognome (opzionale)
                 </label>
                 <input
-                  id="input-nome-utente"
+                  id="login-nome-ist"
                   type="text"
-                  className="form-input"
+                  value={nomeIstituzionale}
+                  onChange={(e) => setNomeIstituzionale(e.target.value)}
                   placeholder={
-                    ruoloSelezionato === 'docente'
+                    ruoloIstituzionale === 'docente'
                       ? 'Es. Prof.ssa Elena Bianchi'
-                      : ruoloSelezionato === 'famiglia'
-                        ? 'Es. Laura Rossi'
-                        : 'Es. Marco Rossi'
+                      : 'Es. Marco Rossi'
                   }
-                  value={nomeCompleto}
-                  onChange={(e) => setNomeCompleto(e.target.value)}
+                  style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
                 />
               </div>
-            )}
 
-            <div className="autocomplete-wrap">
-              <label htmlFor="input-email-accesso" className="dsa-label">
-                {ruoloSelezionato === 'famiglia'
-                  ? 'E-mail personale genitore'
-                  : 'E-mail istituzionale (digita per cercare il dominio)'}
-              </label>
-              <input
-                id="input-email-accesso"
-                type="email"
-                className="form-input"
-                placeholder={
-                  ruoloSelezionato === 'famiglia'
-                    ? 'genitore@email.it'
-                    : 'nome.cognome@salvemini.edu.it'
-                }
-                value={email}
-                onFocus={() => setMostraSuggerimenti(true)}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setMostraSuggerimenti(true);
-                }}
-                required
-              />
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <label htmlFor="login-email-ist" className="dsa-label">
+                  E-mail istituzionale *
+                </label>
+                <input
+                  id="login-email-ist"
+                  type="email"
+                  required
+                  value={emailIstituzionale}
+                  onChange={(e) => setEmailIstituzionale(e.target.value)}
+                  placeholder="nome.cognome@salvemini.edu.it"
+                  style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
+                />
+              </div>
 
-              {suggerimentiIstituti.length > 0 && (
-                <div
-                  className="autocomplete-dropdown"
-                  role="listbox"
-                  aria-label="Istituti scolastici suggeriti"
-                >
-                  {suggerimentiIstituti.map((ist) => (
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <span className="dsa-label">Compila rapidamente con un istituto registrato:</span>
+                <div className="dsa-group" style={{ flexWrap: 'wrap' }}>
+                  {ISTITUTI_REGISTRATI.map((ist) => (
                     <button
                       key={ist.id}
                       type="button"
-                      className="autocomplete-item"
-                      onClick={() => selezionaIstituto(ist)}
+                      className="btn btn-sm btn-outline"
+                      onClick={() =>
+                        setEmailIstituzionale(
+                          ruoloIstituzionale === 'docente'
+                            ? `elena.bianchi@${ist.dominio}`
+                            : `marco.rossi@${ist.dominio}`
+                        )
+                      }
                     >
-                      <span>
-                        <strong>{ist.nome}</strong> ({ist.citta})
-                      </span>
-                      <span className="mono-code" style={{ fontSize: '0.82rem' }}>
-                        @{ist.dominio}
-                      </span>
+                      {ist.nome} (@{ist.dominio})
                     </button>
                   ))}
                 </div>
-              )}
-            </div>
+              </div>
 
-            {ruoloSelezionato === 'famiglia' && (
-              <div>
-                <label htmlFor="input-password-famiglia" className="dsa-label">
-                  Password (min. 6 caratteri)
+              <button type="submit" className="btn btn-primary">
+                Entra come {ruoloIstituzionale === 'docente' ? 'Docente' : 'Studente'}
+              </button>
+            </form>
+          )}
+
+          {modalita === 'famiglia_token' && (
+            <form onSubmit={gestisciSubmitTokenFamiglia} style={{ display: 'grid', gap: '14px' }}>
+              <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--text-secondary)' }}>
+                Inserisci il codice token univoco fornito dalla scuola (valido per un massimo
+                di 2 account genitore) per collegare il profilo di tuo figlio.
+              </p>
+
+              <div className="form-row-2">
+                <div style={{ display: 'grid', gap: '6px' }}>
+                  <label htmlFor="token-famiglia" className="dsa-label">
+                    Codice Token Studente *
+                  </label>
+                  <input
+                    id="token-famiglia"
+                    type="text"
+                    required
+                    value={codiceToken}
+                    onChange={(e) => setCodiceToken(e.target.value.toUpperCase())}
+                    placeholder="Es. FAM89X2K oppure LUM2026B"
+                    className="mono-code"
+                    style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
+                  />
+                </div>
+
+                <div style={{ display: 'grid', gap: '6px' }}>
+                  <label htmlFor="nome-genitore" className="dsa-label">
+                    Nome e Cognome Genitore *
+                  </label>
+                  <input
+                    id="nome-genitore"
+                    type="text"
+                    required
+                    value={nomeGenitore}
+                    onChange={(e) => setNomeGenitore(e.target.value)}
+                    placeholder="Es. Laura Rossi"
+                    style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
+                  />
+                </div>
+              </div>
+
+              <div className="form-row-2">
+                <div style={{ display: 'grid', gap: '6px' }}>
+                  <label htmlFor="email-genitore-token" className="dsa-label">
+                    E-mail personale Genitore *
+                  </label>
+                  <input
+                    id="email-genitore-token"
+                    type="email"
+                    required
+                    value={emailFamigliaToken}
+                    onChange={(e) => setEmailFamigliaToken(e.target.value)}
+                    placeholder="genitore@email.it"
+                    style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
+                  />
+                </div>
+
+                <div style={{ display: 'grid', gap: '6px' }}>
+                  <label htmlFor="pwd-genitore-token" className="dsa-label">
+                    Crea Password (min. 6 caratteri) *
+                  </label>
+                  <input
+                    id="pwd-genitore-token"
+                    type="password"
+                    required
+                    minLength={6}
+                    value={passwordFamigliaToken}
+                    onChange={(e) => setPasswordFamigliaToken(e.target.value)}
+                    placeholder="••••••"
+                    style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
+                  />
+                </div>
+              </div>
+
+              <button type="submit" className="btn btn-primary">
+                Attiva profilo Famiglia e collega studente
+              </button>
+            </form>
+          )}
+
+          {modalita === 'famiglia_login' && (
+            <form onSubmit={gestisciSubmitLoginFamiglia} style={{ display: 'grid', gap: '14px' }}>
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <label htmlFor="email-genitore-login" className="dsa-label">
+                  E-mail Genitore *
                 </label>
                 <input
-                  id="input-password-famiglia"
-                  type="password"
-                  className="form-input"
-                  placeholder="Inserisci password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  id="email-genitore-login"
+                  type="email"
                   required
+                  value={emailFamigliaLogin}
+                  onChange={(e) => setEmailFamigliaLogin(e.target.value)}
+                  placeholder="famiglia.rossi@gmail.com"
+                  style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
                 />
               </div>
-            )}
 
-            {errore && (
-              <div role="alert" className="quiz-feedback wrong" style={{ marginTop: 0 }}>
-                <strong>Attenzione: </strong>
-                <span>{errore}</span>
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <label htmlFor="pwd-genitore-login" className="dsa-label">
+                  Password *
+                </label>
+                <input
+                  id="pwd-genitore-login"
+                  type="password"
+                  required
+                  value={passwordFamigliaLogin}
+                  onChange={(e) => setPasswordFamigliaLogin(e.target.value)}
+                  placeholder="••••••"
+                  style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
+                />
               </div>
-            )}
 
-            <button type="submit" className="btn btn-primary">
-              {ruoloSelezionato === 'famiglia' && modalitaFamiglia === 'attiva_token'
-                ? 'Attiva Account Famiglia'
-                : 'Entra nella piattaforma'}
+              <button type="submit" className="btn btn-primary">
+                Accedi all&apos;area Famiglia
+              </button>
+            </form>
+          )}
+        </section>
+
+        <section className="card" style={{ display: 'grid', gap: '12px' }}>
+          <strong className="dsa-label">Accesso rapido profili dimostrativi:</strong>
+          <div className="role-selector-grid">
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => cambiaRuolo('studente')}
+            >
+              Demo Studente (Marco Rossi)
             </button>
-          </form>
 
-          <div
-            style={{
-              borderTop: '1px solid var(--border-color)',
-              paddingTop: '14px',
-              display: 'grid',
-              gap: '8px',
-            }}
-          >
-            <span className="dsa-label">Compilazione rapida per test:</span>
-            <div className="dsa-group">
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                onClick={() => {
-                  setRuoloSelezionato('studente');
-                  setNomeCompleto('Marco Rossi');
-                  setEmail('marco.rossi@salvemini.edu.it');
-                  setErrore('');
-                }}
-              >
-                Demo Studente
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                onClick={() => {
-                  setRuoloSelezionato('docente');
-                  setNomeCompleto('Prof.ssa Elena Bianchi');
-                  setEmail('elena.bianchi@salvemini.edu.it');
-                  setErrore('');
-                }}
-              >
-                Demo Docente
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                onClick={() => {
-                  setRuoloSelezionato('famiglia');
-                  setModalitaFamiglia('attiva_token');
-                  setCodiceToken('FAM89X2K');
-                  setNomeCompleto('Laura Rossi');
-                  setEmail('laura.rossi@gmail.com');
-                  setPassword('123456');
-                  setErrore('');
-                }}
-              >
-                Demo Token Famiglia
-              </button>
-            </div>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => cambiaRuolo('docente')}
+            >
+              Demo Docente (Prof.ssa Bianchi)
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => cambiaRuolo('famiglia')}
+            >
+              Demo Famiglia (Laura Rossi)
+            </button>
           </div>
-        </div>
-      </section>
-    </main>
+        </section>
+      </main>
+    </div>
   );
 }
