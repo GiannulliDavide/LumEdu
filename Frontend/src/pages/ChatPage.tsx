@@ -1,179 +1,219 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useDsa } from '../context/DsaContext';
+import { useDidattica } from '../context/DidatticaContext';
 import type { RuoloUtente } from '../types/models';
 
-export interface MessaggioChat {
-  id: string;
-  autore: string;
-  ruolo: RuoloUtente;
-  testo: string;
-  orario: string;
-}
-
-const messaggiIniziali: MessaggioChat[] = [
-  {
-    id: 'msg-1',
-    autore: 'Prof.ssa Elena Bianchi',
-    ruolo: 'docente',
-    testo: 'Ciao! Se hai dubbi sulla lezione di Scienze o sulle frazioni, scrivimi pure qui.',
-    orario: '10:15',
-  },
-  {
-    id: 'msg-2',
-    autore: 'Marco Rossi',
-    ruolo: 'studente',
-    testo: 'Grazie professoressa! Ho riletto la scheda sulla fotosintesi con il righello ed è tutto chiaro.',
-    orario: '10:18',
-  },
-];
-
 export function ChatPage() {
-  const { ruolo, nomeUtente } = useAuth();
-  const { leggiTesto } = useDsa();
-  const [messaggi, setMessaggi] = useState<MessaggioChat[]>(messaggiIniziali);
-  const [nuovoTesto, setNuovoTesto] = useState('');
+  const { ruolo, nomeUtente, istitutoAttivo, figlioAttivo } = useAuth();
+  const { stanzeChat, messaggiChat, inviaMessaggioChat, inviaNotifica } = useDidattica();
 
-  const inviaMessaggio = (evento: FormEvent) => {
-    evento.preventDefault();
-    if (!nuovoTesto.trim()) return;
+  const [stanzaSelezionataId, setStanzaSelezionataId] = useState<string>('');
+  const [testoMessaggio, setTestoMessaggio] = useState<string>('');
 
-    const orarioCorrente = new Date().toLocaleTimeString('it-IT', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+  const istitutoCorrenteId =
+    ruolo === 'famiglia' && figlioAttivo
+      ? figlioAttivo.istitutoId
+      : (istitutoAttivo?.id ?? 'ist-salvemini');
 
-    const nuovoMessaggio: MessaggioChat = {
-      id: `msg-${Date.now()}`,
-      autore: nomeUtente,
-      ruolo,
-      testo: nuovoTesto.trim(),
-      orario: orarioCorrente,
-    };
+  const classeRiferimento = figlioAttivo?.classe ?? '2A';
 
-    setMessaggi([...messaggi, nuovoMessaggio]);
-    setNuovoTesto('');
+  const stanzeFiltrate = stanzeChat.filter((stanza) => {
+    if (stanza.istitutoId !== istitutoCorrenteId) return false;
+    if (ruolo === 'studente' || ruolo === 'famiglia') {
+      return stanza.classe.toUpperCase() === classeRiferimento.toUpperCase();
+    }
+    return true;
+  });
+
+  const stanzeDisponibili = stanzeFiltrate.length > 0 ? stanzeFiltrate : stanzeChat;
+
+  const stanzaAttiva =
+    stanzeDisponibili.find((s) => s.id === stanzaSelezionataId) ??
+    stanzeDisponibili[0] ??
+    null;
+
+  const messaggiStanza = stanzaAttiva
+    ? messaggiChat.filter((msg) => msg.stanzaId === stanzaAttiva.id)
+    : [];
+
+  const etichettaRuolo = (ruoloMsg: RuoloUtente): string => {
+    if (ruoloMsg === 'docente') return 'Docente';
+    if (ruoloMsg === 'famiglia') return 'Famiglia';
+    return 'Studente';
   };
 
-  const ascoltaMessaggio = (msg: MessaggioChat) => {
-    leggiTesto(`${msg.autore} scrive: ${msg.testo}`);
+  const gestisciInvioMessaggio = (evento: FormEvent) => {
+    evento.preventDefault();
+    if (!stanzaAttiva || !testoMessaggio.trim()) return;
+
+    inviaMessaggioChat(stanzaAttiva.id, nomeUtente, ruolo, testoMessaggio);
+
+    if (ruolo === 'famiglia') {
+      inviaNotifica({
+        destinatarioRuolo: 'docente',
+        studenteRiferimento: figlioAttivo?.nome,
+        materia: stanzaAttiva.materia,
+        tipo: 'comunicazione',
+        titolo: `Nuovo messaggio famiglia in ${stanzaAttiva.materia}`,
+        messaggio: `${nomeUtente} ha scritto nella stanza ${stanzaAttiva.nomeStanza}.`,
+      });
+    }
+
+    setTestoMessaggio('');
   };
 
   return (
-    <section aria-labelledby="titolo-sez-chat" style={{ display: 'grid', gap: '20px' }}>
-      <h1 id="titolo-sez-chat" style={{ margin: 0, fontSize: '1.6rem' }}>
-        Chat di Supporto Didattico
-      </h1>
+    <div style={{ display: 'grid', gap: '20px' }}>
+      <section className="card" style={{ display: 'grid', gap: '14px' }}>
+        <div>
+          <span className="subject-tag">
+            Comunicazione Didattica · {istitutoAttivo?.nome ?? 'LumEdu'}
+          </span>
+          <h1 className="page-title" style={{ marginTop: '8px', marginBottom: 0 }}>
+            Chat di Materia e Classe
+          </h1>
+          <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)' }}>
+            Canali separati per disciplina e classe per chiarimenti sulle lezioni, compiti e
+            coordinamento scuola-famiglia.
+          </p>
+        </div>
 
-      <div
-        role="log"
-        aria-label="Cronologia messaggi"
-        style={{
-          backgroundColor: 'var(--bg-card, #ffffff)',
-          border: '1px solid var(--border-color, #cbd5e1)',
-          borderRadius: '12px',
-          padding: '20px',
-          display: 'grid',
-          gap: '14px',
-          letterSpacing: 'var(--dsa-letter-spacing, 0.04em)',
-          lineHeight: 'var(--dsa-line-height, 1.6)',
-        }}
-      >
-        {messaggi.map((msg) => {
-          const isDocente = msg.ruolo === 'docente';
-          const etichettaRuolo =
-            msg.ruolo === 'docente'
-              ? 'Docente'
-              : msg.ruolo === 'famiglia'
-                ? 'Famiglia'
-                : 'Studente';
-
-          return (
-            <article
-              key={msg.id}
-              style={{
-                padding: '14px 16px',
-                borderRadius: '10px',
-                border: isDocente ? '1px solid #2563eb' : '1px solid #94a3b8',
-                backgroundColor: isDocente ? 'rgba(37, 99, 235, 0.08)' : 'transparent',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '8px',
-                  marginBottom: '6px',
-                  fontSize: '0.85rem',
-                }}
+        <div
+          className="dsa-group"
+          style={{ flexWrap: 'wrap' }}
+          role="tablist"
+          aria-label="Seleziona stanza chat di materia"
+        >
+          {stanzeDisponibili.map((stanza) => {
+            const attiva = stanzaAttiva?.id === stanza.id;
+            return (
+              <button
+                key={stanza.id}
+                type="button"
+                role="tab"
+                aria-selected={attiva}
+                className={`btn btn-sm ${attiva ? 'btn-primary' : 'btn-outline'}`}
+                onClick={() => setStanzaSelezionataId(stanza.id)}
               >
-                <strong>
-                  {msg.autore} ({etichettaRuolo})
-                </strong>
+                {stanza.nomeStanza}
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{ opacity: 0.75 }}>{msg.orario}</span>
-                  <button
-                    type="button"
-                    onClick={() => ascoltaMessaggio(msg)}
-                    aria-label={`Ascolta messaggio di ${msg.autore}`}
+      {stanzaAttiva && (
+        <section className="card" style={{ display: 'grid', gap: '16px' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+              paddingBottom: '10px',
+              borderBottom: '1px solid var(--border-color, #cbd5e1)',
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{stanzaAttiva.nomeStanza}</h2>
+              <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                {messaggiStanza.length} messaggi nella discussione
+              </span>
+            </div>
+            <span className="subject-tag">{stanzaAttiva.materia}</span>
+          </div>
+
+          <div
+            role="log"
+            aria-live="polite"
+            aria-label={`Messaggi nella stanza ${stanzaAttiva.nomeStanza}`}
+            style={{ display: 'grid', gap: '12px' }}
+          >
+            {messaggiStanza.length === 0 ? (
+              <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+                Nessun messaggio in questa stanza. Scrivi tu il primo messaggio!
+              </p>
+            ) : (
+              messaggiStanza.map((msg) => {
+                const isMioMessaggio = msg.autore === nomeUtente;
+                return (
+                  <article
+                    key={msg.id}
                     style={{
-                      padding: '4px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid #059669',
-                      backgroundColor: '#059669',
-                      color: '#ffffff',
-                      fontWeight: 600,
-                      fontSize: '0.8rem',
-                      cursor: 'pointer',
+                      padding: '12px 14px',
+                      borderRadius: '10px',
+                      border: '1px solid var(--border-color, #cbd5e1)',
+                      backgroundColor: isMioMessaggio
+                        ? 'var(--accent-audio-soft)'
+                        : 'transparent',
+                      display: 'grid',
+                      gap: '8px',
                     }}
                   >
-                    Ascolta
-                  </button>
-                </div>
-              </div>
-              <p style={{ margin: 0 }}>{msg.testo}</p>
-            </article>
-          );
-        })}
-      </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                        <strong>{msg.autore}</strong>
+                        <span className="user-badge">{etichettaRuolo(msg.ruolo)}</span>
+                      </div>
+                      <span
+                        className="mono-code"
+                        style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}
+                      >
+                        {msg.orario}
+                      </span>
+                    </div>
 
-      <form
-        onSubmit={inviaMessaggio}
-        aria-label="Scrivi un messaggio in chat"
-        style={{ display: 'flex', gap: '10px' }}
-      >
-        <input
-          type="text"
-          placeholder={`Scrivi come ${nomeUtente}...`}
-          value={nuovoTesto}
-          onChange={(e) => setNuovoTesto(e.target.value)}
-          style={{
-            flex: 1,
-            padding: '10px 14px',
-            borderRadius: '8px',
-            border: '1px solid #94a3b8',
-            fontFamily: 'inherit',
-          }}
-        />
-        <button
-          type="submit"
-          style={{
-            padding: '10px 18px',
-            borderRadius: '8px',
-            border: 'none',
-            backgroundColor: '#2563eb',
-            color: '#ffffff',
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
-        >
-          Invia
-        </button>
-      </form>
-    </section>
+                    <p style={{ margin: 0 }}>{msg.testo}</p>
+                  </article>
+                );
+              })
+            )}
+          </div>
+
+          <form
+            onSubmit={gestisciInvioMessaggio}
+            style={{
+              display: 'grid',
+              gap: '10px',
+              paddingTop: '12px',
+              borderTop: '1px solid var(--border-color, #cbd5e1)',
+            }}
+          >
+            <label htmlFor="chat-nuovo-messaggio" className="dsa-label">
+              Scrivi un messaggio in {stanzaAttiva.nomeStanza}:
+            </label>
+
+            <textarea
+              id="chat-nuovo-messaggio"
+              rows={2}
+              value={testoMessaggio}
+              onChange={(e) => setTestoMessaggio(e.target.value)}
+              placeholder="Scrivi qui la tua domanda o comunicazione..."
+              style={{ padding: '10px 12px', borderRadius: '8px', fontFamily: 'inherit' }}
+            />
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={!testoMessaggio.trim()}
+              >
+                Invia messaggio
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+    </div>
   );
 }
