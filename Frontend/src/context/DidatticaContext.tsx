@@ -13,6 +13,7 @@ export interface NuovoMaterialeInput {
   materia: string;
   titolo: string;
   contenuto: string;
+  contenutoSemplificato?: string;
   paroleChiave?: string[];
   visibilita: LivelloVisibilitaMateriale;
   destinatarioSpecifica?: string;
@@ -27,7 +28,51 @@ interface DidatticaContextType {
   pubblicaMateriale: (dati: NuovoMaterialeInput) => void;
   attivaLikeMateriale: (materialeId: string) => void;
   attivaConsigliatoDocente: (materialeId: string) => void;
+  semplificaTestoConIA: (testoOriginale: string) => string;
+  estraiParoleChiaveIA: (testo: string) => string[];
+  applicaSemplificazioneAMateriale: (materialeId: string) => void;
 }
+
+const STOPWORDS_IT = new Set([
+  'della',
+  'dello',
+  'delle',
+  'degli',
+  'nella',
+  'nello',
+  'nelle',
+  'negli',
+  'sulla',
+  'sullo',
+  'sulle',
+  'sugli',
+  'quale',
+  'quali',
+  'questo',
+  'questa',
+  'questi',
+  'queste',
+  'quello',
+  'quella',
+  'sono',
+  'essere',
+  'avere',
+  'come',
+  'dove',
+  'quando',
+  'perche',
+  'anche',
+  'solo',
+  'ogni',
+  'altri',
+  'altre',
+  'altro',
+  'altra',
+  'mediante',
+  'attraverso',
+  'partire',
+  'proprio',
+]);
 
 const GRUPPI_INIZIALI: GruppoClasse[] = [
   {
@@ -158,10 +203,60 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     );
   };
 
+  const estraiParoleChiaveIA = (testo: string): string[] => {
+    const parole = testo
+      .toLowerCase()
+      .replace(/[.,;:!?()«»"’']/g, ' ')
+      .split(/\s+/)
+      .filter((parola) => parola.length >= 5 && !STOPWORDS_IT.has(parola));
+
+    const frequenze = new Map<string, number>();
+    for (const parola of parole) {
+      frequenze.set(parola, (frequenze.get(parola) ?? 0) + 1);
+    }
+
+    const ordinate = Array.from(frequenze.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([parola]) => parola.charAt(0).toUpperCase() + parola.slice(1));
+
+    return ordinate.length > 0 ? ordinate : ['Concetto chiave'];
+  };
+
+  const semplificaTestoConIA = (testoOriginale: string): string => {
+    const testoPulito = testoOriginale.trim();
+    if (!testoPulito) return '';
+
+    const semplificato = testoPulito
+      .replace(/mediante il quale/gi, 'con cui')
+      .replace(/a partire da/gi, 'usando')
+      .replace(/si dicono equivalenti quando rappresentano/gi, 'sono equivalenti se indicano')
+      .replace(/;\s*/g, '. ')
+      .replace(/,\s+(e|ma|quindi|perciò)\s+/gi, '. ');
+
+    const frasi = semplificato
+      .split(/\.\s+/)
+      .map((frase) => frase.trim())
+      .filter(Boolean)
+      .map((frase) => {
+        const conInizialeMaiuscola = frase.charAt(0).toUpperCase() + frase.slice(1);
+        return conInizialeMaiuscola.endsWith('.')
+          ? conInizialeMaiuscola
+          : `${conInizialeMaiuscola}.`;
+      });
+
+    return frasi.join(' ');
+  };
+
   const pubblicaMateriale = (dati: NuovoMaterialeInput) => {
     const titoloPulito = dati.titolo.trim();
     const contenutoPulito = dati.contenuto.trim();
     if (!titoloPulito || !contenutoPulito) return;
+
+    const paroleChiaveFinali =
+      dati.paroleChiave && dati.paroleChiave.length > 0
+        ? dati.paroleChiave
+        : estraiParoleChiaveIA(contenutoPulito);
 
     const nuovoMateriale: MaterialeDidattico = {
       id: `mat-${Date.now()}`,
@@ -171,10 +266,8 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       materia: dati.materia,
       titolo: titoloPulito,
       contenuto: contenutoPulito,
-      paroleChiave:
-        dati.paroleChiave && dati.paroleChiave.length > 0
-          ? dati.paroleChiave
-          : ['Concetto chiave'],
+      contenutoSemplificato: dati.contenutoSemplificato?.trim() || undefined,
+      paroleChiave: paroleChiaveFinali,
       visibilita: dati.visibilita,
       destinatarioSpecifica: dati.destinatarioSpecifica?.trim() || undefined,
       pubblico: dati.pubblico,
@@ -210,6 +303,19 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     );
   };
 
+  const applicaSemplificazioneAMateriale = (materialeId: string) => {
+    setMateriali((prev) =>
+      prev.map((mat) => {
+        if (mat.id !== materialeId) return mat;
+        return {
+          ...mat,
+          contenutoSemplificato: semplificaTestoConIA(mat.contenuto),
+          paroleChiave: estraiParoleChiaveIA(mat.contenuto),
+        };
+      })
+    );
+  };
+
   return (
     <DidatticaContext.Provider
       value={{
@@ -220,6 +326,9 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         pubblicaMateriale,
         attivaLikeMateriale,
         attivaConsigliatoDocente,
+        semplificaTestoConIA,
+        estraiParoleChiaveIA,
+        applicaSemplificazioneAMateriale,
       }}
     >
       {children}
