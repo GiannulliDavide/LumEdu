@@ -5,6 +5,8 @@ import type {
   GruppoClasse,
   LivelloVisibilitaMateriale,
   MaterialeDidattico,
+  MessaggioChat,
+  RuoloUtente,
   TipoDomanda,
 } from '../types/models';
 
@@ -53,12 +55,32 @@ export interface TentativoQuiz {
   dataOra: string;
 }
 
+export interface ObiettivoClasse {
+  classe: string;
+  titolo: string;
+  puntiAttuali: number;
+  puntiObiettivo: number;
+}
+
+export interface StanzaChatDidattica {
+  id: string;
+  istitutoId: string;
+  classe: string;
+  materia: string;
+  nomeStanza: string;
+}
+
 interface DidatticaContextType {
   gruppiClasse: GruppoClasse[];
   materiali: MaterialeDidattico[];
   domandeQuiz: DomandaQuiz[];
   storicoTentativi: TentativoQuiz[];
   erroriConsecutiviPerMateria: Record<string, number>;
+  puntiXp: number;
+  badgeSbloccati: string[];
+  obiettivoClasse: ObiettivoClasse;
+  stanzeChat: StanzaChatDidattica[];
+  messaggiChat: MessaggioChat[];
   creaGruppoClasse: (istitutoId: string, nome: string, materia: string) => void;
   aggiungiStudenteAClasse: (gruppoId: string, nomeStudente: string) => void;
   pubblicaMateriale: (dati: NuovoMaterialeInput) => void;
@@ -79,6 +101,13 @@ interface DidatticaContextType {
   }) => { allertaAttivata: boolean };
   verificaAllertaErrori: (materia: string) => boolean;
   generaDomandeDaMaterialeIA: (materialeId: string) => DomandaQuiz[];
+  assegnaXp: (punti: number, nuovoBadge?: string) => void;
+  inviaMessaggioChat: (
+    stanzaId: string,
+    autore: string,
+    ruolo: RuoloUtente,
+    testo: string
+  ) => void;
 }
 
 const SOGLIA_ERRORI_CONSECUTIVI = 2;
@@ -280,6 +309,57 @@ const TENTATIVI_INIZIALI: TentativoQuiz[] = [
   },
 ];
 
+const STANZE_CHAT_INIZIALI: StanzaChatDidattica[] = [
+  {
+    id: 'stanza-scienze-2a',
+    istitutoId: 'ist-salvemini',
+    classe: '2A',
+    materia: 'Scienze',
+    nomeStanza: 'Classe 2A — Scienze',
+  },
+  {
+    id: 'stanza-mate-2a',
+    istitutoId: 'ist-salvemini',
+    classe: '2A',
+    materia: 'Matematica',
+    nomeStanza: 'Classe 2A — Matematica',
+  },
+  {
+    id: 'stanza-info-1b',
+    istitutoId: 'ist-panetti',
+    classe: '1B',
+    materia: 'Informatica',
+    nomeStanza: 'Classe 1B — Informatica',
+  },
+];
+
+const MESSAGGI_CHAT_INIZIALI: MessaggioChat[] = [
+  {
+    id: 'msg-1',
+    stanzaId: 'stanza-scienze-2a',
+    autore: 'Prof.ssa Elena Bianchi',
+    ruolo: 'docente',
+    testo: 'Buongiorno ragazzi, ho caricato la scheda semplificata sulla fotosintesi!',
+    orario: '09:15',
+  },
+  {
+    id: 'msg-2',
+    stanzaId: 'stanza-scienze-2a',
+    autore: 'Marco Rossi',
+    ruolo: 'studente',
+    testo: 'Grazie prof, la sto ascoltando ora con la sintesi vocale.',
+    orario: '09:18',
+  },
+  {
+    id: 'msg-3',
+    stanzaId: 'stanza-mate-2a',
+    autore: 'Prof.ssa Elena Bianchi',
+    ruolo: 'docente',
+    testo: 'Ricordate di attivare la linea dei numeri nei quiz sulle equivalenze.',
+    orario: '10:05',
+  },
+];
+
 function normalizzaTesto(valore: string): string {
   return valore
     .trim()
@@ -321,6 +401,19 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
   const [erroriConsecutiviPerMateria, setErroriConsecutiviPerMateria] = useState<
     Record<string, number>
   >({});
+  const [puntiXp, setPuntiXp] = useState<number>(240);
+  const [badgeSbloccati, setBadgeSbloccati] = useState<string[]>([
+    'Primo Quiz Completato',
+    'Costanza Settimanale',
+  ]);
+  const [obiettivoClasse, setObiettivoClasse] = useState<ObiettivoClasse>({
+    classe: '2A',
+    titolo: 'Sfida Cooperativa 2A: 1.000 XP di gruppo',
+    puntiAttuali: 780,
+    puntiObiettivo: 1000,
+  });
+  const [stanzeChat] = useState<StanzaChatDidattica[]>(STANZE_CHAT_INIZIALI);
+  const [messaggiChat, setMessaggiChat] = useState<MessaggioChat[]>(MESSAGGI_CHAT_INIZIALI);
 
   const creaGruppoClasse = (istitutoId: string, nome: string, materia: string) => {
     const nomePulito = nome.trim().toUpperCase();
@@ -663,6 +756,48 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     return [domandaChiusa, domandaAperta];
   };
 
+  const assegnaXp = (punti: number, nuovoBadge?: string) => {
+    const incremento = Math.max(0, Math.round(punti));
+    if (incremento > 0) {
+      setPuntiXp((prev) => prev + incremento);
+      setObiettivoClasse((prev) => ({
+        ...prev,
+        puntiAttuali: Math.min(prev.puntiObiettivo, prev.puntiAttuali + incremento),
+      }));
+    }
+
+    const badgePulito = nuovoBadge?.trim();
+    if (badgePulito) {
+      setBadgeSbloccati((prev) => (prev.includes(badgePulito) ? prev : [...prev, badgePulito]));
+    }
+  };
+
+  const inviaMessaggioChat = (
+    stanzaId: string,
+    autore: string,
+    ruolo: RuoloUtente,
+    testo: string
+  ) => {
+    const testoPulito = testo.trim();
+    if (!testoPulito) return;
+
+    const ora = new Date().toLocaleTimeString('it-IT', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const nuovoMessaggio: MessaggioChat = {
+      id: `msg-${Date.now()}`,
+      stanzaId,
+      autore,
+      ruolo,
+      testo: testoPulito,
+      orario: ora,
+    };
+
+    setMessaggiChat((prev) => [...prev, nuovoMessaggio]);
+  };
+
   return (
     <DidatticaContext.Provider
       value={{
@@ -671,6 +806,11 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         domandeQuiz,
         storicoTentativi,
         erroriConsecutiviPerMateria,
+        puntiXp,
+        badgeSbloccati,
+        obiettivoClasse,
+        stanzeChat,
+        messaggiChat,
         creaGruppoClasse,
         aggiungiStudenteAClasse,
         pubblicaMateriale,
@@ -684,6 +824,8 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         registraTentativoQuiz,
         verificaAllertaErrori,
         generaDomandeDaMaterialeIA,
+        assegnaXp,
+        inviaMessaggioChat,
       }}
     >
       {children}
