@@ -25,6 +25,8 @@ interface DidatticaContextType {
   creaGruppoClasse: (istitutoId: string, nome: string, materia: string) => void;
   aggiungiStudenteAClasse: (gruppoId: string, nomeStudente: string) => void;
   pubblicaMateriale: (dati: NuovoMaterialeInput) => void;
+  attivaLikeMateriale: (materialeId: string) => void;
+  attivaConsigliatoDocente: (materialeId: string) => void;
 }
 
 const GRUPPI_INIZIALI: GruppoClasse[] = [
@@ -184,6 +186,30 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     setMateriali((prev) => [nuovoMateriale, ...prev]);
   };
 
+  const attivaLikeMateriale = (materialeId: string) => {
+    setMateriali((prev) =>
+      prev.map((mat) => {
+        if (mat.id !== materialeId) return mat;
+        const nuovoStato = !mat.piaciutoDaMe;
+        return {
+          ...mat,
+          piaciutoDaMe: nuovoStato,
+          likes: nuovoStato ? mat.likes + 1 : Math.max(0, mat.likes - 1),
+        };
+      })
+    );
+  };
+
+  const attivaConsigliatoDocente = (materialeId: string) => {
+    setMateriali((prev) =>
+      prev.map((mat) =>
+        mat.id === materialeId
+          ? { ...mat, consigliatoDalDocente: !mat.consigliatoDalDocente }
+          : mat
+      )
+    );
+  };
+
   return (
     <DidatticaContext.Provider
       value={{
@@ -192,6 +218,8 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         creaGruppoClasse,
         aggiungiStudenteAClasse,
         pubblicaMateriale,
+        attivaLikeMateriale,
+        attivaConsigliatoDocente,
       }}
     >
       {children}
