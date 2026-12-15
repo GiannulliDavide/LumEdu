@@ -1,9 +1,11 @@
 import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
+  DomandaQuiz,
   GruppoClasse,
   LivelloVisibilitaMateriale,
   MaterialeDidattico,
+  TipoDomanda,
 } from '../types/models';
 
 export interface NuovoMaterialeInput {
@@ -20,9 +22,28 @@ export interface NuovoMaterialeInput {
   pubblico: boolean;
 }
 
+export interface NuovaDomandaQuizInput {
+  materia: string;
+  tipo: TipoDomanda;
+  testo: string;
+  opzioni?: string[];
+  indiceCorretto?: number;
+  rispostaAttesa?: string;
+  valoreNumerico?: number;
+  spiegazione: string;
+  tolleranzaOrtografica: boolean;
+}
+
+export interface EsitoValutazioneQuiz {
+  corretta: boolean;
+  correttaConTolleranza: boolean;
+  spiegazione: string;
+}
+
 interface DidatticaContextType {
   gruppiClasse: GruppoClasse[];
   materiali: MaterialeDidattico[];
+  domandeQuiz: DomandaQuiz[];
   creaGruppoClasse: (istitutoId: string, nome: string, materia: string) => void;
   aggiungiStudenteAClasse: (gruppoId: string, nomeStudente: string) => void;
   pubblicaMateriale: (dati: NuovoMaterialeInput) => void;
@@ -31,6 +52,8 @@ interface DidatticaContextType {
   semplificaTestoConIA: (testoOriginale: string) => string;
   estraiParoleChiaveIA: (testo: string) => string[];
   applicaSemplificazioneAMateriale: (materialeId: string) => void;
+  aggiungiDomandaQuiz: (dati: NuovaDomandaQuizInput) => void;
+  valutaRispostaQuiz: (domandaId: string, rispostaUtente: string) => EsitoValutazioneQuiz;
 }
 
 const STOPWORDS_IT = new Set([
@@ -157,11 +180,93 @@ const MATERIALI_INIZIALI: MaterialeDidattico[] = [
   },
 ];
 
+const DOMANDE_QUIZ_INIZIALI: DomandaQuiz[] = [
+  {
+    id: 'quiz-scienze-1',
+    materia: 'Scienze',
+    tipo: 'chiusa',
+    testo: 'Quale sostanza cattura l’energia della luce solare nelle foglie?',
+    opzioni: ['La clorofilla', 'L’ossigeno', 'L’azoto'],
+    indiceCorretto: 0,
+    spiegazione: 'La clorofilla è il pigmento verde che assorbe l’energia luminosa del sole.',
+    tolleranzaOrtografica: false,
+  },
+  {
+    id: 'quiz-scienze-2',
+    materia: 'Scienze',
+    tipo: 'aperta',
+    testo: 'Quale gas viene liberato dalle piante nell’aria durante la fotosintesi?',
+    rispostaAttesa: 'Ossigeno',
+    spiegazione: 'Durante la fotosintesi la pianta produce glucosio e libera ossigeno nell’aria.',
+    tolleranzaOrtografica: true,
+  },
+  {
+    id: 'quiz-mate-1',
+    materia: 'Matematica',
+    tipo: 'numerica',
+    testo: 'Quanti centimetri (cm) corrispondono a 3 metri (m)? Scrivi il numero.',
+    valoreNumerico: 300,
+    spiegazione: 'Per passare da metri a centimetri si scendono due gradini: 3 × 10 × 10 = 300 cm.',
+    tolleranzaOrtografica: false,
+  },
+  {
+    id: 'quiz-mate-2',
+    materia: 'Matematica',
+    tipo: 'chiusa',
+    testo: 'Quale tra queste frazioni è equivalente a 1/2?',
+    opzioni: ['2/4', '1/3', '3/4'],
+    indiceCorretto: 0,
+    spiegazione: 'Moltiplicando numeratore e denominatore di 1/2 per 2 si ottiene 2/4.',
+    tolleranzaOrtografica: false,
+  },
+  {
+    id: 'quiz-info-1',
+    materia: 'Informatica',
+    tipo: 'aperta',
+    testo: 'Quale componente hardware memorizza temporaneamente i dati dei programmi in esecuzione?',
+    rispostaAttesa: 'RAM',
+    spiegazione: 'La memoria RAM è la memoria centrale volatile usata durante l’esecuzione.',
+    tolleranzaOrtografica: true,
+  },
+];
+
+function normalizzaTesto(valore: string): string {
+  return valore
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[.,;:!?()«»"’']/g, '');
+}
+
+function calcolaDistanzaLevenshtein(a: string, b: string): number {
+  const righe = a.length + 1;
+  const colonne = b.length + 1;
+  const matrice: number[][] = Array.from({ length: righe }, () => Array(colonne).fill(0));
+
+  for (let i = 0; i < righe; i += 1) matrice[i][0] = i;
+  for (let j = 0; j < colonne; j += 1) matrice[0][j] = j;
+
+  for (let i = 1; i < righe; i += 1) {
+    for (let j = 1; j < colonne; j += 1) {
+      const costo = a[i - 1] === b[j - 1] ? 0 : 1;
+      matrice[i][j] = Math.min(
+        matrice[i - 1][j] + 1,
+        matrice[i][j - 1] + 1,
+        matrice[i - 1][j - 1] + costo
+      );
+    }
+  }
+
+  return matrice[a.length][b.length];
+}
+
 const DidatticaContext = createContext<DidatticaContextType | undefined>(undefined);
 
 export function DidatticaProvider({ children }: { children: ReactNode }) {
   const [gruppiClasse, setGruppiClasse] = useState<GruppoClasse[]>(GRUPPI_INIZIALI);
   const [materiali, setMateriali] = useState<MaterialeDidattico[]>(MATERIALI_INIZIALI);
+  const [domandeQuiz, setDomandeQuiz] = useState<DomandaQuiz[]>(DOMANDE_QUIZ_INIZIALI);
 
   const creaGruppoClasse = (istitutoId: string, nome: string, materia: string) => {
     const nomePulito = nome.trim().toUpperCase();
@@ -316,11 +421,109 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     );
   };
 
+  const aggiungiDomandaQuiz = (dati: NuovaDomandaQuizInput) => {
+    const testoPulito = dati.testo.trim();
+    if (!testoPulito) return;
+
+    const nuovaDomanda: DomandaQuiz = {
+      id: `quiz-${Date.now()}`,
+      materia: dati.materia,
+      tipo: dati.tipo,
+      testo: testoPulito,
+      opzioni: dati.tipo === 'chiusa' ? dati.opzioni ?? [] : undefined,
+      indiceCorretto: dati.tipo === 'chiusa' ? dati.indiceCorretto ?? 0 : undefined,
+      rispostaAttesa: dati.tipo === 'aperta' ? dati.rispostaAttesa?.trim() : undefined,
+      valoreNumerico: dati.tipo === 'numerica' ? dati.valoreNumerico : undefined,
+      spiegazione: dati.spiegazione.trim() || 'Verifica il concetto nella scheda di studio.',
+      tolleranzaOrtografica: dati.tolleranzaOrtografica,
+    };
+
+    setDomandeQuiz((prev) => [...prev, nuovaDomanda]);
+  };
+
+  const valutaRispostaQuiz = (
+    domandaId: string,
+    rispostaUtente: string
+  ): EsitoValutazioneQuiz => {
+    const domanda = domandeQuiz.find((d) => d.id === domandaId);
+    if (!domanda) {
+      return { corretta: false, correttaConTolleranza: false, spiegazione: '' };
+    }
+
+    if (domanda.tipo === 'chiusa') {
+      const indiceScelto = Number(rispostaUtente);
+      const corretta =
+        !Number.isNaN(indiceScelto) && indiceScelto === (domanda.indiceCorretto ?? 0);
+      return {
+        corretta,
+        correttaConTolleranza: false,
+        spiegazione: domanda.spiegazione,
+      };
+    }
+
+    if (domanda.tipo === 'numerica') {
+      const atteso =
+        typeof domanda.valoreNumerico === 'number'
+          ? domanda.valoreNumerico
+          : Number((domanda.rispostaAttesa ?? '').trim().replace(',', '.'));
+      const inserito = Number(rispostaUtente.trim().replace(',', '.'));
+      const corretta =
+        rispostaUtente.trim().length > 0 &&
+        !Number.isNaN(atteso) &&
+        !Number.isNaN(inserito) &&
+        Math.abs(atteso - inserito) < 0.0001;
+
+      return {
+        corretta,
+        correttaConTolleranza: false,
+        spiegazione: domanda.spiegazione,
+      };
+    }
+
+    const attesoNorm = normalizzaTesto(domanda.rispostaAttesa ?? '');
+    const inseritoNorm = normalizzaTesto(rispostaUtente);
+
+    if (!inseritoNorm) {
+      return {
+        corretta: false,
+        correttaConTolleranza: false,
+        spiegazione: domanda.spiegazione,
+      };
+    }
+
+    if (inseritoNorm === attesoNorm) {
+      return {
+        corretta: true,
+        correttaConTolleranza: false,
+        spiegazione: domanda.spiegazione,
+      };
+    }
+
+    if (domanda.tolleranzaOrtografica && attesoNorm.length >= 4) {
+      const soglia = attesoNorm.length >= 7 ? 2 : 1;
+      const distanza = calcolaDistanzaLevenshtein(inseritoNorm, attesoNorm);
+      if (distanza <= soglia) {
+        return {
+          corretta: true,
+          correttaConTolleranza: true,
+          spiegazione: domanda.spiegazione,
+        };
+      }
+    }
+
+    return {
+      corretta: false,
+      correttaConTolleranza: false,
+      spiegazione: domanda.spiegazione,
+    };
+  };
+
   return (
     <DidatticaContext.Provider
       value={{
         gruppiClasse,
         materiali,
+        domandeQuiz,
         creaGruppoClasse,
         aggiungiStudenteAClasse,
         pubblicaMateriale,
@@ -329,6 +532,8 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         semplificaTestoConIA,
         estraiParoleChiaveIA,
         applicaSemplificazioneAMateriale,
+        aggiungiDomandaQuiz,
+        valutaRispostaQuiz,
       }}
     >
       {children}
