@@ -40,10 +40,25 @@ export interface EsitoValutazioneQuiz {
   spiegazione: string;
 }
 
+export type ModalitaQuiz = 'verifica' | 'ripasso';
+
+export interface TentativoQuiz {
+  id: string;
+  studenteNome: string;
+  materia: string;
+  domandaId: string;
+  modalita: ModalitaQuiz;
+  corretta: boolean;
+  correttaConTolleranza: boolean;
+  dataOra: string;
+}
+
 interface DidatticaContextType {
   gruppiClasse: GruppoClasse[];
   materiali: MaterialeDidattico[];
   domandeQuiz: DomandaQuiz[];
+  storicoTentativi: TentativoQuiz[];
+  erroriConsecutiviPerMateria: Record<string, number>;
   creaGruppoClasse: (istitutoId: string, nome: string, materia: string) => void;
   aggiungiStudenteAClasse: (gruppoId: string, nomeStudente: string) => void;
   pubblicaMateriale: (dati: NuovoMaterialeInput) => void;
@@ -54,7 +69,19 @@ interface DidatticaContextType {
   applicaSemplificazioneAMateriale: (materialeId: string) => void;
   aggiungiDomandaQuiz: (dati: NuovaDomandaQuizInput) => void;
   valutaRispostaQuiz: (domandaId: string, rispostaUtente: string) => EsitoValutazioneQuiz;
+  registraTentativoQuiz: (dati: {
+    studenteNome: string;
+    materia: string;
+    domandaId: string;
+    modalita: ModalitaQuiz;
+    corretta: boolean;
+    correttaConTolleranza: boolean;
+  }) => { allertaAttivata: boolean };
+  verificaAllertaErrori: (materia: string) => boolean;
+  generaDomandeDaMaterialeIA: (materialeId: string) => DomandaQuiz[];
 }
+
+const SOGLIA_ERRORI_CONSECUTIVI = 2;
 
 const STOPWORDS_IT = new Set([
   'della',
@@ -230,6 +257,29 @@ const DOMANDE_QUIZ_INIZIALI: DomandaQuiz[] = [
   },
 ];
 
+const TENTATIVI_INIZIALI: TentativoQuiz[] = [
+  {
+    id: 'tent-1',
+    studenteNome: 'Marco Rossi',
+    materia: 'Scienze',
+    domandaId: 'quiz-scienze-1',
+    modalita: 'verifica',
+    corretta: true,
+    correttaConTolleranza: false,
+    dataOra: 'Oggi, 09:40',
+  },
+  {
+    id: 'tent-2',
+    studenteNome: 'Marco Rossi',
+    materia: 'Matematica',
+    domandaId: 'quiz-mate-1',
+    modalita: 'ripasso',
+    corretta: true,
+    correttaConTolleranza: false,
+    dataOra: 'Ieri, 16:20',
+  },
+];
+
 function normalizzaTesto(valore: string): string {
   return valore
     .trim()
@@ -267,6 +317,10 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
   const [gruppiClasse, setGruppiClasse] = useState<GruppoClasse[]>(GRUPPI_INIZIALI);
   const [materiali, setMateriali] = useState<MaterialeDidattico[]>(MATERIALI_INIZIALI);
   const [domandeQuiz, setDomandeQuiz] = useState<DomandaQuiz[]>(DOMANDE_QUIZ_INIZIALI);
+  const [storicoTentativi, setStoricoTentativi] = useState<TentativoQuiz[]>(TENTATIVI_INIZIALI);
+  const [erroriConsecutiviPerMateria, setErroriConsecutiviPerMateria] = useState<
+    Record<string, number>
+  >({});
 
   const creaGruppoClasse = (istitutoId: string, nome: string, materia: string) => {
     const nomePulito = nome.trim().toUpperCase();
@@ -518,12 +572,105 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     };
   };
 
+  const registraTentativoQuiz = (dati: {
+    studenteNome: string;
+    materia: string;
+    domandaId: string;
+    modalita: ModalitaQuiz;
+    corretta: boolean;
+    correttaConTolleranza: boolean;
+  }): { allertaAttivata: boolean } => {
+    const ora = new Date().toLocaleTimeString('it-IT', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const nuovoTentativo: TentativoQuiz = {
+      id: `tent-${Date.now()}`,
+      studenteNome: dati.studenteNome,
+      materia: dati.materia,
+      domandaId: dati.domandaId,
+      modalita: dati.modalita,
+      corretta: dati.corretta,
+      correttaConTolleranza: dati.correttaConTolleranza,
+      dataOra: `Oggi, ${ora}`,
+    };
+
+    setStoricoTentativi((prev) => [nuovoTentativo, ...prev]);
+
+    if (dati.modalita !== 'verifica') {
+      return { allertaAttivata: false };
+    }
+
+    const attuali = erroriConsecutiviPerMateria[dati.materia] ?? 0;
+    const aggiornati = dati.corretta ? 0 : attuali + 1;
+
+    setErroriConsecutiviPerMateria((prev) => ({
+      ...prev,
+      [dati.materia]: aggiornati,
+    }));
+
+    return {
+      allertaAttivata: !dati.corretta && aggiornati >= SOGLIA_ERRORI_CONSECUTIVI,
+    };
+  };
+
+  const verificaAllertaErrori = (materia: string): boolean => {
+    return (erroriConsecutiviPerMateria[materia] ?? 0) >= SOGLIA_ERRORI_CONSECUTIVI;
+  };
+
+  const generaDomandeDaMaterialeIA = (materialeId: string): DomandaQuiz[] => {
+    const materiale = materiali.find((m) => m.id === materialeId);
+    if (!materiale) return [];
+
+    const paroleChiave =
+      materiale.paroleChiave.length > 0
+        ? materiale.paroleChiave
+        : estraiParoleChiaveIA(materiale.contenuto);
+
+    const concettoPrincipale = paroleChiave[0];
+    const fraseGuida = (materiale.contenutoSemplificato ?? materiale.contenuto)
+      .split(/\.\s+/)[0]
+      .trim();
+
+    const baseId = Date.now();
+    const domandaChiusa: DomandaQuiz = {
+      id: `quiz-ia-${baseId}-1`,
+      materia: materiale.materia,
+      tipo: 'chiusa',
+      testo: `Nella scheda "${materiale.titolo}", quale tra questi è un concetto chiave centrale?`,
+      opzioni: [
+        concettoPrincipale,
+        'Nessuno dei concetti indicati nella scheda',
+        'Un elemento estraneo all’argomento',
+      ],
+      indiceCorretto: 0,
+      spiegazione: `Riferimento dalla scheda: ${fraseGuida}.`,
+      tolleranzaOrtografica: false,
+    };
+
+    const domandaAperta: DomandaQuiz = {
+      id: `quiz-ia-${baseId}-2`,
+      materia: materiale.materia,
+      tipo: 'aperta',
+      testo: `Scrivi la parola chiave principale affrontata nella scheda "${materiale.titolo}":`,
+      rispostaAttesa: concettoPrincipale,
+      spiegazione: `La parola chiave attesa è "${concettoPrincipale}" (${fraseGuida}).`,
+      tolleranzaOrtografica: true,
+    };
+
+    setDomandeQuiz((prev) => [...prev, domandaChiusa, domandaAperta]);
+    return [domandaChiusa, domandaAperta];
+  };
+
   return (
     <DidatticaContext.Provider
       value={{
         gruppiClasse,
         materiali,
         domandeQuiz,
+        storicoTentativi,
+        erroriConsecutiviPerMateria,
         creaGruppoClasse,
         aggiungiStudenteAClasse,
         pubblicaMateriale,
@@ -534,6 +681,9 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         applicaSemplificazioneAMateriale,
         aggiungiDomandaQuiz,
         valutaRispostaQuiz,
+        registraTentativoQuiz,
+        verificaAllertaErrori,
+        generaDomandeDaMaterialeIA,
       }}
     >
       {children}
