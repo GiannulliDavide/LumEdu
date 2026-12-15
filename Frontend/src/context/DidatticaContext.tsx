@@ -1,11 +1,30 @@
 import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { GruppoClasse } from '../types/models';
+import type {
+  GruppoClasse,
+  LivelloVisibilitaMateriale,
+  MaterialeDidattico,
+} from '../types/models';
+
+export interface NuovoMaterialeInput {
+  istitutoId: string;
+  autoreId: string;
+  autoreNome: string;
+  materia: string;
+  titolo: string;
+  contenuto: string;
+  paroleChiave?: string[];
+  visibilita: LivelloVisibilitaMateriale;
+  destinatarioSpecifica?: string;
+  pubblico: boolean;
+}
 
 interface DidatticaContextType {
   gruppiClasse: GruppoClasse[];
+  materiali: MaterialeDidattico[];
   creaGruppoClasse: (istitutoId: string, nome: string, materia: string) => void;
   aggiungiStudenteAClasse: (gruppoId: string, nomeStudente: string) => void;
+  pubblicaMateriale: (dati: NuovoMaterialeInput) => void;
 }
 
 const GRUPPI_INIZIALI: GruppoClasse[] = [
@@ -32,10 +51,70 @@ const GRUPPI_INIZIALI: GruppoClasse[] = [
   },
 ];
 
+const MATERIALI_INIZIALI: MaterialeDidattico[] = [
+  {
+    id: 'mat-fotosintesi-1',
+    istitutoId: 'ist-salvemini',
+    autoreId: 'doc-1',
+    autoreNome: 'Prof.ssa Elena Bianchi',
+    materia: 'Scienze',
+    titolo: 'La Fotosintesi Clorofilliana — Scheda Guidata',
+    contenuto:
+      'La fotosintesi clorofilliana è il processo biochimico mediante il quale gli organismi autotrofi convertono l’energia luminosa in energia chimica, sintetizzando glucosio a partire da anidride carbonica e acqua con liberazione di ossigeno.',
+    contenutoSemplificato:
+      'La fotosintesi è il modo in cui le piante preparano il proprio cibo usando la luce del sole. Le foglie prendono anidride carbonica dall’aria e acqua dalle radici, e producono zucchero (glucosio) e ossigeno.',
+    paroleChiave: ['Clorofilla', 'Energia solare', 'Glucosio', 'Ossigeno'],
+    visibilita: 'tutte_classi_materia',
+    pubblico: true,
+    consigliatoDalDocente: true,
+    likes: 18,
+    piaciutoDaMe: false,
+  },
+  {
+    id: 'mat-frazioni-2',
+    istitutoId: 'ist-salvemini',
+    autoreId: 'doc-1',
+    autoreNome: 'Prof.ssa Elena Bianchi',
+    materia: 'Matematica',
+    titolo: 'Frazioni Equivalenti e Semplificazione',
+    contenuto:
+      'Due frazioni si dicono equivalenti quando rappresentano la stessa quantità rispetto all’intero. Moltiplicando o dividendo numeratore e denominatore per uno stesso numero diverso da zero si ottiene una frazione equivalente.',
+    contenutoSemplificato:
+      'Due frazioni sono equivalenti se indicano la stessa parte dell’intero, anche con numeri diversi (per esempio 1/2 e 2/4). Puoi ottenerle moltiplicando o dividendo sopra e sotto per lo stesso numero.',
+    paroleChiave: ['Numeratore', 'Denominatore', 'Equivalenza', 'Intero'],
+    visibilita: 'singola_classe',
+    destinatarioSpecifica: '2A',
+    pubblico: true,
+    consigliatoDalDocente: true,
+    likes: 14,
+    piaciutoDaMe: true,
+  },
+  {
+    id: 'mat-piano-marco-3',
+    istitutoId: 'ist-salvemini',
+    autoreId: 'doc-1',
+    autoreNome: 'Prof.ssa Elena Bianchi',
+    materia: 'Matematica',
+    titolo: 'Schema Passo-Passo: Equivalenze con i Multipli del Metro',
+    contenuto:
+      'Per passare da un’unità di misura più grande a una più piccola si moltiplica per 10 ad ogni gradino della scala (km, hm, dam, m, dm, cm, mm).',
+    contenutoSemplificato:
+      'Usa la scala delle misure: ogni passo verso destra moltiplica per 10, ogni passo verso sinistra divide per 10.',
+    paroleChiave: ['Scala misure', 'Multipli', 'Sottomultipli'],
+    visibilita: 'singolo_studente',
+    destinatarioSpecifica: 'Marco Rossi',
+    pubblico: false,
+    consigliatoDalDocente: false,
+    likes: 0,
+    piaciutoDaMe: false,
+  },
+];
+
 const DidatticaContext = createContext<DidatticaContextType | undefined>(undefined);
 
 export function DidatticaProvider({ children }: { children: ReactNode }) {
   const [gruppiClasse, setGruppiClasse] = useState<GruppoClasse[]>(GRUPPI_INIZIALI);
+  const [materiali, setMateriali] = useState<MaterialeDidattico[]>(MATERIALI_INIZIALI);
 
   const creaGruppoClasse = (istitutoId: string, nome: string, materia: string) => {
     const nomePulito = nome.trim().toUpperCase();
@@ -77,12 +156,42 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     );
   };
 
+  const pubblicaMateriale = (dati: NuovoMaterialeInput) => {
+    const titoloPulito = dati.titolo.trim();
+    const contenutoPulito = dati.contenuto.trim();
+    if (!titoloPulito || !contenutoPulito) return;
+
+    const nuovoMateriale: MaterialeDidattico = {
+      id: `mat-${Date.now()}`,
+      istitutoId: dati.istitutoId,
+      autoreId: dati.autoreId,
+      autoreNome: dati.autoreNome,
+      materia: dati.materia,
+      titolo: titoloPulito,
+      contenuto: contenutoPulito,
+      paroleChiave:
+        dati.paroleChiave && dati.paroleChiave.length > 0
+          ? dati.paroleChiave
+          : ['Concetto chiave'],
+      visibilita: dati.visibilita,
+      destinatarioSpecifica: dati.destinatarioSpecifica?.trim() || undefined,
+      pubblico: dati.pubblico,
+      consigliatoDalDocente: false,
+      likes: 0,
+      piaciutoDaMe: false,
+    };
+
+    setMateriali((prev) => [nuovoMateriale, ...prev]);
+  };
+
   return (
     <DidatticaContext.Provider
       value={{
         gruppiClasse,
+        materiali,
         creaGruppoClasse,
         aggiungiStudenteAClasse,
+        pubblicaMateriale,
       }}
     >
       {children}
