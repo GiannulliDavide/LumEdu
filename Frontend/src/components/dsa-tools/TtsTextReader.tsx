@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { useDsa } from '../../context/DsaContext';
 
 interface TtsTextReaderProps {
@@ -14,12 +14,8 @@ export function TtsTextReader({
   mostraControllo = false,
   etichettaAscolta = 'Ascolta testo',
 }: TtsTextReaderProps) {
-  const {
-    testoInLetturaId,
-    indiceParolaAttiva,
-    leggiTesto,
-    fermaLettura,
-  } = useDsa();
+  const { testoInLetturaId, indiceParolaAttiva, leggiTesto, fermaLettura } = useDsa();
+  const [avvisoSupporto, setAvvisoSupporto] = useState('');
 
   const isInLettura = testoInLetturaId === idSorgente;
   const parole = testo.trim().split(/\s+/).filter(Boolean);
@@ -27,9 +23,16 @@ export function TtsTextReader({
   const gestisciRiproduzione = () => {
     if (isInLettura) {
       fermaLettura();
-    } else {
-      leggiTesto(testo, idSorgente);
+      return;
     }
+
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setAvvisoSupporto('Sintesi vocale non supportata da questo browser.');
+      return;
+    }
+
+    setAvvisoSupporto('');
+    leggiTesto(testo, idSorgente);
   };
 
   return (
@@ -39,17 +42,15 @@ export function TtsTextReader({
           const evidenziata = isInLettura && indice === indiceParolaAttiva;
           return (
             <Fragment key={`${idSorgente}-parola-${indice}`}>
-              <span className={evidenziata ? 'tts-word-active' : undefined}>
-                {parola}
-              </span>
+              <span className={evidenziata ? 'tts-word-active' : undefined}>{parola}</span>
               {indice < parole.length - 1 ? ' ' : ''}
             </Fragment>
           );
         })}
       </p>
 
-      {mostraControllo && (
-        <div>
+      {mostraControllo && parole.length > 0 && (
+        <div style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
           <button
             type="button"
             className={`btn btn-sm ${isInLettura ? 'btn-outline' : 'btn-audio'}`}
@@ -58,6 +59,15 @@ export function TtsTextReader({
           >
             {isInLettura ? 'Ferma lettura' : etichettaAscolta}
           </button>
+
+          {avvisoSupporto && (
+            <span
+              aria-live="polite"
+              style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 600 }}
+            >
+              {avvisoSupporto}
+            </span>
+          )}
         </div>
       )}
     </div>

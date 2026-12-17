@@ -61,15 +61,34 @@ export function VoiceDictationButton({
   const [messaggioStato, setMessaggioStato] = useState('');
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
+  const fermaRiconoscimento = () => {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignora eventuali errori se la sessione vocale è già chiusa
+    }
+    recognitionRef.current = null;
+  };
+
   useEffect(() => {
     return () => {
-      recognitionRef.current?.stop();
+      fermaRiconoscimento();
     };
   }, []);
 
+  useEffect(() => {
+    if (disabled && inAscolto) {
+      fermaRiconoscimento();
+      setInAscolto(false);
+      setMessaggioStato('');
+    }
+  }, [disabled, inAscolto]);
+
   const gestisciDettatura = () => {
+    if (disabled) return;
+
     if (inAscolto) {
-      recognitionRef.current?.stop();
+      fermaRiconoscimento();
       setInAscolto(false);
       setMessaggioStato('');
       return;
@@ -89,17 +108,17 @@ export function VoiceDictationButton({
     recognition.onstart = () => {
       setInAscolto(true);
       setMessaggioStato('Microfono attivo: parla ora...');
-      registraUsoStrumento();
+      registraUsoStrumento('dettatura');
     };
 
     recognition.onresult = (evento) => {
-      let testoTrascrittto = '';
+      let testoTrascritto = '';
       for (let i = evento.resultIndex; i < evento.results.length; i += 1) {
         if (evento.results[i].isFinal) {
-          testoTrascrittto += evento.results[i][0].transcript;
+          testoTrascritto += evento.results[i][0].transcript;
         }
       }
-      const risultatoPulito = testoTrascrittto.trim();
+      const risultatoPulito = testoTrascritto.trim();
       if (risultatoPulito) {
         onTrascrizione(risultatoPulito);
       }
@@ -107,8 +126,16 @@ export function VoiceDictationButton({
 
     recognition.onerror = (evento) => {
       setInAscolto(false);
-      if (evento.error === 'not-allowed') {
+      recognitionRef.current = null;
+
+      if (evento.error === 'not-allowed' || evento.error === 'service-not-allowed') {
         setMessaggioStato('Permesso microfono negato dal browser.');
+      } else if (evento.error === 'audio-capture') {
+        setMessaggioStato('Nessun microfono disponibile sul dispositivo.');
+      } else if (evento.error === 'no-speech') {
+        setMessaggioStato('Nessuna voce rilevata, riprova.');
+      } else if (evento.error === 'network') {
+        setMessaggioStato('Errore di rete durante la dettatura vocale.');
       } else {
         setMessaggioStato('Voce non riconosciuta, riprova.');
       }
@@ -116,11 +143,18 @@ export function VoiceDictationButton({
 
     recognition.onend = () => {
       setInAscolto(false);
+      recognitionRef.current = null;
       setMessaggioStato((prev) => (prev === 'Microfono attivo: parla ora...' ? '' : prev));
     };
 
     recognitionRef.current = recognition;
-    recognition.start();
+    try {
+      recognition.start();
+    } catch {
+      recognitionRef.current = null;
+      setInAscolto(false);
+      setMessaggioStato('Impossibile avviare il microfono, riprova.');
+    }
   };
 
   return (
