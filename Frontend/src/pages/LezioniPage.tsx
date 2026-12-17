@@ -2,8 +2,78 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ISTITUTI_REGISTRATI, useAuth } from '../context/AuthContext';
 import { useDidattica } from '../context/DidatticaContext';
+import type { TipoNotifica } from '../context/DidatticaContext';
 import { TtsTextReader } from '../components/dsa-tools/TtsTextReader';
-import type { LivelloVisibilitaMateriale, MaterialeDidattico } from '../types/models';
+import type {
+  GruppoClasse,
+  LivelloVisibilitaMateriale,
+  MaterialeDidattico,
+} from '../types/models';
+
+function normalizzaNome(valore: string): string {
+  return valore
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function etichettaTipoNotifica(tipo: TipoNotifica): string {
+  switch (tipo) {
+    case 'allerta_errori':
+      return 'Allerta difficoltà';
+    case 'suggerimento_ripasso':
+      return 'Suggerimento ripasso';
+    case 'traguardo_raggiunto':
+      return 'Traguardo';
+    case 'nuovo_materiale':
+      return 'Nuovo materiale';
+    default:
+      return 'Comunicazione';
+  }
+}
+
+function materialeVisibileAStudente(
+  mat: MaterialeDidattico,
+  gruppiClasse: GruppoClasse[],
+  istitutoId: string,
+  classe: string,
+  nomeStudente: string
+): boolean {
+  if (mat.isBozza) return false;
+  if (mat.istitutoId !== istitutoId) return false;
+
+  const nomeNorm = normalizzaNome(nomeStudente);
+  const classeUpper = classe.trim().toUpperCase();
+
+  if (mat.visibilita === 'singolo_studente') {
+    return (
+      Boolean(mat.destinatarioSpecifica) &&
+      normalizzaNome(mat.destinatarioSpecifica ?? '') === nomeNorm
+    );
+  }
+
+  if (mat.visibilita === 'singola_classe') {
+    if (mat.destinatarioSpecifica?.trim().toUpperCase() !== classeUpper) {
+      return false;
+    }
+  }
+
+  const gruppoCorrispondente = gruppiClasse.find(
+    (g) =>
+      g.istitutoId === istitutoId &&
+      g.nome.trim().toUpperCase() === classeUpper &&
+      normalizzaNome(g.materia) === normalizzaNome(mat.materia)
+  );
+
+  if (!gruppoCorrispondente) {
+    return true;
+  }
+
+  return gruppoCorrispondente.studentiAbilitati.some(
+    (abilitato) => normalizzaNome(abilitato) === nomeNorm
+  );
+}
 
 export function LezioniPage() {
   const {
@@ -21,9 +91,7 @@ export function LezioniPage() {
     gruppiClasse,
     materiali,
     storicoTentativi,
-    puntiXp,
-    badgeSbloccati,
-    obiettivoClasse,
+    notifiche,
     creaGruppoClasse,
     aggiungiStudenteAClasse,
     pubblicaMateriale,
@@ -33,7 +101,11 @@ export function LezioniPage() {
     estraiParoleChiaveIA,
     applicaSemplificazioneAMateriale,
     generaDomandeDaMaterialeIA,
+    ottieniXpStudente,
+    ottieniBadgeStudente,
+    ottieniObiettivoClasse,
     inviaNotifica,
+    confermaPresaVisione,
   } = useDidattica();
 
   // Stati condivisi filtri e lettura
@@ -68,6 +140,9 @@ export function LezioniPage() {
   const istitutoCorrenteId = istitutoAttivo?.id ?? 'ist-salvemini';
 
   const etichettaVisibilita = (mat: MaterialeDidattico): string => {
+    if (mat.isBozza) {
+      return 'Bozza personale';
+    }
     if (mat.visibilita === 'tutte_classi_materia') {
       return `Tutte le classi (${mat.materia})`;
     }
@@ -78,34 +153,50 @@ export function LezioniPage() {
   };
 
   // =========================================================================
-  // VISTA FAMIGLIA: MONITORAGGIO PROGRESSI E PIANI PERSONALIZZATI
+  // VISTA FAMIGLIA: MONITORAGGIO PROGRESSI, PRESA VISIONE E PIANI
   // =========================================================================
   if (ruolo === 'famiglia') {
     const studenteMonitorato = figlioAttivo;
-    const istitutoStudente = ISTITUTI_REGISTRATI.find(
-      (i) => i.id === studenteMonitorato?.istitutoId
-    );
+    const nomeStudente = studenteMonitorato?.nome ?? 'Marco Rossi';
+    const istitutoIdStudente = studenteMonitorato?.istitutoId ?? istitutoCorrenteId;
+    const classeStudente = studenteMonitorato?.classe ?? '2A';
+    const istitutoStudente = ISTITUTI_REGISTRATI.find((i) => i.id === istitutoIdStudente);
+
+    const xpFiglio = ottieniXpStudente(nomeStudente);
+    const badgeFiglio = ottieniBadgeStudente(nomeStudente);
+    const obiettivoCooperativo = ottieniObiettivoClasse(istitutoIdStudente, classeStudente);
 
     const tentativiFiglio = storicoTentativi.filter(
-      (t) => !studenteMonitorato || t.studenteNome === studenteMonitorato.nome
+      (t) => normalizzaNome(t.studenteNome) === normalizzaNome(nomeStudente)
     );
 
-    const materialiFiglio = materiali.filter((mat) => {
-      if (!studenteMonitorato) return mat.pubblico;
-      if (mat.istitutoId !== studenteMonitorato.istitutoId) return false;
-      if (mat.visibilita === 'tutte_classi_materia') return true;
-      if (mat.visibilita === 'singola_classe') {
-        return mat.destinatarioSpecifica?.toUpperCase() === studenteMonitorato.classe.toUpperCase();
-      }
-      return (
-        mat.destinatarioSpecifica?.toLowerCase() === studenteMonitorato.nome.toLowerCase()
-      );
+    const materialiFiglio = materiali.filter((mat) =>
+      materialeVisibileAStudente(
+        mat,
+        gruppiClasse,
+        istitutoIdStudente,
+        classeStudente,
+        nomeStudente
+      )
+    );
+
+    const notificheFiglio = notifiche.filter((n) => {
+      const matchRuolo = n.destinatarioRuolo === 'famiglia' || n.destinatarioRuolo === 'tutti';
+      if (!matchRuolo) return false;
+      if (!n.studenteRiferimento) return true;
+      return normalizzaNome(n.studenteRiferimento) === normalizzaNome(nomeStudente);
     });
 
-    const percentualeClasse = Math.min(
-      100,
-      Math.round((obiettivoClasse.puntiAttuali / obiettivoClasse.puntiObiettivo) * 100)
-    );
+    const notificheDaConfermare = notificheFiglio.filter((n) => !n.presaVisioneDataOra).length;
+
+    const percentualeClasse = obiettivoCooperativo
+      ? Math.min(
+          100,
+          Math.round(
+            (obiettivoCooperativo.puntiAttuali / obiettivoCooperativo.puntiObiettivo) * 100
+          )
+        )
+      : 0;
 
     const gestisciAggiuntaFiglio = (evento: FormEvent) => {
       evento.preventDefault();
@@ -124,11 +215,11 @@ export function LezioniPage() {
         <section className="card" style={{ display: 'grid', gap: '12px' }}>
           <span className="subject-tag">Area Famiglia · Monitoraggio Condiviso</span>
           <h1 className="page-title" style={{ margin: 0 }}>
-            Progressi di {studenteMonitorato?.nome ?? 'Marco Rossi'}
+            Progressi di {nomeStudente}
           </h1>
           <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
             Istituto: <strong>{istitutoStudente?.nome ?? 'Liceo Scientifico G. Salvemini'}</strong> ·
-            Classe: <strong>{studenteMonitorato?.classe ?? '2A'}</strong>
+            Classe: <strong>{classeStudente}</strong>
           </p>
 
           <div className="form-row-2" style={{ marginTop: '8px' }}>
@@ -136,56 +227,171 @@ export function LezioniPage() {
               style={{
                 padding: '14px',
                 borderRadius: '10px',
-                border: '1px solid var(--border-color, #cbd5e1)',
+                border: '1px solid var(--border-color)',
                 display: 'grid',
                 gap: '6px',
               }}
             >
               <span className="dsa-label">Punteggio Individuale e Badge</span>
               <div style={{ fontSize: '1.35rem', fontWeight: 700 }} className="mono-code">
-                {puntiXp} XP accumulati
+                {xpFiglio} XP accumulati
               </div>
-              <div className="dsa-group" style={{ flexWrap: 'wrap' }}>
-                {badgeSbloccati.map((badge) => (
-                  <span key={badge} className="subject-tag">
-                    {badge}
-                  </span>
-                ))}
-              </div>
+              {badgeFiglio.length === 0 ? (
+                <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                  Nessun badge ancora sbloccato.
+                </span>
+              ) : (
+                <div className="dsa-group" style={{ flexWrap: 'wrap' }}>
+                  {badgeFiglio.map((badge) => (
+                    <span key={badge} className="keyword-pill">
+                      {badge}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div
               style={{
                 padding: '14px',
                 borderRadius: '10px',
-                border: '1px solid var(--border-color, #cbd5e1)',
+                border: '1px solid var(--border-color)',
                 display: 'grid',
                 gap: '6px',
               }}
             >
-              <span className="dsa-label">{obiettivoClasse.titolo}</span>
-              <div style={{ fontWeight: 700 }} className="mono-code">
-                {obiettivoClasse.puntiAttuali} / {obiettivoClasse.puntiObiettivo} XP ({percentualeClasse}%)
-              </div>
-              <div
-                aria-label={`Avanzamento sfida di classe: ${percentualeClasse}%`}
-                style={{
-                  height: '12px',
-                  borderRadius: '999px',
-                  backgroundColor: '#e2e8f0',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  style={{
-                    width: `${percentualeClasse}%`,
-                    height: '100%',
-                    backgroundColor: 'var(--accent-primary, #2563eb)',
-                  }}
-                />
-              </div>
+              {obiettivoCooperativo ? (
+                <>
+                  <span className="dsa-label">{obiettivoCooperativo.titolo}</span>
+                  <div style={{ fontWeight: 700 }} className="mono-code">
+                    {obiettivoCooperativo.puntiAttuali} / {obiettivoCooperativo.puntiObiettivo} XP (
+                    {percentualeClasse}%)
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-valuenow={percentualeClasse}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`Avanzamento sfida di classe: ${percentualeClasse}%`}
+                    style={{
+                      height: '12px',
+                      borderRadius: '999px',
+                      backgroundColor: 'var(--bg-subtle)',
+                      border: '1px solid var(--border-input)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${percentualeClasse}%`,
+                        height: '100%',
+                        backgroundColor: 'var(--accent-primary)',
+                      }}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="dsa-label">Percorso Gamification Individuale</span>
+                  <span style={{ fontSize: '0.92rem', color: 'var(--text-secondary)' }}>
+                    La sfida cooperativa di gruppo si attiva nelle classi con almeno due studenti
+                    con percorso DSA registrato.
+                  </span>
+                </>
+              )}
             </div>
           </div>
+        </section>
+
+        <section className="card" style={{ display: 'grid', gap: '12px' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+              Comunicazioni e Presa Visione ({notificheFiglio.length})
+            </h2>
+            {notificheDaConfermare > 0 && (
+              <span className="score-badge">
+                {notificheDaConfermare} in attesa di conferma
+              </span>
+            )}
+          </div>
+
+          {notificheFiglio.length === 0 ? (
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+              Nessuna comunicazione scolastica registrata al momento per {nomeStudente}.
+            </p>
+          ) : (
+            <div style={{ display: 'grid', gap: '10px' }}>
+              {notificheFiglio.map((notifica) => (
+                <article
+                  key={notifica.id}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-color)',
+                    backgroundColor: notifica.presaVisioneDataOra
+                      ? 'transparent'
+                      : 'var(--accent-audio-soft)',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '12px',
+                  }}
+                >
+                  <div style={{ display: 'grid', gap: '4px', flex: '1 1 260px' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span className="subject-tag">{etichettaTipoNotifica(notifica.tipo)}</span>
+                      {notifica.materia && (
+                        <span className="user-badge">{notifica.materia}</span>
+                      )}
+                    </div>
+                    <strong>{notifica.titolo}</strong>
+                    <p style={{ margin: 0, fontSize: '0.95rem' }}>{notifica.messaggio}</p>
+                    <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                      Inviata: {notifica.dataOra}
+                    </span>
+                  </div>
+
+                  <div>
+                    {notifica.presaVisioneDataOra ? (
+                      <span
+                        style={{
+                          fontWeight: 700,
+                          fontSize: '0.88rem',
+                          color: 'var(--accent-audio-text)',
+                        }}
+                      >
+                        Presa visione confermata ({notifica.presaVisioneDataOra})
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => confermaPresaVisione(notifica.id)}
+                      >
+                        Conferma presa visione
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="card" style={{ display: 'grid', gap: '12px' }}>
@@ -205,7 +411,7 @@ export function LezioniPage() {
                   style={{
                     padding: '10px 12px',
                     borderRadius: '8px',
-                    border: '1px solid var(--border-color, #cbd5e1)',
+                    border: '1px solid var(--border-color)',
                     display: 'flex',
                     flexWrap: 'wrap',
                     justifyContent: 'space-between',
@@ -238,32 +444,45 @@ export function LezioniPage() {
             Schede Didattiche e Piani Personalizzati ({materialiFiglio.length})
           </h2>
 
-          <div style={{ display: 'grid', gap: '10px' }}>
-            {materialiFiglio.map((mat) => (
-              <article
-                key={mat.id}
-                style={{
-                  padding: '12px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color, #cbd5e1)',
-                  display: 'grid',
-                  gap: '6px',
-                }}
-              >
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                  <span className="subject-tag">{mat.materia}</span>
-                  <span className="user-badge">{etichettaVisibilita(mat)}</span>
-                </div>
-                <strong>{mat.titolo}</strong>
-                <p style={{ margin: 0 }}>{mat.contenutoSemplificato ?? mat.contenuto}</p>
-              </article>
-            ))}
-          </div>
+          {materialiFiglio.length === 0 ? (
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+              Nessuna scheda didattica disponibile al momento per {nomeStudente}.
+            </p>
+          ) : (
+            <div style={{ display: 'grid', gap: '10px' }}>
+              {materialiFiglio.map((mat) => (
+                <article
+                  key={mat.id}
+                  style={{
+                    padding: '12px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-color)',
+                    display: 'grid',
+                    gap: '6px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: '8px',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <span className="subject-tag">{mat.materia}</span>
+                    <span className="user-badge">{etichettaVisibilita(mat)}</span>
+                  </div>
+                  <strong>{mat.titolo}</strong>
+                  <p style={{ margin: 0 }}>{mat.contenutoSemplificato ?? mat.contenuto}</p>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="card" style={{ display: 'grid', gap: '10px' }}>
           <h2 style={{ margin: 0, fontSize: '1.1rem' }}>
-            Collega un altro figlio tramite Token (RF-05/06)
+            Collega un altro figlio tramite Token
           </h2>
           <form
             onSubmit={gestisciAggiuntaFiglio}
@@ -274,9 +493,9 @@ export function LezioniPage() {
               value={nuovoTokenFiglio}
               onChange={(e) => setNuovoTokenFiglio(e.target.value.toUpperCase())}
               placeholder="Es. LUM2026B"
-              className="mono-code"
+              className="form-input mono-code"
               aria-label="Codice token secondo figlio"
-              style={{ minHeight: '44px', padding: '8px 12px', borderRadius: '8px' }}
+              style={{ flex: '1 1 200px', maxWidth: '300px' }}
             />
             <button type="submit" className="btn btn-primary">
               Associa Studente
@@ -297,7 +516,9 @@ export function LezioniPage() {
   // =========================================================================
   if (ruolo === 'docente') {
     const gruppiIstituto = gruppiClasse.filter((g) => g.istitutoId === istitutoCorrenteId);
-    const materialiIstituto = materiali.filter((m) => m.istitutoId === istitutoCorrenteId);
+    const materialiPubblicatiIstituto = materiali.filter(
+      (m) => m.istitutoId === istitutoCorrenteId && !m.isBozza
+    );
 
     const gestisciCollegaIstituto = (evento: FormEvent) => {
       evento.preventDefault();
@@ -390,11 +611,11 @@ export function LezioniPage() {
               gap: '10px',
               alignItems: 'center',
               paddingTop: '8px',
-              borderTop: '1px solid var(--border-color, #cbd5e1)',
+              borderTop: '1px solid var(--border-color)',
             }}
           >
             <label htmlFor="email-secondo-istituto" className="dsa-label">
-              Collega un altro istituto (RF-01/02):
+              Collega un altro istituto:
             </label>
             <input
               id="email-secondo-istituto"
@@ -402,7 +623,8 @@ export function LezioniPage() {
               value={emailNuovoIstituto}
               onChange={(e) => setEmailNuovoIstituto(e.target.value)}
               placeholder="nome@panettipitagora.edu.it"
-              style={{ minHeight: '44px', padding: '8px 12px', borderRadius: '8px' }}
+              className="form-input"
+              style={{ flex: '1 1 240px', maxWidth: '340px' }}
             />
             <button type="submit" className="btn btn-sm btn-outline">
               Collega Istituto
@@ -433,7 +655,7 @@ export function LezioniPage() {
                   value={titoloMateriale}
                   onChange={(e) => setTitoloMateriale(e.target.value)}
                   placeholder="Es. Le Equazioni di Primo Grado"
-                  style={{ minHeight: '44px', padding: '8px 12px', borderRadius: '8px' }}
+                  className="form-input"
                 />
               </div>
 
@@ -445,7 +667,7 @@ export function LezioniPage() {
                   id="doc-materia-mat"
                   value={materiaMateriale}
                   onChange={(e) => setMateriaMateriale(e.target.value)}
-                  style={{ minHeight: '44px', padding: '8px 12px', borderRadius: '8px' }}
+                  className="form-select"
                 >
                   {(materieAttive.length > 0
                     ? materieAttive
@@ -470,7 +692,7 @@ export function LezioniPage() {
                 value={contenutoMateriale}
                 onChange={(e) => setContenutoMateriale(e.target.value)}
                 placeholder="Inserisci il contenuto della lezione da condividere o semplificare con l'IA..."
-                style={{ padding: '10px 12px', borderRadius: '8px', fontFamily: 'inherit' }}
+                className="form-textarea"
               />
             </div>
 
@@ -503,11 +725,11 @@ export function LezioniPage() {
                   rows={3}
                   value={anteprimaSemplificata}
                   onChange={(e) => setAnteprimaSemplificata(e.target.value)}
-                  style={{ padding: '8px 10px', borderRadius: '8px', fontFamily: 'inherit' }}
+                  className="form-textarea"
                 />
                 <div className="dsa-group" style={{ flexWrap: 'wrap' }}>
                   {anteprimaParoleChiave.map((kw) => (
-                    <span key={kw} className="subject-tag">
+                    <span key={kw} className="keyword-pill">
                       {kw}
                     </span>
                   ))}
@@ -526,7 +748,7 @@ export function LezioniPage() {
                   onChange={(e) =>
                     setVisibilitaMateriale(e.target.value as LivelloVisibilitaMateriale)
                   }
-                  style={{ minHeight: '44px', padding: '8px 12px', borderRadius: '8px' }}
+                  className="form-select"
                 >
                   <option value="tutte_classi_materia">
                     Livello 1: Tutte le mie classi della materia
@@ -554,7 +776,7 @@ export function LezioniPage() {
                     placeholder={
                       visibilitaMateriale === 'singola_classe' ? '2A' : 'Marco Rossi'
                     }
-                    style={{ minHeight: '44px', padding: '8px 12px', borderRadius: '8px' }}
+                    className="form-input"
                   />
                 </div>
               )}
@@ -588,12 +810,8 @@ export function LezioniPage() {
             <div
               role="status"
               aria-live="polite"
-              style={{
-                padding: '10px 12px',
-                borderRadius: '8px',
-                backgroundColor: 'var(--accent-audio-soft)',
-                fontWeight: 600,
-              }}
+              className="quiz-feedback correct"
+              style={{ marginTop: 0, fontWeight: 600 }}
             >
               {feedbackDocente}
             </div>
@@ -602,17 +820,17 @@ export function LezioniPage() {
 
         <section className="card" style={{ display: 'grid', gap: '14px' }}>
           <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-            Schede Pubblicate nell&apos;Istituto ({materialiIstituto.length})
+            Schede Pubblicate nell&apos;Istituto ({materialiPubblicatiIstituto.length})
           </h2>
 
           <div style={{ display: 'grid', gap: '12px' }}>
-            {materialiIstituto.map((mat) => (
+            {materialiPubblicatiIstituto.map((mat) => (
               <article
                 key={mat.id}
                 style={{
                   padding: '14px',
                   borderRadius: '10px',
-                  border: '1px solid var(--border-color, #cbd5e1)',
+                  border: '1px solid var(--border-color)',
                   display: 'grid',
                   gap: '10px',
                 }}
@@ -691,7 +909,8 @@ export function LezioniPage() {
               onChange={(e) => setNuovaClasseNome(e.target.value)}
               placeholder="Classe (es. 3B)"
               aria-label="Nome nuova classe"
-              style={{ minHeight: '44px', padding: '8px 12px', borderRadius: '8px' }}
+              className="form-input"
+              style={{ flex: '1 1 160px', maxWidth: '220px' }}
             />
             <input
               type="text"
@@ -700,7 +919,8 @@ export function LezioniPage() {
               onChange={(e) => setNuovaClasseMateria(e.target.value)}
               placeholder="Materia (es. Scienze)"
               aria-label="Materia nuova classe"
-              style={{ minHeight: '44px', padding: '8px 12px', borderRadius: '8px' }}
+              className="form-input"
+              style={{ flex: '1 1 180px', maxWidth: '240px' }}
             />
             <button type="submit" className="btn btn-sm btn-primary">
               Crea Gruppo Classe
@@ -714,7 +934,7 @@ export function LezioniPage() {
                 style={{
                   padding: '12px',
                   borderRadius: '8px',
-                  border: '1px solid var(--border-color, #cbd5e1)',
+                  border: '1px solid var(--border-color)',
                   display: 'grid',
                   gap: '8px',
                 }}
@@ -743,7 +963,8 @@ export function LezioniPage() {
                     }
                     placeholder="Nome studente da abilitare..."
                     aria-label={`Aggiungi studente alla classe ${gruppo.nome}`}
-                    style={{ minHeight: '44px', padding: '8px 12px', borderRadius: '8px' }}
+                    className="form-input"
+                    style={{ flex: '1 1 200px', maxWidth: '300px' }}
                   />
                   <button
                     type="button"
@@ -770,30 +991,48 @@ export function LezioniPage() {
   // =========================================================================
   const classeStudente = figlioAttivo?.classe ?? '2A';
 
-  const materialiDisponibili = materiali.filter((mat) => {
-    if (schedaArchivioPubblico) {
-      if (!mat.pubblico) return false;
-      if (soloConsigliatiDocente && !mat.consigliatoDalDocente) return false;
-    } else {
-      if (mat.istitutoId !== istitutoCorrenteId) return false;
-      const visibilePerClasse =
-        mat.visibilita === 'tutte_classi_materia' ||
-        (mat.visibilita === 'singola_classe' &&
-          mat.destinatarioSpecifica?.toUpperCase() === classeStudente.toUpperCase()) ||
-        (mat.visibilita === 'singolo_studente' &&
-          mat.destinatarioSpecifica?.toLowerCase() === nomeUtente.toLowerCase());
-      if (!visibilePerClasse) return false;
-    }
+  const materialiDisponibili = materiali
+    .filter((mat) => {
+      if (mat.isBozza) return false;
 
-    if (materiaFiltro !== 'Tutte' && mat.materia !== materiaFiltro) {
-      return false;
-    }
+      if (schedaArchivioPubblico) {
+        if (!mat.pubblico) return false;
+        if (soloConsigliatiDocente && !mat.consigliatoDalDocente) return false;
+      } else if (
+        !materialeVisibileAStudente(
+          mat,
+          gruppiClasse,
+          istitutoCorrenteId,
+          classeStudente,
+          nomeUtente
+        )
+      ) {
+        return false;
+      }
 
-    return true;
-  });
+      if (materiaFiltro !== 'Tutte' && mat.materia !== materiaFiltro) {
+        return false;
+      }
+
+      return true;
+    })
+    .sort((a, b) => {
+      if (!schedaArchivioPubblico) return 0;
+      if (a.consigliatoDalDocente !== b.consigliatoDalDocente) {
+        return a.consigliatoDalDocente ? -1 : 1;
+      }
+      if (b.likes !== a.likes) {
+        return b.likes - a.likes;
+      }
+      return a.titolo.localeCompare(b.titolo, 'it');
+    });
 
   const materieDisponibili = Array.from(
-    new Set(['Tutte', ...materieAttive, ...materiali.map((m) => m.materia)])
+    new Set([
+      'Tutte',
+      ...materieAttive,
+      ...materiali.filter((m) => !m.isBozza).map((m) => m.materia),
+    ])
   );
 
   return (
@@ -815,14 +1054,19 @@ export function LezioniPage() {
             <h1 className="page-title" style={{ marginTop: '8px', marginBottom: 0 }}>
               {schedaArchivioPubblico ? 'Archivio Pubblico Condiviso' : 'Le Mie Lezioni'}
             </h1>
+            {schedaArchivioPubblico && (
+              <p style={{ margin: '6px 0 0', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                Ordinato automaticamente per schede consigliate dal docente e numero di Mi piace.
+              </p>
+            )}
           </div>
 
-          <div className="form-row-2" role="tablist" aria-label="Sorgente materiali didattici">
+          <div className="dsa-group" role="tablist" aria-label="Sorgente materiali didattici">
             <button
               type="button"
               role="tab"
               aria-selected={!schedaArchivioPubblico}
-              className={`role-card ${!schedaArchivioPubblico ? 'active' : ''}`}
+              className={`btn btn-sm ${!schedaArchivioPubblico ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => setSchedaArchivioPubblico(false)}
             >
               I miei materiali
@@ -831,7 +1075,7 @@ export function LezioniPage() {
               type="button"
               role="tab"
               aria-selected={schedaArchivioPubblico}
-              className={`role-card ${schedaArchivioPubblico ? 'active' : ''}`}
+              className={`btn btn-sm ${schedaArchivioPubblico ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => setSchedaArchivioPubblico(true)}
             >
               Archivio Pubblico
@@ -962,7 +1206,7 @@ export function LezioniPage() {
                     <span className="dsa-label">Concetti chiave da ricordare:</span>
                     <div className="dsa-group" style={{ flexWrap: 'wrap' }}>
                       {mat.paroleChiave.map((parola) => (
-                        <span key={parola} className="subject-tag">
+                        <span key={parola} className="keyword-pill">
                           {parola}
                         </span>
                       ))}
@@ -978,7 +1222,7 @@ export function LezioniPage() {
                     alignItems: 'center',
                     gap: '10px',
                     paddingTop: '8px',
-                    borderTop: '1px solid var(--border-color, #cbd5e1)',
+                    borderTop: '1px solid var(--border-color)',
                   }}
                 >
                   <button
