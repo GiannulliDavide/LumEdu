@@ -98,32 +98,3 @@ export interface MessaggioChat {
   testo: string;
   orario: string;
 }
-
-export interface StanzaChat {
-  id: string;
-  materia: string;
-  titolo: string;
-  studentiAbilitati: string[];
-}
-
-export interface BadgeGamification {
-  id: string;
-  titolo: string;
-  descrizione: string;
-  tipo: 'individuale' | 'cooperativo';
-  sbloccato: boolean;
-  progressoAttuale?: number;
-  sogliaObiettivo?: number;
-}
-
-export interface NotificaSistema {
-  id: string;
-  destinatario: 'famiglia' | 'docente';
-  categoria: 'badge' | 'quiz' | 'strumenti_dsa' | 'allerta_ripetizione' | 'suggerimento_ripasso';
-  studenteNome: string;
-  materia?: string;
-  titolo: string;
-  messaggio: string;
-  dataInvio: string;
-  presaVisioneDataOra?: string;
-}
