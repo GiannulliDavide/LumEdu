@@ -20,19 +20,23 @@ export function LoginPage() {
   const [nomeIstituzionale, setNomeIstituzionale] = useState('');
   const [emailIstituzionale, setEmailIstituzionale] = useState('');
 
-  // Stati per attivazione Famiglia con token (RF-05/06)
+  // Stati per attivazione Famiglia con token
   const [codiceToken, setCodiceToken] = useState('');
   const [nomeGenitore, setNomeGenitore] = useState('');
   const [emailFamigliaToken, setEmailFamigliaToken] = useState('');
   const [passwordFamigliaToken, setPasswordFamigliaToken] = useState('');
+  const [mostraPwdToken, setMostraPwdToken] = useState(false);
 
   // Stati per login Famiglia esistente
   const [emailFamigliaLogin, setEmailFamigliaLogin] = useState('');
   const [passwordFamigliaLogin, setPasswordFamigliaLogin] = useState('');
+  const [mostraPwdLogin, setMostraPwdLogin] = useState(false);
 
   const selezionaModalita = (nuovaModalita: ModalitaAccesso) => {
     setModalita(nuovaModalita);
     setMessaggioErrore('');
+    setMostraPwdToken(false);
+    setMostraPwdLogin(false);
   };
 
   const gestisciSubmitIstituzionale = (evento: FormEvent) => {
@@ -40,9 +44,9 @@ export function LoginPage() {
     setMessaggioErrore('');
 
     const esito = accediIstituzionale(
-      emailIstituzionale,
+      emailIstituzionale.trim(),
       ruoloIstituzionale,
-      nomeIstituzionale
+      nomeIstituzionale.trim()
     );
 
     if (!esito.ok && esito.errore) {
@@ -54,11 +58,16 @@ export function LoginPage() {
     evento.preventDefault();
     setMessaggioErrore('');
 
+    if (passwordFamigliaToken.length < 6) {
+      setMessaggioErrore('La password deve contenere almeno 6 caratteri.');
+      return;
+    }
+
     const esito = attivaTokenFamiglia(
-      codiceToken,
-      emailFamigliaToken,
+      codiceToken.trim(),
+      emailFamigliaToken.trim(),
       passwordFamigliaToken,
-      nomeGenitore
+      nomeGenitore.trim()
     );
 
     if (!esito.ok && esito.errore) {
@@ -70,7 +79,7 @@ export function LoginPage() {
     evento.preventDefault();
     setMessaggioErrore('');
 
-    const esito = accediFamiglia(emailFamigliaLogin, passwordFamigliaLogin);
+    const esito = accediFamiglia(emailFamigliaLogin.trim(), passwordFamigliaLogin);
     if (!esito.ok && esito.errore) {
       setMessaggioErrore(esito.errore);
     }
@@ -100,35 +109,41 @@ export function LoginPage() {
           </div>
 
           <div
-            className="role-selector-grid"
+            className="form-row-3"
             role="tablist"
             aria-label="Modalità di accesso"
           >
             <button
+              id="tab-istituzionale"
               type="button"
               role="tab"
               aria-selected={modalita === 'istituzionale'}
-              className={`role-card ${modalita === 'istituzionale' ? 'active' : ''}`}
+              aria-controls="panel-istituzionale"
+              className={`btn ${modalita === 'istituzionale' ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => selezionaModalita('istituzionale')}
             >
               Scuola (Studente / Docente)
             </button>
 
             <button
+              id="tab-famiglia-token"
               type="button"
               role="tab"
               aria-selected={modalita === 'famiglia_token'}
-              className={`role-card ${modalita === 'famiglia_token' ? 'active' : ''}`}
+              aria-controls="panel-famiglia-token"
+              className={`btn ${modalita === 'famiglia_token' ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => selezionaModalita('famiglia_token')}
             >
               Famiglia (Attiva Token)
             </button>
 
             <button
+              id="tab-famiglia-login"
               type="button"
               role="tab"
               aria-selected={modalita === 'famiglia_login'}
-              className={`role-card ${modalita === 'famiglia_login' ? 'active' : ''}`}
+              aria-controls="panel-famiglia-login"
+              className={`btn ${modalita === 'famiglia_login' ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => selezionaModalita('famiglia_login')}
             >
               Famiglia (Accedi)
@@ -139,27 +154,27 @@ export function LoginPage() {
             <div
               role="alert"
               aria-live="polite"
-              style={{
-                padding: '12px 14px',
-                borderRadius: '8px',
-                border: '2px solid #dc2626',
-                backgroundColor: '#fef2f2',
-                color: '#991b1b',
-                fontWeight: 600,
-              }}
+              className="quiz-feedback wrong"
+              style={{ marginTop: 0, fontWeight: 600, borderWidth: '2px' }}
             >
               {messaggioErrore}
             </div>
           )}
 
           {modalita === 'istituzionale' && (
-            <form onSubmit={gestisciSubmitIstituzionale} style={{ display: 'grid', gap: '14px' }}>
+            <form
+              id="panel-istituzionale"
+              role="tabpanel"
+              aria-labelledby="tab-istituzionale"
+              onSubmit={gestisciSubmitIstituzionale}
+              style={{ display: 'grid', gap: '14px' }}
+            >
               <div style={{ display: 'grid', gap: '6px' }}>
                 <span className="dsa-label">Seleziona il tuo ruolo scolastico:</span>
                 <div className="form-row-2" role="group" aria-label="Ruolo istituzionale">
                   <button
                     type="button"
-                    className={`role-card ${ruoloIstituzionale === 'studente' ? 'active' : ''}`}
+                    className={`btn ${ruoloIstituzionale === 'studente' ? 'btn-primary' : 'btn-outline'}`}
                     aria-pressed={ruoloIstituzionale === 'studente'}
                     onClick={() => setRuoloIstituzionale('studente')}
                   >
@@ -167,7 +182,7 @@ export function LoginPage() {
                   </button>
                   <button
                     type="button"
-                    className={`role-card ${ruoloIstituzionale === 'docente' ? 'active' : ''}`}
+                    className={`btn ${ruoloIstituzionale === 'docente' ? 'btn-primary' : 'btn-outline'}`}
                     aria-pressed={ruoloIstituzionale === 'docente'}
                     onClick={() => setRuoloIstituzionale('docente')}
                   >
@@ -183,6 +198,7 @@ export function LoginPage() {
                 <input
                   id="login-nome-ist"
                   type="text"
+                  autoComplete="name"
                   value={nomeIstituzionale}
                   onChange={(e) => setNomeIstituzionale(e.target.value)}
                   placeholder={
@@ -190,7 +206,7 @@ export function LoginPage() {
                       ? 'Es. Prof.ssa Elena Bianchi'
                       : 'Es. Marco Rossi'
                   }
-                  style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
+                  className="form-input"
                 />
               </div>
 
@@ -201,11 +217,12 @@ export function LoginPage() {
                 <input
                   id="login-email-ist"
                   type="email"
+                  autoComplete="email"
                   required
                   value={emailIstituzionale}
                   onChange={(e) => setEmailIstituzionale(e.target.value)}
                   placeholder="nome.cognome@salvemini.edu.it"
-                  style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
+                  className="form-input"
                 />
               </div>
 
@@ -238,7 +255,13 @@ export function LoginPage() {
           )}
 
           {modalita === 'famiglia_token' && (
-            <form onSubmit={gestisciSubmitTokenFamiglia} style={{ display: 'grid', gap: '14px' }}>
+            <form
+              id="panel-famiglia-token"
+              role="tabpanel"
+              aria-labelledby="tab-famiglia-token"
+              onSubmit={gestisciSubmitTokenFamiglia}
+              style={{ display: 'grid', gap: '14px' }}
+            >
               <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--text-secondary)' }}>
                 Inserisci il codice token univoco fornito dalla scuola (valido per un massimo
                 di 2 account genitore) per collegare il profilo di tuo figlio.
@@ -252,12 +275,12 @@ export function LoginPage() {
                   <input
                     id="token-famiglia"
                     type="text"
+                    autoComplete="off"
                     required
                     value={codiceToken}
                     onChange={(e) => setCodiceToken(e.target.value.toUpperCase())}
                     placeholder="Es. FAM89X2K oppure LUM2026B"
-                    className="mono-code"
-                    style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
+                    className="form-input mono-code"
                   />
                 </div>
 
@@ -268,11 +291,12 @@ export function LoginPage() {
                   <input
                     id="nome-genitore"
                     type="text"
+                    autoComplete="name"
                     required
                     value={nomeGenitore}
                     onChange={(e) => setNomeGenitore(e.target.value)}
                     placeholder="Es. Laura Rossi"
-                    style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
+                    className="form-input"
                   />
                 </div>
               </div>
@@ -285,11 +309,12 @@ export function LoginPage() {
                   <input
                     id="email-genitore-token"
                     type="email"
+                    autoComplete="email"
                     required
                     value={emailFamigliaToken}
                     onChange={(e) => setEmailFamigliaToken(e.target.value)}
                     placeholder="genitore@email.it"
-                    style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
+                    className="form-input"
                   />
                 </div>
 
@@ -297,16 +322,28 @@ export function LoginPage() {
                   <label htmlFor="pwd-genitore-token" className="dsa-label">
                     Crea Password (min. 6 caratteri) *
                   </label>
-                  <input
-                    id="pwd-genitore-token"
-                    type="password"
-                    required
-                    minLength={6}
-                    value={passwordFamigliaToken}
-                    onChange={(e) => setPasswordFamigliaToken(e.target.value)}
-                    placeholder="••••••"
-                    style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
-                  />
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <input
+                      id="pwd-genitore-token"
+                      type={mostraPwdToken ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={6}
+                      value={passwordFamigliaToken}
+                      onChange={(e) => setPasswordFamigliaToken(e.target.value)}
+                      placeholder="••••••"
+                      className="form-input"
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      aria-pressed={mostraPwdToken}
+                      aria-label={mostraPwdToken ? 'Nascondi password' : 'Mostra password'}
+                      onClick={() => setMostraPwdToken((prev) => !prev)}
+                    >
+                      {mostraPwdToken ? 'Nascondi' : 'Mostra'}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -317,7 +354,13 @@ export function LoginPage() {
           )}
 
           {modalita === 'famiglia_login' && (
-            <form onSubmit={gestisciSubmitLoginFamiglia} style={{ display: 'grid', gap: '14px' }}>
+            <form
+              id="panel-famiglia-login"
+              role="tabpanel"
+              aria-labelledby="tab-famiglia-login"
+              onSubmit={gestisciSubmitLoginFamiglia}
+              style={{ display: 'grid', gap: '14px' }}
+            >
               <div style={{ display: 'grid', gap: '6px' }}>
                 <label htmlFor="email-genitore-login" className="dsa-label">
                   E-mail Genitore *
@@ -325,11 +368,12 @@ export function LoginPage() {
                 <input
                   id="email-genitore-login"
                   type="email"
+                  autoComplete="email"
                   required
                   value={emailFamigliaLogin}
                   onChange={(e) => setEmailFamigliaLogin(e.target.value)}
                   placeholder="famiglia.rossi@gmail.com"
-                  style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
+                  className="form-input"
                 />
               </div>
 
@@ -337,15 +381,27 @@ export function LoginPage() {
                 <label htmlFor="pwd-genitore-login" className="dsa-label">
                   Password *
                 </label>
-                <input
-                  id="pwd-genitore-login"
-                  type="password"
-                  required
-                  value={passwordFamigliaLogin}
-                  onChange={(e) => setPasswordFamigliaLogin(e.target.value)}
-                  placeholder="••••••"
-                  style={{ minHeight: '44px', padding: '10px 12px', borderRadius: '8px' }}
-                />
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <input
+                    id="pwd-genitore-login"
+                    type={mostraPwdLogin ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    value={passwordFamigliaLogin}
+                    onChange={(e) => setPasswordFamigliaLogin(e.target.value)}
+                    placeholder="••••••"
+                    className="form-input"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    aria-pressed={mostraPwdLogin}
+                    aria-label={mostraPwdLogin ? 'Nascondi password' : 'Mostra password'}
+                    onClick={() => setMostraPwdLogin((prev) => !prev)}
+                  >
+                    {mostraPwdLogin ? 'Nascondi' : 'Mostra'}
+                  </button>
+                </div>
               </div>
 
               <button type="submit" className="btn btn-primary">
@@ -357,7 +413,7 @@ export function LoginPage() {
 
         <section className="card" style={{ display: 'grid', gap: '12px' }}>
           <strong className="dsa-label">Accesso rapido profili dimostrativi:</strong>
-          <div className="role-selector-grid">
+          <div className="form-row-3">
             <button
               type="button"
               className="btn btn-outline"
