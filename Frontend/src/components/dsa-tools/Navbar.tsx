@@ -1,12 +1,28 @@
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useDidattica } from '../../context/DidatticaContext';
+import type { TipoNotifica } from '../../context/DidatticaContext';
 
 export type SezioneAttiva = 'lezioni' | 'quiz' | 'chat';
 
 interface NavbarProps {
   sezioneAttiva: SezioneAttiva;
   onCambiaSezione: (sezione: SezioneAttiva) => void;
+}
+
+function etichettaTipoNotifica(tipo: TipoNotifica): string {
+  switch (tipo) {
+    case 'allerta_errori':
+      return 'Allerta difficoltà';
+    case 'suggerimento_ripasso':
+      return 'Suggerimento ripasso';
+    case 'traguardo_raggiunto':
+      return 'Traguardo';
+    case 'nuovo_materiale':
+      return 'Nuovo materiale';
+    default:
+      return 'Comunicazione';
+  }
 }
 
 export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
@@ -23,9 +39,10 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
   } = useAuth();
 
   const {
-    puntiXp,
+    ottieniXpStudente,
     notifiche,
     segnaNotificaLetta,
+    confermaPresaVisione,
     segnaTutteNotificheLette,
   } = useDidattica();
 
@@ -34,14 +51,30 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
   const etichettaRuolo =
     ruolo === 'docente' ? 'Docente' : ruolo === 'famiglia' ? 'Famiglia' : 'Studente';
 
+  const xpStudente = ruolo === 'studente' ? ottieniXpStudente(nomeUtente) : 0;
+
+  const nomeFiglioNorm = figlioAttivo?.nome.trim().toLowerCase() ?? '';
+
   const notifichePertinenti =
-    ruolo === 'docente' || ruolo === 'famiglia'
+    ruolo === 'docente'
       ? notifiche.filter(
-          (n) => n.destinatarioRuolo === ruolo || n.destinatarioRuolo === 'tutti'
+          (n) => n.destinatarioRuolo === 'docente' || n.destinatarioRuolo === 'tutti'
         )
-      : [];
+      : ruolo === 'famiglia'
+        ? notifiche.filter((n) => {
+            const matchRuolo =
+              n.destinatarioRuolo === 'famiglia' || n.destinatarioRuolo === 'tutti';
+            if (!matchRuolo) return false;
+            if (!n.studenteRiferimento || !nomeFiglioNorm) return true;
+            return n.studenteRiferimento.trim().toLowerCase() === nomeFiglioNorm;
+          })
+        : [];
 
   const nonLette = notifichePertinenti.filter((n) => !n.letta).length;
+  const daConfermare =
+    ruolo === 'famiglia'
+      ? notifichePertinenti.filter((n) => !n.presaVisioneDataOra).length
+      : 0;
 
   const prossimoRuoloDemo =
     ruolo === 'studente' ? 'docente' : ruolo === 'docente' ? 'famiglia' : 'studente';
@@ -63,6 +96,7 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
             type="button"
             className={`nav-tab ${sezioneAttiva === 'lezioni' ? 'active' : ''}`}
             aria-current={sezioneAttiva === 'lezioni' ? 'page' : undefined}
+            style={{ minHeight: '44px' }}
             onClick={() => onCambiaSezione('lezioni')}
           >
             {ruolo === 'famiglia' ? 'Progressi' : 'Lezioni'}
@@ -72,6 +106,7 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
             type="button"
             className={`nav-tab ${sezioneAttiva === 'quiz' ? 'active' : ''}`}
             aria-current={sezioneAttiva === 'quiz' ? 'page' : undefined}
+            style={{ minHeight: '44px' }}
             onClick={() => onCambiaSezione('quiz')}
           >
             Quiz
@@ -81,13 +116,14 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
             type="button"
             className={`nav-tab ${sezioneAttiva === 'chat' ? 'active' : ''}`}
             aria-current={sezioneAttiva === 'chat' ? 'page' : undefined}
+            style={{ minHeight: '44px' }}
             onClick={() => onCambiaSezione('chat')}
           >
             Chat
           </button>
         </nav>
 
-        {utente && utente.istitutiCollegati.length > 1 ? (
+        {utente && ruolo !== 'famiglia' && utente.istitutiCollegati.length > 1 ? (
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
             <label htmlFor="selettore-istituto-navbar" className="dsa-label">
               Istituto:
@@ -147,8 +183,11 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
 
       <div className="navbar-right" style={{ flexWrap: 'wrap', gap: '8px' }}>
         {ruolo === 'studente' && (
-          <span className="score-badge mono-code" aria-label={`Punti esperienza: ${puntiXp} XP`}>
-            {puntiXp} XP
+          <span
+            className="score-badge mono-code"
+            aria-label={`Punti esperienza: ${xpStudente} XP`}
+          >
+            {xpStudente} XP
           </span>
         )}
 
@@ -156,11 +195,13 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
           <button
             type="button"
             className="btn btn-sm btn-outline"
+            style={{ minHeight: '44px' }}
             aria-expanded={pannelloNotificheAperto}
             aria-controls="pannello-notifiche-navbar"
             onClick={() => setPannelloNotificheAperto((prev) => !prev)}
           >
-            Notifiche ({nonLette})
+            Notifiche ({nonLette}
+            {ruolo === 'famiglia' && daConfermare > 0 ? ` · ${daConfermare} da confermare` : ''})
           </button>
         )}
 
@@ -171,12 +212,18 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
         <button
           type="button"
           className="btn btn-sm btn-outline"
+          style={{ minHeight: '44px' }}
           onClick={() => cambiaRuolo(prossimoRuoloDemo)}
         >
           Demo: {etichettaProssimoRuolo}
         </button>
 
-        <button type="button" className="btn btn-sm btn-outline" onClick={esci}>
+        <button
+          type="button"
+          className="btn btn-sm btn-outline"
+          style={{ minHeight: '44px' }}
+          onClick={esci}
+        >
           Esci
         </button>
       </div>
@@ -203,13 +250,25 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
             }}
           >
             <strong>
-              Notifiche {etichettaRuolo} ({nonLette} non lette)
+              Notifiche {etichettaRuolo}
+              {ruolo === 'famiglia' && figlioAttivo ? ` — ${figlioAttivo.nome}` : ''} ({nonLette}{' '}
+              non lette
+              {ruolo === 'famiglia' && daConfermare > 0
+                ? `, ${daConfermare} in attesa di presa visione`
+                : ''}
+              )
             </strong>
             {nonLette > 0 && (
               <button
                 type="button"
                 className="btn btn-sm btn-outline"
-                onClick={() => segnaTutteNotificheLette(ruolo)}
+                style={{ minHeight: '44px' }}
+                onClick={() =>
+                  segnaTutteNotificheLette(
+                    ruolo,
+                    ruolo === 'famiglia' ? figlioAttivo?.nome : undefined
+                  )
+                }
               >
                 Segna tutte come lette
               </button>
@@ -236,26 +295,59 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
                     flexWrap: 'wrap',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    gap: '8px',
+                    gap: '10px',
                   }}
                 >
-                  <div style={{ display: 'grid', gap: '2px' }}>
+                  <div style={{ display: 'grid', gap: '4px', flex: '1 1 260px' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '6px',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span className="subject-tag">{etichettaTipoNotifica(notifica.tipo)}</span>
+                      {notifica.materia && (
+                        <span className="user-badge">{notifica.materia}</span>
+                      )}
+                      {ruolo === 'docente' && notifica.studenteRiferimento && (
+                        <span className="user-badge">{notifica.studenteRiferimento}</span>
+                      )}
+                    </div>
                     <strong>{notifica.titolo}</strong>
                     <span style={{ fontSize: '0.92rem' }}>{notifica.messaggio}</span>
                     <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                       {notifica.dataOra}
+                      {notifica.presaVisioneDataOra
+                        ? ` · Presa visione confermata (${notifica.presaVisioneDataOra})`
+                        : ''}
                     </span>
                   </div>
 
-                  {!notifica.letta && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      onClick={() => segnaNotificaLetta(notifica.id)}
-                    >
-                      Segna come letta
-                    </button>
-                  )}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {ruolo === 'famiglia' && !notifica.presaVisioneDataOra && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        style={{ minHeight: '44px' }}
+                        onClick={() => confermaPresaVisione(notifica.id)}
+                      >
+                        Conferma presa visione
+                      </button>
+                    )}
+
+                    {ruolo === 'docente' && !notifica.letta && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        style={{ minHeight: '44px' }}
+                        onClick={() => segnaNotificaLetta(notifica.id)}
+                      >
+                        Segna come letta
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

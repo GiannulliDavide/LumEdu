@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   AccountUtente,
@@ -28,11 +28,22 @@ export const ISTITUTI_REGISTRATI: Istituto[] = [
   },
 ];
 
+export const CLASSI_PER_ISTITUTO: Record<string, string[]> = {
+  'ist-salvemini': ['2A', '3B'],
+  'ist-panetti': ['1B', '2C'],
+  'ist-duni': ['1A', '3A'],
+};
+
 interface RecordTokenFamiglia {
   codice: string;
   studente: ProfiloStudente;
   utilizziEffettuati: number;
   maxUtilizzi: number;
+}
+
+interface AccountGenitoreSalvato {
+  password: string;
+  account: AccountUtente;
 }
 
 const TOKEN_INIZIALI: RecordTokenFamiglia[] = [
@@ -64,6 +75,77 @@ const TOKEN_INIZIALI: RecordTokenFamiglia[] = [
   },
 ];
 
+const ANAGRAFICA_STUDENTI_DEMO: Record<string, { id: string; nome: string; classe: string }> = {
+  'marco.rossi@salvemini.edu.it': { id: 'stu-marco', nome: 'Marco Rossi', classe: '2A' },
+  'sara.neri@salvemini.edu.it': { id: 'stu-sara', nome: 'Sara Neri', classe: '2A' },
+  'luca.verdi@salvemini.edu.it': { id: 'stu-luca', nome: 'Luca Verdi', classe: '2A' },
+  'giulia.rossi@panettipitagora.edu.it': {
+    id: 'stu-giulia',
+    nome: 'Giulia Rossi',
+    classe: '1B',
+  },
+  'davide.blu@panettipitagora.edu.it': {
+    id: 'stu-davide',
+    nome: 'Davide Blu',
+    classe: '1B',
+  },
+};
+
+function creaAccountIstituzionaliIniziali(): Record<string, AccountUtente> {
+  const salvemini = ISTITUTI_REGISTRATI[0];
+  const profiloMarco = TOKEN_INIZIALI[0].studente;
+
+  return {
+    'elena.bianchi@salvemini.edu.it': {
+      id: 'doc-1',
+      nome: 'Prof.ssa Elena Bianchi',
+      email: 'elena.bianchi@salvemini.edu.it',
+      ruolo: 'docente',
+      istitutiCollegati: [salvemini],
+      istitutoAttivoId: salvemini.id,
+      materiePerIstituto: {
+        [salvemini.id]: ['Scienze', 'Matematica'],
+      },
+    },
+    'marco.rossi@salvemini.edu.it': {
+      id: profiloMarco.id,
+      nome: profiloMarco.nome,
+      email: profiloMarco.email,
+      ruolo: 'studente',
+      istitutiCollegati: [salvemini],
+      istitutoAttivoId: salvemini.id,
+      materiePerIstituto: {
+        [salvemini.id]: ['Scienze', 'Matematica', 'Italiano', 'Inglese'],
+      },
+      figliAssociati: [profiloMarco],
+      figlioAttivoId: profiloMarco.id,
+    },
+  };
+}
+
+// Credenziali esclusivamente dimostrative lato client per l'ambiente locale
+function creaAccountGenitoriIniziali(): Record<string, AccountGenitoreSalvato> {
+  const salvemini = ISTITUTI_REGISTRATI[0];
+  const profiloMarco = TOKEN_INIZIALI[0].studente;
+
+  return {
+    'famiglia.rossi@gmail.com': {
+      password: '123456',
+      account: {
+        id: 'fam-demo',
+        nome: 'Laura Rossi (Genitore)',
+        email: 'famiglia.rossi@gmail.com',
+        ruolo: 'famiglia',
+        istitutiCollegati: [salvemini],
+        istitutoAttivoId: salvemini.id,
+        materiePerIstituto: {},
+        figliAssociati: [profiloMarco],
+        figlioAttivoId: profiloMarco.id,
+      },
+    },
+  };
+}
+
 export interface EsitoOperazione {
   ok: boolean;
   errore?: string;
@@ -77,10 +159,12 @@ interface AuthContextType {
   istitutoAttivo: Istituto | null;
   materieAttive: string[];
   figlioAttivo: ProfiloStudente | null;
+  ottieniClassiIstituto: (istitutoId: string) => string[];
   accediIstituzionale: (
     email: string,
     ruoloScelto: 'studente' | 'docente',
-    nomeInserito?: string
+    nomeInserito?: string,
+    classeScelta?: string
   ) => EsitoOperazione;
   cambiaIstitutoAttivo: (istitutoId: string) => void;
   collegaNuovoIstituto: (emailSecondaria: string) => EsitoOperazione;
@@ -99,32 +183,134 @@ interface AuthContextType {
 }
 
 const CHIAVE_SESSIONE = 'lumedu_account_attivo';
+const CHIAVE_TOKEN = 'lumedu_token_famiglia_v1';
+const CHIAVE_GENITORI = 'lumedu_account_genitori_v1';
+const CHIAVE_ISTITUZIONALI = 'lumedu_account_istituzionali_v1';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+function isRecord(valore: unknown): valore is Record<string, unknown> {
+  return typeof valore === 'object' && valore !== null && !Array.isArray(valore);
+}
+
 function caricaSessioneIniziale(): AccountUtente | null {
   try {
-    const dati = localStorage.getItem(CHIAVE_SESSIONE);
+    const dati = window.localStorage.getItem(CHIAVE_SESSIONE);
     return dati ? (JSON.parse(dati) as AccountUtente) : null;
   } catch {
     return null;
   }
 }
 
+function caricaRegistroToken(): RecordTokenFamiglia[] {
+  try {
+    const dati = window.localStorage.getItem(CHIAVE_TOKEN);
+    if (!dati) return TOKEN_INIZIALI;
+    const parsed: unknown = JSON.parse(dati);
+    return Array.isArray(parsed) && parsed.length > 0
+      ? (parsed as RecordTokenFamiglia[])
+      : TOKEN_INIZIALI;
+  } catch {
+    return TOKEN_INIZIALI;
+  }
+}
+
+function caricaAccountGenitori(): Record<string, AccountGenitoreSalvato> {
+  const base = creaAccountGenitoriIniziali();
+  try {
+    const dati = window.localStorage.getItem(CHIAVE_GENITORI);
+    if (!dati) return base;
+    const parsed: unknown = JSON.parse(dati);
+    if (!isRecord(parsed)) return base;
+    return {
+      ...base,
+      ...(parsed as Record<string, AccountGenitoreSalvato>),
+    };
+  } catch {
+    return base;
+  }
+}
+
+function caricaAccountIstituzionali(): Record<string, AccountUtente> {
+  const base = creaAccountIstituzionaliIniziali();
+  try {
+    const dati = window.localStorage.getItem(CHIAVE_ISTITUZIONALI);
+    if (!dati) return base;
+    const parsed: unknown = JSON.parse(dati);
+    if (!isRecord(parsed)) return base;
+    return {
+      ...base,
+      ...(parsed as Record<string, AccountUtente>),
+    };
+  } catch {
+    return base;
+  }
+}
+
+function salvaInStorage(chiave: string, valore: unknown) {
+  try {
+    window.localStorage.setItem(chiave, JSON.stringify(valore));
+  } catch {
+    // Ignora eventuali limiti di quota dello storage locale
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [utente, setUtente] = useState<AccountUtente | null>(() => caricaSessioneIniziale());
-  const [registroToken, setRegistroToken] = useState<RecordTokenFamiglia[]>(TOKEN_INIZIALI);
-  const [accountGenitori, setAccountGenitori] = useState<
-    Record<string, { password: string; account: AccountUtente }>
-  >({});
+  const [utente, setUtente] = useState<AccountUtente | null>(caricaSessioneIniziale);
+  const [registroToken, setRegistroToken] = useState<RecordTokenFamiglia[]>(caricaRegistroToken);
+  const [accountGenitori, setAccountGenitori] = useState<Record<string, AccountGenitoreSalvato>>(
+    caricaAccountGenitori
+  );
+  const [accountIstituzionali, setAccountIstituzionali] = useState<Record<string, AccountUtente>>(
+    caricaAccountIstituzionali
+  );
+
+  useEffect(() => {
+    salvaInStorage(CHIAVE_TOKEN, registroToken);
+  }, [registroToken]);
+
+  useEffect(() => {
+    salvaInStorage(CHIAVE_GENITORI, accountGenitori);
+  }, [accountGenitori]);
+
+  useEffect(() => {
+    salvaInStorage(CHIAVE_ISTITUZIONALI, accountIstituzionali);
+  }, [accountIstituzionali]);
 
   const salvaSessione = (nuovoUtente: AccountUtente | null) => {
     setUtente(nuovoUtente);
-    if (nuovoUtente) {
-      localStorage.setItem(CHIAVE_SESSIONE, JSON.stringify(nuovoUtente));
-    } else {
-      localStorage.removeItem(CHIAVE_SESSIONE);
+    try {
+      if (nuovoUtente) {
+        window.localStorage.setItem(CHIAVE_SESSIONE, JSON.stringify(nuovoUtente));
+      } else {
+        window.localStorage.removeItem(CHIAVE_SESSIONE);
+      }
+    } catch {
+      // Ignora eventuali limiti di quota dello storage locale
     }
+  };
+
+  const aggiornaAccountPersistito = (accountAggiornato: AccountUtente) => {
+    const emailNorm = accountAggiornato.email.trim().toLowerCase();
+    if (accountAggiornato.ruolo === 'famiglia') {
+      setAccountGenitori((prev) => {
+        const esistente = prev[emailNorm];
+        if (!esistente) return prev;
+        return {
+          ...prev,
+          [emailNorm]: {
+            ...esistente,
+            account: accountAggiornato,
+          },
+        };
+      });
+    } else {
+      setAccountIstituzionali((prev) => ({
+        ...prev,
+        [emailNorm]: accountAggiornato,
+      }));
+    }
+    salvaSessione(accountAggiornato);
   };
 
   const trovaIstitutoDaEmail = (email: string): Istituto | undefined => {
@@ -133,10 +319,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return ISTITUTI_REGISTRATI.find((ist) => ist.dominio === parti[1]);
   };
 
+  const ottieniClassiIstituto = (istitutoId: string): string[] => {
+    return CLASSI_PER_ISTITUTO[istitutoId] ?? ['1A', '2A'];
+  };
+
   const recuperaMaterieDocente = (istitutoId: string): string[] => {
     if (istitutoId === 'ist-salvemini') return ['Scienze', 'Matematica'];
     if (istitutoId === 'ist-panetti') return ['Informatica', 'Matematica'];
     return ['Italiano', 'Storia'];
+  };
+
+  const recuperaMaterieStudente = (istitutoId: string): string[] => {
+    if (istitutoId === 'ist-panetti') {
+      return ['Informatica', 'Matematica', 'Italiano', 'Inglese'];
+    }
+    if (istitutoId === 'ist-duni') {
+      return ['Italiano', 'Storia', 'Inglese', 'Matematica'];
+    }
+    return ['Scienze', 'Matematica', 'Italiano', 'Inglese'];
   };
 
   const formattaNomeDaEmail = (email: string, ruoloScelto: 'studente' | 'docente'): string => {
@@ -154,7 +354,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const accediIstituzionale = (
     email: string,
     ruoloScelto: 'studente' | 'docente',
-    nomeInserito?: string
+    nomeInserito?: string,
+    classeScelta?: string
   ): EsitoOperazione => {
     const emailPulita = email.trim().toLowerCase();
     const istituto = trovaIstitutoDaEmail(emailPulita);
@@ -167,10 +368,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
     }
 
+    const salvato = accountIstituzionali[emailPulita];
+    if (salvato && salvato.ruolo === ruoloScelto) {
+      let aggiornato = salvato;
+      const classePulita = classeScelta?.trim().toUpperCase();
+
+      if (ruoloScelto === 'studente' && classePulita && salvato.figliAssociati) {
+        aggiornato = {
+          ...salvato,
+          figliAssociati: salvato.figliAssociati.map((figlio) =>
+            figlio.id === salvato.figlioAttivoId ? { ...figlio, classe: classePulita } : figlio
+          ),
+        };
+      }
+
+      aggiornaAccountPersistito(aggiornato);
+      return { ok: true };
+    }
+
+    const anagraficaStudente = ANAGRAFICA_STUDENTI_DEMO[emailPulita];
     const nomeFinale =
       nomeInserito && nomeInserito.trim().length > 0
         ? nomeInserito.trim()
-        : formattaNomeDaEmail(emailPulita, ruoloScelto);
+        : ruoloScelto === 'studente' && anagraficaStudente
+          ? anagraficaStudente.nome
+          : formattaNomeDaEmail(emailPulita, ruoloScelto);
 
     if (ruoloScelto === 'docente') {
       const accountDocente: AccountUtente = {
@@ -184,16 +406,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           [istituto.id]: recuperaMaterieDocente(istituto.id),
         },
       };
-      salvaSessione(accountDocente);
+      aggiornaAccountPersistito(accountDocente);
       return { ok: true };
     }
 
+    const classiIstituto = ottieniClassiIstituto(istituto.id);
+    const classeFinale =
+      classeScelta && classeScelta.trim().length > 0
+        ? classeScelta.trim().toUpperCase()
+        : (anagraficaStudente?.classe ?? classiIstituto[0]);
+
     const profiloStudente: ProfiloStudente = {
-      id: `stu-${Date.now()}`,
+      id: anagraficaStudente?.id ?? `stu-${Date.now()}`,
       nome: nomeFinale,
       email: emailPulita,
       istitutoId: istituto.id,
-      classe: '2A',
+      classe: classeFinale,
       onboardingCompletato: false,
     };
 
@@ -205,20 +433,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       istitutiCollegati: [istituto],
       istitutoAttivoId: istituto.id,
       materiePerIstituto: {
-        [istituto.id]: ['Scienze', 'Matematica', 'Italiano', 'Inglese'],
+        [istituto.id]: recuperaMaterieStudente(istituto.id),
       },
       figliAssociati: [profiloStudente],
       figlioAttivoId: profiloStudente.id,
     };
 
-    salvaSessione(accountStudente);
+    aggiornaAccountPersistito(accountStudente);
     return { ok: true };
   };
 
   const cambiaIstitutoAttivo = (istitutoId: string) => {
     if (!utente) return;
     if (!utente.istitutiCollegati.some((i) => i.id === istitutoId)) return;
-    salvaSessione({
+    aggiornaAccountPersistito({
       ...utente,
       istitutoAttivoId: istitutoId,
     });
@@ -241,7 +469,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { ok: false, errore: 'Questo istituto risulta già collegato al tuo profilo.' };
     }
 
-    salvaSessione({
+    aggiornaAccountPersistito({
       ...utente,
       istitutiCollegati: [...utente.istitutiCollegati, nuovoIst],
       istitutoAttivoId: nuovoIst.id,
@@ -254,9 +482,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: true };
   };
 
-  const validaEConsumaToken = (
+  const validaTokenSoloLettura = (
     codiceInserito: string
-  ): { ok: boolean; errore?: string; studente?: ProfiloStudente } => {
+  ): { ok: boolean; errore?: string; codice?: string; studente?: ProfiloStudente } => {
     const codice = codiceInserito.trim().toUpperCase();
     const soloAlfanumerico = /^[A-Z0-9]{8,}$/.test(codice);
     if (!soloAlfanumerico) {
@@ -278,6 +506,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
     }
 
+    return { ok: true, codice, studente: record.studente };
+  };
+
+  const consumaToken = (codice: string) => {
     setRegistroToken((precedenti) =>
       precedenti.map((t) =>
         t.codice === codice
@@ -285,8 +517,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           : t
       )
     );
-
-    return { ok: true, studente: record.studente };
   };
 
   const attivaTokenFamiglia = (
@@ -296,17 +526,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     nomeGenitore: string
   ): EsitoOperazione => {
     const emailPulita = emailGenitore.trim().toLowerCase();
-    if (!emailPulita.includes('@') || password.trim().length < 6) {
+    const emailValida = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailPulita);
+    if (!emailValida || password.trim().length < 6) {
       return {
         ok: false,
         errore: 'Inserisci un indirizzo e-mail valido e una password di almeno 6 caratteri.',
       };
     }
 
-    const esitoToken = validaEConsumaToken(codiceToken);
-    if (!esitoToken.ok || !esitoToken.studente) {
+    if (accountGenitori[emailPulita]) {
+      return {
+        ok: false,
+        errore:
+          'Esiste già un account famiglia registrato con questa e-mail. Usa la scheda Accedi.',
+      };
+    }
+
+    const esitoToken = validaTokenSoloLettura(codiceToken);
+    if (!esitoToken.ok || !esitoToken.codice || !esitoToken.studente) {
       return { ok: false, errore: esitoToken.errore };
     }
+
+    consumaToken(esitoToken.codice);
 
     const istitutoFiglio =
       ISTITUTI_REGISTRATI.find((i) => i.id === esitoToken.studente?.istitutoId) ||
@@ -337,34 +578,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const emailPulita = email.trim().toLowerCase();
     const salvato = accountGenitori[emailPulita];
 
-    if (salvato) {
-      if (salvato.password !== password) {
-        return { ok: false, errore: 'Password non corretta per questo account famiglia.' };
-      }
-      salvaSessione(salvato.account);
-      return { ok: true };
-    }
-
-    if (emailPulita === 'famiglia.rossi@gmail.com' && password.length >= 4) {
-      const demoFamiglia: AccountUtente = {
-        id: 'fam-demo',
-        nome: 'Laura Rossi (Genitore)',
-        email: emailPulita,
-        ruolo: 'famiglia',
-        istitutiCollegati: [ISTITUTI_REGISTRATI[0]],
-        istitutoAttivoId: ISTITUTI_REGISTRATI[0].id,
-        materiePerIstituto: {},
-        figliAssociati: [TOKEN_INIZIALI[0].studente],
-        figlioAttivoId: TOKEN_INIZIALI[0].studente.id,
+    if (!salvato) {
+      return {
+        ok: false,
+        errore: 'Account famiglia non trovato. Attiva prima il profilo con il codice token.',
       };
-      salvaSessione(demoFamiglia);
-      return { ok: true };
     }
 
-    return {
-      ok: false,
-      errore: 'Account famiglia non trovato. Attiva prima il profilo con il codice token.',
-    };
+    if (salvato.password !== password) {
+      return { ok: false, errore: 'Password non corretta per questo account famiglia.' };
+    }
+
+    salvaSessione(salvato.account);
+    return { ok: true };
   };
 
   const collegaFiglioConToken = (codiceToken: string): EsitoOperazione => {
@@ -372,8 +598,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { ok: false, errore: 'Operazione consentita solo agli account Famiglia.' };
     }
 
-    const esitoToken = validaEConsumaToken(codiceToken);
-    if (!esitoToken.ok || !esitoToken.studente) {
+    const esitoToken = validaTokenSoloLettura(codiceToken);
+    if (!esitoToken.ok || !esitoToken.codice || !esitoToken.studente) {
       return { ok: false, errore: esitoToken.errore };
     }
 
@@ -382,29 +608,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { ok: false, errore: 'Questo studente è già associato al tuo account.' };
     }
 
+    consumaToken(esitoToken.codice);
+
+    const istitutoFiglio = ISTITUTI_REGISTRATI.find(
+      (i) => i.id === esitoToken.studente?.istitutoId
+    );
+    const istitutiAggiornati =
+      istitutoFiglio && !utente.istitutiCollegati.some((i) => i.id === istitutoFiglio.id)
+        ? [...utente.istitutiCollegati, istitutoFiglio]
+        : utente.istitutiCollegati;
+
     const accountAggiornato: AccountUtente = {
       ...utente,
+      istitutiCollegati: istitutiAggiornati,
+      istitutoAttivoId: istitutoFiglio?.id ?? utente.istitutoAttivoId,
       figliAssociati: [...figliAttuali, esitoToken.studente],
       figlioAttivoId: esitoToken.studente.id,
     };
 
-    setAccountGenitori((prev) => ({
-      ...prev,
-      [utente.email]: {
-        password: prev[utente.email]?.password ?? '123456',
-        account: accountAggiornato,
-      },
-    }));
-
-    salvaSessione(accountAggiornato);
+    aggiornaAccountPersistito(accountAggiornato);
     return { ok: true };
   };
 
   const cambiaFiglioAttivo = (figlioId: string) => {
     if (!utente || !utente.figliAssociati) return;
-    if (!utente.figliAssociati.some((f) => f.id === figlioId)) return;
-    salvaSessione({
+    const figlioScelto = utente.figliAssociati.find((f) => f.id === figlioId);
+    if (!figlioScelto) return;
+
+    const istitutoFiglio = ISTITUTI_REGISTRATI.find((i) => i.id === figlioScelto.istitutoId);
+    const istitutiAggiornati =
+      istitutoFiglio && !utente.istitutiCollegati.some((i) => i.id === istitutoFiglio.id)
+        ? [...utente.istitutiCollegati, istitutoFiglio]
+        : utente.istitutiCollegati;
+
+    aggiornaAccountPersistito({
       ...utente,
+      istitutiCollegati: istitutiAggiornati,
+      istitutoAttivoId: figlioScelto.istitutoId,
       figlioAttivoId: figlioId,
     });
   };
@@ -414,7 +654,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const aggiornati = utente.figliAssociati.map((f) =>
       f.id === utente.figlioAttivoId ? { ...f, onboardingCompletato: true } : f
     );
-    salvaSessione({
+    aggiornaAccountPersistito({
       ...utente,
       figliAssociati: aggiornati,
     });
@@ -440,7 +680,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     utente?.istitutiCollegati.find((i) => i.id === utente.istitutoAttivoId) ?? null;
 
   const materieAttive = utente
-    ? utente.materiePerIstituto[utente.istitutoAttivoId] ?? []
+    ? (utente.materiePerIstituto[utente.istitutoAttivoId] ?? [])
     : [];
 
   const figlioAttivo =
@@ -456,6 +696,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         istitutoAttivo,
         materieAttive,
         figlioAttivo,
+        ottieniClassiIstituto,
         accediIstituzionale,
         cambiaIstitutoAttivo,
         collegaNuovoIstituto,
