@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ISTITUTI_REGISTRATI, useAuth } from '../context/AuthContext';
 import { useDidattica } from '../context/DidatticaContext';
@@ -93,20 +93,31 @@ export function LezioniPage() {
     storicoTentativi,
     notifiche,
     creaGruppoClasse,
+    eliminaGruppoClasse,
     aggiungiStudenteAClasse,
+    rimuoviStudenteDaClasse,
+    impostaStudenteDsa,
+    haObiettivoCooperativo,
     pubblicaMateriale,
+    modificaMateriale,
+    pubblicaDaArchivioPersonale,
+    eliminaMateriale,
     attivaLikeMateriale,
     attivaConsigliatoDocente,
     semplificaTestoConIA,
     estraiParoleChiaveIA,
     applicaSemplificazioneAMateriale,
     generaDomandeDaMaterialeIA,
+    ottieniStudentiConAllerta,
     ottieniXpStudente,
     ottieniBadgeStudente,
     ottieniObiettivoClasse,
     inviaNotifica,
+    inviaSuggerimentoRipasso,
     confermaPresaVisione,
   } = useDidattica();
+
+  const formMaterialeRef = useRef<HTMLElement | null>(null);
 
   // Stati condivisi filtri e lettura
   const [materiaFiltro, setMateriaFiltro] = useState<string>('Tutte');
@@ -120,8 +131,14 @@ export function LezioniPage() {
   const [nuovaClasseNome, setNuovaClasseNome] = useState('');
   const [nuovaClasseMateria, setNuovaClasseMateria] = useState(materieAttive[0] ?? 'Scienze');
   const [studentePerGruppo, setStudentePerGruppo] = useState<Record<string, string>>({});
+  const [dsaNuovoStudentePerGruppo, setDsaNuovoStudentePerGruppo] = useState<
+    Record<string, boolean>
+  >({});
+  const [gruppoInConfermaElimina, setGruppoInConfermaElimina] = useState<string | null>(null);
 
-  // Stati Docente: pubblicazione nuovo materiale + IA
+  // Stati Docente: pubblicazione / modifica materiale + archivio personale + IA
+  const [idMaterialeInModifica, setIdMaterialeInModifica] = useState<string | null>(null);
+  const [materialeInConfermaElimina, setMaterialeInConfermaElimina] = useState<string | null>(null);
   const [titoloMateriale, setTitoloMateriale] = useState('');
   const [materiaMateriale, setMateriaMateriale] = useState(materieAttive[0] ?? 'Scienze');
   const [contenutoMateriale, setContenutoMateriale] = useState('');
@@ -132,6 +149,13 @@ export function LezioniPage() {
   const [destinatarioMateriale, setDestinatarioMateriale] = useState('');
   const [condividiInArchivio, setCondividiInArchivio] = useState<boolean>(true);
   const [feedbackDocente, setFeedbackDocente] = useState('');
+  const [erroreFormMateriale, setErroreFormMateriale] = useState('');
+
+  // Stati Docente: suggerimenti di ripasso e comunicazioni famiglia
+  const [ripassoStudente, setRipassoStudente] = useState('');
+  const [ripassoMateria, setRipassoMateria] = useState(materieAttive[0] ?? 'Scienze');
+  const [ripassoMessaggio, setRipassoMessaggio] = useState('');
+  const [feedbackRipasso, setFeedbackRipasso] = useState('');
 
   // Stati Famiglia: associazione token figlio
   const [nuovoTokenFiglio, setNuovoTokenFiglio] = useState('');
@@ -512,13 +536,58 @@ export function LezioniPage() {
   }
 
   // =========================================================================
-  // VISTA DOCENTE: CLASSI, PUBBLICAZIONE A 3 LIVELLI E STRUMENTI IA
+  // VISTA DOCENTE: ARCHIVIO PERSONALE, CLASSI, IA E SUGGERIMENTI FAMIGLIA
   // =========================================================================
   if (ruolo === 'docente') {
     const gruppiIstituto = gruppiClasse.filter((g) => g.istitutoId === istitutoCorrenteId);
-    const materialiPubblicatiIstituto = materiali.filter(
-      (m) => m.istitutoId === istitutoCorrenteId && !m.isBozza
+    const materialiIstituto = materiali.filter((m) => m.istitutoId === istitutoCorrenteId);
+    const bozzePersonali = materialiIstituto.filter((m) => Boolean(m.isBozza));
+    const materialiPubblicatiIstituto = materialiIstituto.filter((m) => !m.isBozza);
+
+    const materieDocenteDisponibili =
+      materieAttive.length > 0
+        ? materieAttive
+        : ['Scienze', 'Matematica', 'Informatica', 'Italiano'];
+
+    const opzioniMaterieForm = Array.from(
+      new Set([...materieDocenteDisponibili, ...(materiaMateriale ? [materiaMateriale] : [])])
     );
+    const materiaMaterialeEffettiva = idMaterialeInModifica
+      ? materiaMateriale
+      : materieDocenteDisponibili.includes(materiaMateriale)
+        ? materiaMateriale
+        : materieDocenteDisponibili[0];
+
+    const opzioniMaterieRipasso = Array.from(
+      new Set([...materieDocenteDisponibili, ...(ripassoMateria ? [ripassoMateria] : [])])
+    );
+    const ripassoMateriaEffettiva = opzioniMaterieRipasso.includes(ripassoMateria)
+      ? ripassoMateria
+      : materieDocenteDisponibili[0];
+
+    const nomiStudentiIstituto = Array.from(
+      new Set(gruppiIstituto.flatMap((g) => g.studentiAbilitati))
+    );
+
+    const allerteAttive = ottieniStudentiConAllerta();
+    const notificheInviateFamiglie = notifiche.filter(
+      (n) =>
+        n.destinatarioRuolo === 'famiglia' &&
+        (n.tipo === 'suggerimento_ripasso' || n.tipo === 'nuovo_materiale')
+    );
+
+    const resetFormMateriale = () => {
+      setIdMaterialeInModifica(null);
+      setTitoloMateriale('');
+      setMateriaMateriale(materieDocenteDisponibili[0]);
+      setContenutoMateriale('');
+      setAnteprimaSemplificata('');
+      setAnteprimaParoleChiave([]);
+      setVisibilitaMateriale('tutte_classi_materia');
+      setDestinatarioMateriale('');
+      setCondividiInArchivio(true);
+      setErroreFormMateriale('');
+    };
 
     const gestisciCollegaIstituto = (evento: FormEvent) => {
       evento.preventDefault();
@@ -544,42 +613,160 @@ export function LezioniPage() {
       setAnteprimaParoleChiave(estraiParoleChiaveIA(contenutoMateriale));
     };
 
-    const gestisciPubblicaMateriale = (evento: FormEvent) => {
-      evento.preventDefault();
-      if (!titoloMateriale.trim() || !contenutoMateriale.trim()) return;
+    const avviaModificaMateriale = (mat: MaterialeDidattico) => {
+      setIdMaterialeInModifica(mat.id);
+      setTitoloMateriale(mat.titolo);
+      setMateriaMateriale(mat.materia);
+      setContenutoMateriale(mat.contenuto);
+      setAnteprimaSemplificata(mat.contenutoSemplificato ?? '');
+      setAnteprimaParoleChiave(mat.paroleChiave);
+      setVisibilitaMateriale(mat.visibilita);
+      setDestinatarioMateriale(mat.destinatarioSpecifica ?? '');
+      setCondividiInArchivio(mat.pubblico);
+      setErroreFormMateriale('');
+      setFeedbackDocente('');
+      formMaterialeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
+    const salvaSchedaDidattica = (comeBozza: boolean) => {
+      setErroreFormMateriale('');
+      setFeedbackDocente('');
+
+      const titoloPulito = titoloMateriale.trim();
+      const contenutoPulito = contenutoMateriale.trim();
+      const destinatarioPulito = destinatarioMateriale.trim();
+
+      if (!titoloPulito || !contenutoPulito) {
+        setErroreFormMateriale('Inserisci sia il titolo sia il testo della scheda didattica.');
+        return;
+      }
+
+      if (!comeBozza && visibilitaMateriale !== 'tutte_classi_materia' && !destinatarioPulito) {
+        setErroreFormMateriale(
+          visibilitaMateriale === 'singola_classe'
+            ? 'Specifica il nome della classe prima di pubblicare.'
+            : 'Specifica nome e cognome dello studente prima di pubblicare.'
+        );
+        return;
+      }
+
+      const paroleChiaveFinali =
+        anteprimaParoleChiave.length > 0 ? anteprimaParoleChiave : undefined;
+      const semplificatoFinale = anteprimaSemplificata.trim() || undefined;
+      const destinatarioPerModifica =
+        visibilitaMateriale === 'tutte_classi_materia' ? '' : destinatarioPulito;
+
+      if (idMaterialeInModifica) {
+        const precedente = materiali.find((m) => m.id === idMaterialeInModifica);
+        const eraBozza = Boolean(precedente?.isBozza);
+
+        modificaMateriale(idMaterialeInModifica, {
+          materia: materiaMaterialeEffettiva,
+          titolo: titoloPulito,
+          contenuto: contenutoPulito,
+          contenutoSemplificato: semplificatoFinale,
+          paroleChiave: paroleChiaveFinali ?? precedente?.paroleChiave,
+          visibilita: visibilitaMateriale,
+          destinatarioSpecifica: destinatarioPerModifica,
+          pubblico: comeBozza ? false : condividiInArchivio,
+          isBozza: comeBozza,
+        });
+
+        if (
+          !comeBozza &&
+          eraBozza &&
+          visibilitaMateriale === 'singolo_studente' &&
+          destinatarioPulito
+        ) {
+          inviaNotifica({
+            destinatarioRuolo: 'famiglia',
+            studenteRiferimento: destinatarioPulito,
+            materia: materiaMaterialeEffettiva,
+            tipo: 'nuovo_materiale',
+            titolo: 'Nuovo piano didattico personalizzato',
+            messaggio: `${nomeUtente} ha pubblicato "${titoloPulito}" per ${destinatarioPulito}.`,
+          });
+        }
+
+        resetFormMateriale();
+        setFeedbackDocente(
+          comeBozza
+            ? 'Modifiche salvate nell’Archivio Personale come bozza privata.'
+            : eraBozza
+              ? 'Bozza pubblicata con successo.'
+              : 'Scheda didattica aggiornata con successo.'
+        );
+        return;
+      }
 
       pubblicaMateriale({
         istitutoId: istitutoCorrenteId,
         autoreId: utente?.id ?? 'doc-1',
         autoreNome: nomeUtente,
-        materia: materiaMateriale,
-        titolo: titoloMateriale,
-        contenuto: contenutoMateriale,
-        contenutoSemplificato: anteprimaSemplificata || undefined,
-        paroleChiave: anteprimaParoleChiave.length > 0 ? anteprimaParoleChiave : undefined,
+        materia: materiaMaterialeEffettiva,
+        titolo: titoloPulito,
+        contenuto: contenutoPulito,
+        contenutoSemplificato: semplificatoFinale,
+        paroleChiave: paroleChiaveFinali,
         visibilita: visibilitaMateriale,
         destinatarioSpecifica:
-          visibilitaMateriale === 'tutte_classi_materia' ? undefined : destinatarioMateriale,
-        pubblico: condividiInArchivio,
+          visibilitaMateriale === 'tutte_classi_materia' ? undefined : destinatarioPulito,
+        pubblico: comeBozza ? false : condividiInArchivio,
+        isBozza: comeBozza,
       });
 
-      if (visibilitaMateriale === 'singolo_studente' && destinatarioMateriale.trim()) {
+      if (!comeBozza && visibilitaMateriale === 'singolo_studente' && destinatarioPulito) {
         inviaNotifica({
           destinatarioRuolo: 'famiglia',
-          studenteRiferimento: destinatarioMateriale.trim(),
-          materia: materiaMateriale,
+          studenteRiferimento: destinatarioPulito,
+          materia: materiaMaterialeEffettiva,
           tipo: 'nuovo_materiale',
           titolo: 'Nuovo piano didattico personalizzato',
-          messaggio: `${nomeUtente} ha pubblicato "${titoloMateriale.trim()}" per ${destinatarioMateriale.trim()}.`,
+          messaggio: `${nomeUtente} ha pubblicato "${titoloPulito}" per ${destinatarioPulito}.`,
         });
       }
 
-      setTitoloMateriale('');
-      setContenutoMateriale('');
-      setAnteprimaSemplificata('');
-      setAnteprimaParoleChiave([]);
-      setDestinatarioMateriale('');
-      setFeedbackDocente('Scheda didattica pubblicata con successo.');
+      resetFormMateriale();
+      setFeedbackDocente(
+        comeBozza
+          ? 'Scheda salvata nell’Archivio Personale come bozza privata.'
+          : 'Scheda didattica pubblicata con successo.'
+      );
+    };
+
+    const gestisciPubblicaDaBozza = (mat: MaterialeDidattico) => {
+      if (mat.visibilita !== 'tutte_classi_materia' && !mat.destinatarioSpecifica?.trim()) {
+        avviaModificaMateriale(mat);
+        setErroreFormMateriale('Specifica il destinatario prima di pubblicare questa bozza.');
+        return;
+      }
+
+      pubblicaDaArchivioPersonale(mat.id);
+
+      if (mat.visibilita === 'singolo_studente' && mat.destinatarioSpecifica?.trim()) {
+        inviaNotifica({
+          destinatarioRuolo: 'famiglia',
+          studenteRiferimento: mat.destinatarioSpecifica.trim(),
+          materia: mat.materia,
+          tipo: 'nuovo_materiale',
+          titolo: 'Nuovo piano didattico personalizzato',
+          messaggio: `${nomeUtente} ha pubblicato "${mat.titolo}" per ${mat.destinatarioSpecifica.trim()}.`,
+        });
+      }
+
+      if (idMaterialeInModifica === mat.id) {
+        resetFormMateriale();
+      }
+      setFeedbackDocente(`Scheda "${mat.titolo}" pubblicata dall’Archivio Personale.`);
+    };
+
+    const gestisciEliminaMateriale = (mat: MaterialeDidattico) => {
+      eliminaMateriale(mat.id);
+      setMaterialeInConfermaElimina(null);
+      if (idMaterialeInModifica === mat.id) {
+        resetFormMateriale();
+      }
+      setFeedbackDocente(`Scheda "${mat.titolo}" eliminata definitivamente.`);
     };
 
     const gestisciGeneraQuizDaScheda = (materialeId: string, titoloScheda: string) => {
@@ -590,6 +777,34 @@ export function LezioniPage() {
         );
       }
     };
+
+    const gestisciInvioSuggerimento = (evento: FormEvent) => {
+      evento.preventDefault();
+      setFeedbackRipasso('');
+      const studentePulito = ripassoStudente.trim();
+      const messaggioPulito = ripassoMessaggio.trim();
+
+      if (!studentePulito || !messaggioPulito) {
+        setFeedbackRipasso('Inserisci il nome dello studente e il testo del suggerimento.');
+        return;
+      }
+
+      inviaSuggerimentoRipasso({
+        studenteNome: studentePulito,
+        materia: ripassoMateriaEffettiva,
+        messaggio: messaggioPulito,
+      });
+
+      setRipassoMessaggio('');
+      setFeedbackRipasso(
+        `Suggerimento di ripasso inviato alla famiglia di ${studentePulito} (${ripassoMateriaEffettiva}).`
+      );
+    };
+
+    const inModificaBozza = Boolean(
+      idMaterialeInModifica &&
+        materiali.find((m) => m.id === idMaterialeInModifica)?.isBozza
+    );
 
     return (
       <div style={{ display: 'grid', gap: '20px' }}>
@@ -638,11 +853,227 @@ export function LezioniPage() {
         </section>
 
         <section className="card" style={{ display: 'grid', gap: '14px' }}>
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-            Pubblica Nuovo Materiale Didattico (Visibilità a 3 Livelli)
-          </h2>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+              Allerte Difficoltà e Suggerimenti alla Famiglia
+            </h2>
+            {allerteAttive.length > 0 && (
+              <span className="score-badge">{allerteAttive.length} segnalazioni attive</span>
+            )}
+          </div>
 
-          <form onSubmit={gestisciPubblicaMateriale} style={{ display: 'grid', gap: '12px' }}>
+          {allerteAttive.length > 0 ? (
+            <div style={{ display: 'grid', gap: '8px' }}>
+              {allerteAttive.map((allerta) => (
+                <div
+                  key={`${allerta.studenteNome}-${allerta.materia}`}
+                  className="quiz-feedback warning"
+                  style={{
+                    marginTop: 0,
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '10px',
+                  }}
+                >
+                  <div>
+                    <strong>{allerta.studenteNome}</strong> · {allerta.materia}:{' '}
+                    {allerta.erroriConsecutivi} errori consecutivi in verifica.
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={() => {
+                      setRipassoStudente(allerta.studenteNome);
+                      setRipassoMateria(allerta.materia);
+                      setRipassoMessaggio(
+                        `Si consiglia un breve ripasso guidato in ${allerta.materia} utilizzando le schede semplificate e la sintesi vocale prima della prossima verifica.`
+                      );
+                      setFeedbackRipasso('');
+                    }}
+                  >
+                    Prepara suggerimento
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
+              Nessuna allerta attiva per errori consecutivi. Puoi comunque inviare una nota o un
+              suggerimento di ripasso personalizzato a una famiglia qui sotto.
+            </p>
+          )}
+
+          <form onSubmit={gestisciInvioSuggerimento} style={{ display: 'grid', gap: '10px' }}>
+            <div className="form-row-2">
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <label htmlFor="ripasso-studente" className="dsa-label">
+                  Studente destinatario *
+                </label>
+                <input
+                  id="ripasso-studente"
+                  type="text"
+                  list="studenti-istituto-datalist"
+                  required
+                  value={ripassoStudente}
+                  onChange={(e) => setRipassoStudente(e.target.value)}
+                  placeholder="Es. Marco Rossi"
+                  className="form-input"
+                />
+              </div>
+
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <label htmlFor="ripasso-materia" className="dsa-label">
+                  Materia *
+                </label>
+                <select
+                  id="ripasso-materia"
+                  value={ripassoMateriaEffettiva}
+                  onChange={(e) => setRipassoMateria(e.target.value)}
+                  className="form-select"
+                >
+                  {opzioniMaterieRipasso.map((mat) => (
+                    <option key={mat} value={mat}>
+                      {mat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gap: '6px' }}>
+              <label htmlFor="ripasso-messaggio" className="dsa-label">
+                Suggerimento di ripasso / nota per la famiglia *
+              </label>
+              <textarea
+                id="ripasso-messaggio"
+                rows={2}
+                required
+                value={ripassoMessaggio}
+                onChange={(e) => setRipassoMessaggio(e.target.value)}
+                placeholder="Scrivi l'argomento da ripassare e eventuali strumenti compensativi consigliati..."
+                className="form-textarea"
+                style={{ minHeight: '76px' }}
+              />
+            </div>
+
+            <div>
+              <button type="submit" className="btn btn-primary">
+                Invia suggerimento alla famiglia
+              </button>
+            </div>
+          </form>
+
+          {feedbackRipasso && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="quiz-feedback correct"
+              style={{ marginTop: 0, fontWeight: 600 }}
+            >
+              {feedbackRipasso}
+            </div>
+          )}
+
+          {notificheInviateFamiglie.length > 0 && (
+            <div
+              style={{
+                display: 'grid',
+                gap: '8px',
+                paddingTop: '10px',
+                borderTop: '1px solid var(--border-color)',
+              }}
+            >
+              <span className="dsa-label">Stato presa visione comunicazioni famiglia:</span>
+              {notificheInviateFamiglie.slice(0, 5).map((notifica) => (
+                <div
+                  key={notifica.id}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-color)',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '8px',
+                    fontSize: '0.92rem',
+                  }}
+                >
+                  <div>
+                    <strong>{notifica.studenteRiferimento ?? 'Famiglia'}</strong> ·{' '}
+                    {notifica.titolo}
+                  </div>
+                  <span
+                    style={{
+                      fontWeight: 700,
+                      color: notifica.presaVisioneDataOra
+                        ? 'var(--accent-audio-text)'
+                        : 'var(--text-secondary)',
+                    }}
+                  >
+                    {notifica.presaVisioneDataOra
+                      ? `Presa visione: ${notifica.presaVisioneDataOra}`
+                      : 'In attesa di conferma'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <datalist id="studenti-istituto-datalist">
+            {nomiStudentiIstituto.map((nome) => (
+              <option key={nome} value={nome} />
+            ))}
+          </datalist>
+        </section>
+
+        <section
+          ref={formMaterialeRef}
+          className="card"
+          style={{ display: 'grid', gap: '14px' }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+              {idMaterialeInModifica
+                ? 'Modifica Scheda Didattica'
+                : 'Crea o Pubblica Materiale Didattico (Visibilità a 3 Livelli)'}
+            </h2>
+            {idMaterialeInModifica && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                onClick={resetFormMateriale}
+              >
+                Annulla modifica
+              </button>
+            )}
+          </div>
+
+          <form
+            onSubmit={(evento) => {
+              evento.preventDefault();
+              salvaSchedaDidattica(false);
+            }}
+            style={{ display: 'grid', gap: '12px' }}
+          >
             <div className="form-row-2">
               <div style={{ display: 'grid', gap: '6px' }}>
                 <label htmlFor="doc-titolo-mat" className="dsa-label">
@@ -665,14 +1096,11 @@ export function LezioniPage() {
                 </label>
                 <select
                   id="doc-materia-mat"
-                  value={materiaMateriale}
+                  value={materiaMaterialeEffettiva}
                   onChange={(e) => setMateriaMateriale(e.target.value)}
                   className="form-select"
                 >
-                  {(materieAttive.length > 0
-                    ? materieAttive
-                    : ['Scienze', 'Matematica', 'Informatica', 'Italiano']
-                  ).map((mat) => (
+                  {opzioniMaterieForm.map((mat) => (
                     <option key={mat} value={mat}>
                       {mat}
                     </option>
@@ -691,7 +1119,7 @@ export function LezioniPage() {
                 rows={4}
                 value={contenutoMateriale}
                 onChange={(e) => setContenutoMateriale(e.target.value)}
-                placeholder="Inserisci il contenuto della lezione da condividere o semplificare con l'IA..."
+                placeholder="Inserisci il contenuto della lezione da salvare in bozza, semplificare con l'IA o condividere..."
                 className="form-textarea"
               />
             </div>
@@ -770,7 +1198,11 @@ export function LezioniPage() {
                   <input
                     id="doc-destinatario-spec"
                     type="text"
-                    required
+                    list={
+                      visibilitaMateriale === 'singolo_studente'
+                        ? 'studenti-istituto-datalist'
+                        : undefined
+                    }
                     value={destinatarioMateriale}
                     onChange={(e) => setDestinatarioMateriale(e.target.value)}
                     placeholder={
@@ -799,9 +1231,35 @@ export function LezioniPage() {
               <span>Condividi anche nell&apos;Archivio Pubblico della scuola</span>
             </label>
 
-            <div>
+            {erroreFormMateriale && (
+              <div
+                role="alert"
+                className="quiz-feedback wrong"
+                style={{ marginTop: 0, fontWeight: 600 }}
+              >
+                {erroreFormMateriale}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
               <button type="submit" className="btn btn-primary">
-                Pubblica Scheda Didattica
+                {idMaterialeInModifica
+                  ? inModificaBozza
+                    ? 'Salva e pubblica'
+                    : 'Salva modifiche'
+                  : 'Pubblica Scheda Didattica'}
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => salvaSchedaDidattica(true)}
+              >
+                {idMaterialeInModifica
+                  ? inModificaBozza
+                    ? 'Aggiorna bozza privata'
+                    : 'Sposta in Archivio Personale (bozza)'
+                  : 'Salva in Archivio Personale (bozza)'}
               </button>
             </div>
           </form>
@@ -819,83 +1277,279 @@ export function LezioniPage() {
         </section>
 
         <section className="card" style={{ display: 'grid', gap: '14px' }}>
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-            Schede Pubblicate nell&apos;Istituto ({materialiPubblicatiIstituto.length})
-          </h2>
+          <div>
+            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+              Archivio Personale — Bozze Private ({bozzePersonali.length})
+            </h2>
+            <p style={{ margin: '4px 0 0', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+              Visibili solo a te finché non decidi di pubblicarle per classe, studente o archivio.
+            </p>
+          </div>
 
-          <div style={{ display: 'grid', gap: '12px' }}>
-            {materialiPubblicatiIstituto.map((mat) => (
-              <article
-                key={mat.id}
-                style={{
-                  padding: '14px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-color)',
-                  display: 'grid',
-                  gap: '10px',
-                }}
-              >
-                <div
+          {bozzePersonali.length === 0 ? (
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+              Nessuna bozza salvata nell&apos;Archivio Personale.
+            </p>
+          ) : (
+            <div style={{ display: 'grid', gap: '12px' }}>
+              {bozzePersonali.map((mat) => (
+                <article
+                  key={mat.id}
                   style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '8px',
+                    padding: '14px',
+                    borderRadius: '10px',
+                    border: '1px dashed var(--border-input)',
+                    backgroundColor: 'var(--bg-subtle)',
+                    display: 'grid',
+                    gap: '10px',
                   }}
                 >
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                    <span className="subject-tag">{mat.materia}</span>
-                    <span className="user-badge">{etichettaVisibilita(mat)}</span>
-                    {mat.consigliatoDalDocente && (
-                      <span className="score-badge">Consigliato dal docente</span>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span className="subject-tag">{mat.materia}</span>
+                      <span className="user-badge">Bozza privata</span>
+                      {mat.destinatarioSpecifica && (
+                        <span className="user-badge">
+                          Destinatario previsto: {mat.destinatarioSpecifica}
+                        </span>
+                      )}
+                    </div>
+                    {mat.dataAggiornamento && (
+                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                        Aggiornata: {mat.dataAggiornamento}
+                      </span>
                     )}
                   </div>
-                  <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                    {mat.likes} Like
-                  </span>
-                </div>
 
-                <h3 style={{ margin: 0, fontSize: '1.08rem' }}>{mat.titolo}</h3>
-                <p style={{ margin: 0 }}>{mat.contenutoSemplificato ?? mat.contenuto}</p>
+                  <h3 style={{ margin: 0, fontSize: '1.08rem' }}>{mat.titolo}</h3>
+                  <p style={{ margin: 0 }}>{mat.contenutoSemplificato ?? mat.contenuto}</p>
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                  {!mat.contenutoSemplificato && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-audio"
-                      onClick={() => applicaSemplificazioneAMateriale(mat.id)}
-                    >
-                      Semplifica con IA
-                    </button>
+                  {mat.paroleChiave.length > 0 && (
+                    <div className="dsa-group" style={{ flexWrap: 'wrap' }}>
+                      {mat.paroleChiave.map((kw) => (
+                        <span key={kw} className="keyword-pill">
+                          {kw}
+                        </span>
+                      ))}
+                    </div>
                   )}
 
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline"
-                    onClick={() => gestisciGeneraQuizDaScheda(mat.id, mat.titolo)}
-                  >
-                    Genera Quiz IA dalla scheda
-                  </button>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => gestisciPubblicaDaBozza(mat)}
+                    >
+                      Pubblica ora
+                    </button>
 
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline"
-                    onClick={() => attivaConsigliatoDocente(mat.id)}
-                  >
-                    {mat.consigliatoDalDocente
-                      ? 'Rimuovi Consigliato'
-                      : 'Segna come Consigliato'}
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={() => avviaModificaMateriale(mat)}
+                    >
+                      Modifica
+                    </button>
+
+                    {!mat.contenutoSemplificato && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-audio"
+                        onClick={() => applicaSemplificazioneAMateriale(mat.id)}
+                      >
+                        Semplifica con IA
+                      </button>
+                    )}
+
+                    {materialeInConfermaElimina === mat.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={() => gestisciEliminaMateriale(mat)}
+                        >
+                          Conferma eliminazione
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          onClick={() => setMaterialeInConfermaElimina(null)}
+                        >
+                          Annulla
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        onClick={() => setMaterialeInConfermaElimina(mat.id)}
+                      >
+                        Elimina
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="card" style={{ display: 'grid', gap: '14px' }}>
           <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-            Gruppi Classe e Studenti Abilitati ({gruppiIstituto.length})
+            Schede Pubblicate nell&apos;Istituto ({materialiPubblicatiIstituto.length})
+          </h2>
+
+          {materialiPubblicatiIstituto.length === 0 ? (
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+              Nessuna scheda pubblicata per questo istituto.
+            </p>
+          ) : (
+            <div style={{ display: 'grid', gap: '12px' }}>
+              {materialiPubblicatiIstituto.map((mat) => (
+                <article
+                  key={mat.id}
+                  style={{
+                    padding: '14px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--border-color)',
+                    display: 'grid',
+                    gap: '10px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span className="subject-tag">{mat.materia}</span>
+                      <span className="user-badge">{etichettaVisibilita(mat)}</span>
+                      {mat.pubblico && <span className="user-badge">Archivio Pubblico</span>}
+                      {mat.consigliatoDalDocente && (
+                        <span className="score-badge">Consigliato dal docente</span>
+                      )}
+                    </div>
+                    <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                      {mat.likes} Like
+                      {mat.dataAggiornamento ? ` · ${mat.dataAggiornamento}` : ''}
+                    </span>
+                  </div>
+
+                  <h3 style={{ margin: 0, fontSize: '1.08rem' }}>{mat.titolo}</h3>
+                  <p style={{ margin: 0 }}>{mat.contenutoSemplificato ?? mat.contenuto}</p>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {!mat.contenutoSemplificato && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-audio"
+                        onClick={() => applicaSemplificazioneAMateriale(mat.id)}
+                      >
+                        Semplifica con IA
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={() => gestisciGeneraQuizDaScheda(mat.id, mat.titolo)}
+                    >
+                      Genera Quiz IA dalla scheda
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={() => attivaConsigliatoDocente(mat.id)}
+                    >
+                      {mat.consigliatoDalDocente
+                        ? 'Rimuovi Consigliato'
+                        : 'Segna come Consigliato'}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={() => avviaModificaMateriale(mat)}
+                    >
+                      Modifica
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={() => {
+                        modificaMateriale(mat.id, { isBozza: true, pubblico: false });
+                        setFeedbackDocente(
+                          `Scheda "${mat.titolo}" spostata nell’Archivio Personale.`
+                        );
+                      }}
+                    >
+                      Sposta in Bozze
+                    </button>
+
+                    {materialeInConfermaElimina === mat.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={() => gestisciEliminaMateriale(mat)}
+                        >
+                          Conferma eliminazione
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          onClick={() => setMaterialeInConfermaElimina(null)}
+                        >
+                          Annulla
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        onClick={() => setMaterialeInConfermaElimina(mat.id)}
+                      >
+                        Elimina
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="card" style={{ display: 'grid', gap: '14px' }}>
+          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+            Gruppi Classe, Studenti Abilitati e Percorsi DSA ({gruppiIstituto.length})
           </h2>
 
           <form
@@ -927,59 +1581,213 @@ export function LezioniPage() {
             </button>
           </form>
 
-          <div style={{ display: 'grid', gap: '10px' }}>
-            {gruppiIstituto.map((gruppo) => (
-              <div
-                key={gruppo.id}
-                style={{
-                  padding: '12px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border-color)',
-                  display: 'grid',
-                  gap: '8px',
-                }}
-              >
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                  <strong>Classe {gruppo.nome}</strong>
-                  <span className="subject-tag">{gruppo.materia}</span>
-                </div>
+          <div style={{ display: 'grid', gap: '12px' }}>
+            {gruppiIstituto.map((gruppo) => {
+              const sfidaAttiva = haObiettivoCooperativo(istitutoCorrenteId, gruppo.nome);
+              const studentiDsa = gruppo.studentiDsa ?? [];
 
-                <div style={{ fontSize: '0.92rem' }}>
-                  Studenti abilitati:{' '}
-                  {gruppo.studentiAbilitati.length > 0
-                    ? gruppo.studentiAbilitati.join(', ')
-                    : 'Nessuno studente inserito'}
-                </div>
-
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                  <input
-                    type="text"
-                    value={studentePerGruppo[gruppo.id] ?? ''}
-                    onChange={(e) =>
-                      setStudentePerGruppo((prev) => ({
-                        ...prev,
-                        [gruppo.id]: e.target.value,
-                      }))
-                    }
-                    placeholder="Nome studente da abilitare..."
-                    aria-label={`Aggiungi studente alla classe ${gruppo.nome}`}
-                    className="form-input"
-                    style={{ flex: '1 1 200px', maxWidth: '300px' }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline"
-                    onClick={() => {
-                      const nomeDaAggiungere = studentePerGruppo[gruppo.id] ?? '';
-                      aggiungiStudenteAClasse(gruppo.id, nomeDaAggiungere);
-                      setStudentePerGruppo((prev) => ({ ...prev, [gruppo.id]: '' }));
+              return (
+                <div
+                  key={gruppo.id}
+                  style={{
+                    padding: '14px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--border-color)',
+                    display: 'grid',
+                    gap: '10px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
                     }}
                   >
-                    Abilita Studente
-                  </button>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <strong>Classe {gruppo.nome}</strong>
+                      <span className="subject-tag">{gruppo.materia}</span>
+                      <span className="user-badge">
+                        {sfidaAttiva
+                          ? 'Sfida cooperativa attiva (2+ DSA)'
+                          : 'Percorso individuale'}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      {gruppoInConfermaElimina === gruppo.id ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            onClick={() => {
+                              eliminaGruppoClasse(gruppo.id);
+                              setGruppoInConfermaElimina(null);
+                            }}
+                          >
+                            Conferma eliminazione
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline"
+                            onClick={() => setGruppoInConfermaElimina(null)}
+                          >
+                            Annulla
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          onClick={() => setGruppoInConfermaElimina(gruppo.id)}
+                        >
+                          Elimina classe
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {gruppo.studentiAbilitati.length === 0 ? (
+                    <span style={{ fontSize: '0.92rem', color: 'var(--text-secondary)' }}>
+                      Nessuno studente inserito in questo gruppo.
+                    </span>
+                  ) : (
+                    <div style={{ display: 'grid', gap: '8px' }}>
+                      {gruppo.studentiAbilitati.map((studente) => {
+                        const isStudenteDsa = studentiDsa.some(
+                          (dsaNome) => normalizzaNome(dsaNome) === normalizzaNome(studente)
+                        );
+                        return (
+                          <div
+                            key={studente}
+                            style={{
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '8px',
+                              padding: '8px 10px',
+                              borderRadius: '8px',
+                              border: '1px solid var(--border-color)',
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                alignItems: 'center',
+                                gap: '8px',
+                              }}
+                            >
+                              <strong>{studente}</strong>
+                              {isStudenteDsa && <span className="keyword-pill">DSA</span>}
+                            </div>
+
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${isStudenteDsa ? 'btn-primary' : 'btn-outline'}`}
+                                aria-pressed={isStudenteDsa}
+                                onClick={() =>
+                                  impostaStudenteDsa(gruppo.id, studente, !isStudenteDsa)
+                                }
+                              >
+                                {isStudenteDsa ? 'Rimuovi flag DSA' : 'Segna come DSA'}
+                              </button>
+
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline"
+                                onClick={() => rimuoviStudenteDaClasse(gruppo.id, studente)}
+                              >
+                                Rimuovi
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: '10px',
+                      alignItems: 'center',
+                      paddingTop: '4px',
+                    }}
+                  >
+                    <input
+                      type="text"
+                      value={studentePerGruppo[gruppo.id] ?? ''}
+                      onChange={(e) =>
+                        setStudentePerGruppo((prev) => ({
+                          ...prev,
+                          [gruppo.id]: e.target.value,
+                        }))
+                      }
+                      placeholder="Nome studente da abilitare..."
+                      aria-label={`Aggiungi studente alla classe ${gruppo.nome}`}
+                      className="form-input"
+                      style={{ flex: '1 1 200px', maxWidth: '280px' }}
+                    />
+
+                    <label
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        minHeight: '44px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(dsaNuovoStudentePerGruppo[gruppo.id])}
+                        onChange={(e) =>
+                          setDsaNuovoStudentePerGruppo((prev) => ({
+                            ...prev,
+                            [gruppo.id]: e.target.checked,
+                          }))
+                        }
+                      />
+                      <span>Percorso DSA</span>
+                    </label>
+
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={() => {
+                        const nomeDaAggiungere = (studentePerGruppo[gruppo.id] ?? '').trim();
+                        if (!nomeDaAggiungere) return;
+                        aggiungiStudenteAClasse(
+                          gruppo.id,
+                          nomeDaAggiungere,
+                          Boolean(dsaNuovoStudentePerGruppo[gruppo.id])
+                        );
+                        setStudentePerGruppo((prev) => ({ ...prev, [gruppo.id]: '' }));
+                        setDsaNuovoStudentePerGruppo((prev) => ({
+                          ...prev,
+                          [gruppo.id]: false,
+                        }));
+                      }}
+                    >
+                      Abilita Studente
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       </div>
