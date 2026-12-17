@@ -36,6 +36,7 @@ export interface GruppoClasse {
   nome: string;
   materia: string;
   studentiAbilitati: string[];
+  studentiDsa?: string[];
 }
 
 export type LivelloVisibilitaMateriale =
@@ -56,6 +57,8 @@ export interface MaterialeDidattico {
   visibilita: LivelloVisibilitaMateriale;
   destinatarioSpecifica?: string;
   pubblico: boolean;
+  isBozza?: boolean;
+  dataAggiornamento?: string;
   consigliatoDalDocente: boolean;
   likes: number;
   piaciutoDaMe: boolean;
@@ -74,6 +77,7 @@ export interface DomandaQuiz {
   valoreNumerico?: number;
   spiegazione: string;
   tolleranzaOrtografica: boolean;
+  materialeRiferimentoId?: string;
 }
 
 export interface QuizDidattico {
