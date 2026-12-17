@@ -91,9 +91,49 @@ const ANAGRAFICA_STUDENTI_DEMO: Record<string, { id: string; nome: string; class
   },
 };
 
+const REGEX_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function isEmailValida(email: string): boolean {
+  return REGEX_EMAIL.test(email.trim().toLowerCase());
+}
+
+function isRecord(valore: unknown): valore is Record<string, unknown> {
+  return typeof valore === 'object' && valore !== null && !Array.isArray(valore);
+}
+
+function isAccountUtenteValido(valore: unknown): valore is AccountUtente {
+  if (!isRecord(valore)) return false;
+  const ruoloValido =
+    valore.ruolo === 'studente' ||
+    valore.ruolo === 'docente' ||
+    valore.ruolo === 'famiglia';
+
+  return (
+    typeof valore.id === 'string' &&
+    typeof valore.nome === 'string' &&
+    typeof valore.email === 'string' &&
+    ruoloValido &&
+    Array.isArray(valore.istitutiCollegati) &&
+    typeof valore.istitutoAttivoId === 'string' &&
+    isRecord(valore.materiePerIstituto)
+  );
+}
+
+function isRecordTokenValido(valore: unknown): valore is RecordTokenFamiglia {
+  if (!isRecord(valore) || !isRecord(valore.studente)) return false;
+  return (
+    typeof valore.codice === 'string' &&
+    typeof valore.utilizziEffettuati === 'number' &&
+    typeof valore.maxUtilizzi === 'number' &&
+    typeof valore.studente.id === 'string' &&
+    typeof valore.studente.nome === 'string' &&
+    typeof valore.studente.istitutoId === 'string'
+  );
+}
+
 function creaAccountIstituzionaliIniziali(): Record<string, AccountUtente> {
   const salvemini = ISTITUTI_REGISTRATI[0];
-  const profiloMarco = TOKEN_INIZIALI[0].studente;
+  const profiloMarco: ProfiloStudente = { ...TOKEN_INIZIALI[0].studente };
 
   return {
     'elena.bianchi@salvemini.edu.it': {
@@ -126,7 +166,7 @@ function creaAccountIstituzionaliIniziali(): Record<string, AccountUtente> {
 // Credenziali esclusivamente dimostrative lato client per l'ambiente locale
 function creaAccountGenitoriIniziali(): Record<string, AccountGenitoreSalvato> {
   const salvemini = ISTITUTI_REGISTRATI[0];
-  const profiloMarco = TOKEN_INIZIALI[0].studente;
+  const profiloMarco: ProfiloStudente = { ...TOKEN_INIZIALI[0].studente };
 
   return {
     'famiglia.rossi@gmail.com': {
@@ -189,27 +229,27 @@ const CHIAVE_ISTITUZIONALI = 'lumedu_account_istituzionali_v1';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-function isRecord(valore: unknown): valore is Record<string, unknown> {
-  return typeof valore === 'object' && valore !== null && !Array.isArray(valore);
-}
-
 function caricaSessioneIniziale(): AccountUtente | null {
+  if (typeof window === 'undefined') return null;
   try {
     const dati = window.localStorage.getItem(CHIAVE_SESSIONE);
-    return dati ? (JSON.parse(dati) as AccountUtente) : null;
+    if (!dati) return null;
+    const parsed: unknown = JSON.parse(dati);
+    return isAccountUtenteValido(parsed) ? parsed : null;
   } catch {
     return null;
   }
 }
 
 function caricaRegistroToken(): RecordTokenFamiglia[] {
+  if (typeof window === 'undefined') return TOKEN_INIZIALI;
   try {
     const dati = window.localStorage.getItem(CHIAVE_TOKEN);
     if (!dati) return TOKEN_INIZIALI;
     const parsed: unknown = JSON.parse(dati);
-    return Array.isArray(parsed) && parsed.length > 0
-      ? (parsed as RecordTokenFamiglia[])
-      : TOKEN_INIZIALI;
+    if (!Array.isArray(parsed)) return TOKEN_INIZIALI;
+    const validi = parsed.filter(isRecordTokenValido);
+    return validi.length > 0 ? validi : TOKEN_INIZIALI;
   } catch {
     return TOKEN_INIZIALI;
   }
@@ -217,15 +257,27 @@ function caricaRegistroToken(): RecordTokenFamiglia[] {
 
 function caricaAccountGenitori(): Record<string, AccountGenitoreSalvato> {
   const base = creaAccountGenitoriIniziali();
+  if (typeof window === 'undefined') return base;
   try {
     const dati = window.localStorage.getItem(CHIAVE_GENITORI);
     if (!dati) return base;
     const parsed: unknown = JSON.parse(dati);
     if (!isRecord(parsed)) return base;
-    return {
-      ...base,
-      ...(parsed as Record<string, AccountGenitoreSalvato>),
-    };
+
+    const risultato: Record<string, AccountGenitoreSalvato> = { ...base };
+    for (const [chiave, valore] of Object.entries(parsed)) {
+      if (
+        isRecord(valore) &&
+        typeof valore.password === 'string' &&
+        isAccountUtenteValido(valore.account)
+      ) {
+        risultato[chiave] = {
+          password: valore.password,
+          account: valore.account,
+        };
+      }
+    }
+    return risultato;
   } catch {
     return base;
   }
@@ -233,21 +285,27 @@ function caricaAccountGenitori(): Record<string, AccountGenitoreSalvato> {
 
 function caricaAccountIstituzionali(): Record<string, AccountUtente> {
   const base = creaAccountIstituzionaliIniziali();
+  if (typeof window === 'undefined') return base;
   try {
     const dati = window.localStorage.getItem(CHIAVE_ISTITUZIONALI);
     if (!dati) return base;
     const parsed: unknown = JSON.parse(dati);
     if (!isRecord(parsed)) return base;
-    return {
-      ...base,
-      ...(parsed as Record<string, AccountUtente>),
-    };
+
+    const risultato: Record<string, AccountUtente> = { ...base };
+    for (const [chiave, valore] of Object.entries(parsed)) {
+      if (isAccountUtenteValido(valore)) {
+        risultato[chiave] = valore;
+      }
+    }
+    return risultato;
   } catch {
     return base;
   }
 }
 
 function salvaInStorage(chiave: string, valore: unknown) {
+  if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(chiave, JSON.stringify(valore));
   } catch {
@@ -279,6 +337,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const salvaSessione = (nuovoUtente: AccountUtente | null) => {
     setUtente(nuovoUtente);
+    if (typeof window === 'undefined') return;
     try {
       if (nuovoUtente) {
         window.localStorage.setItem(CHIAVE_SESSIONE, JSON.stringify(nuovoUtente));
@@ -314,9 +373,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const trovaIstitutoDaEmail = (email: string): Istituto | undefined => {
-    const parti = email.trim().toLowerCase().split('@');
-    if (parti.length !== 2) return undefined;
-    return ISTITUTI_REGISTRATI.find((ist) => ist.dominio === parti[1]);
+    const emailPulita = email.trim().toLowerCase();
+    if (!isEmailValida(emailPulita)) return undefined;
+    const dominio = emailPulita.split('@')[1];
+    return ISTITUTI_REGISTRATI.find((ist) => ist.dominio === dominio);
   };
 
   const ottieniClassiIstituto = (istitutoId: string): string[] => {
@@ -342,13 +402,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const formattaNomeDaEmail = (email: string, ruoloScelto: 'studente' | 'docente'): string => {
     const prefisso = email.split('@')[0] || '';
     const parole = prefisso
-      .split('.')
+      .split(/[._-]+/)
       .filter(Boolean)
       .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase());
+
     if (parole.length >= 2) {
       return ruoloScelto === 'docente' ? `Prof. ${parole.join(' ')}` : parole.join(' ');
     }
-    return ruoloScelto === 'docente' ? 'Prof.ssa Elena Bianchi' : 'Marco Rossi';
+    if (parole.length === 1) {
+      return ruoloScelto === 'docente' ? `Prof. ${parole[0]}` : parole[0];
+    }
+    return ruoloScelto === 'docente' ? 'Docente' : 'Studente';
   };
 
   const accediIstituzionale = (
@@ -358,8 +422,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     classeScelta?: string
   ): EsitoOperazione => {
     const emailPulita = email.trim().toLowerCase();
-    const istituto = trovaIstitutoDaEmail(emailPulita);
+    if (!isEmailValida(emailPulita)) {
+      return {
+        ok: false,
+        errore: 'Inserisci un indirizzo e-mail istituzionale valido.',
+      };
+    }
 
+    const istituto = trovaIstitutoDaEmail(emailPulita);
     if (!istituto) {
       return {
         ok: false,
@@ -369,7 +439,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const salvato = accountIstituzionali[emailPulita];
-    if (salvato && salvato.ruolo === ruoloScelto) {
+    if (salvato) {
+      if (salvato.ruolo !== ruoloScelto) {
+        return {
+          ok: false,
+          errore: `Questa e-mail è già registrata come account ${salvato.ruolo}. Seleziona il ruolo corretto per accedere.`,
+        };
+      }
+
       let aggiornato = salvato;
       const classePulita = classeScelta?.trim().toUpperCase();
 
@@ -457,6 +534,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { ok: false, errore: 'Funzione riservata agli account docente.' };
     }
 
+    if (!isEmailValida(emailSecondaria)) {
+      return { ok: false, errore: 'Inserisci un indirizzo e-mail istituzionale valido.' };
+    }
+
     const nuovoIst = trovaIstitutoDaEmail(emailSecondaria);
     if (!nuovoIst) {
       return {
@@ -506,7 +587,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    return { ok: true, codice, studente: record.studente };
+    return { ok: true, codice, studente: { ...record.studente } };
   };
 
   const consumaToken = (codice: string) => {
@@ -526,8 +607,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     nomeGenitore: string
   ): EsitoOperazione => {
     const emailPulita = emailGenitore.trim().toLowerCase();
-    const emailValida = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailPulita);
-    if (!emailValida || password.trim().length < 6) {
+    if (!isEmailValida(emailPulita) || password.trim().length < 6) {
       return {
         ok: false,
         errore: 'Inserisci un indirizzo e-mail valido e una password di almeno 6 caratteri.',
@@ -550,7 +630,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     consumaToken(esitoToken.codice);
 
     const istitutoFiglio =
-      ISTITUTI_REGISTRATI.find((i) => i.id === esitoToken.studente?.istitutoId) ||
+      ISTITUTI_REGISTRATI.find((i) => i.id === esitoToken.studente?.istitutoId) ??
       ISTITUTI_REGISTRATI[0];
 
     const accountFamiglia: AccountUtente = {

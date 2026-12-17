@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useDidattica } from '../../context/DidatticaContext';
 import type { TipoNotifica } from '../../context/DidatticaContext';
@@ -8,6 +8,15 @@ export type SezioneAttiva = 'lezioni' | 'quiz' | 'chat';
 interface NavbarProps {
   sezioneAttiva: SezioneAttiva;
   onCambiaSezione: (sezione: SezioneAttiva) => void;
+}
+
+function normalizzaNome(valore: string): string {
+  return valore
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
 }
 
 function etichettaTipoNotifica(tipo: TipoNotifica): string {
@@ -48,25 +57,43 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
 
   const [pannelloNotificheAperto, setPannelloNotificheAperto] = useState(false);
 
+  useEffect(() => {
+    if (!pannelloNotificheAperto) return;
+
+    const gestisciKeyDown = (evento: KeyboardEvent) => {
+      if (evento.key === 'Escape') {
+        setPannelloNotificheAperto(false);
+      }
+    };
+
+    window.addEventListener('keydown', gestisciKeyDown);
+    return () => window.removeEventListener('keydown', gestisciKeyDown);
+  }, [pannelloNotificheAperto]);
+
   const etichettaRuolo =
     ruolo === 'docente' ? 'Docente' : ruolo === 'famiglia' ? 'Famiglia' : 'Studente';
 
   const xpStudente = ruolo === 'studente' ? ottieniXpStudente(nomeUtente) : 0;
-
-  const nomeFiglioNorm = figlioAttivo?.nome.trim().toLowerCase() ?? '';
+  const nomeFiglioNorm = figlioAttivo ? normalizzaNome(figlioAttivo.nome) : '';
 
   const notifichePertinenti =
     ruolo === 'docente'
-      ? notifiche.filter(
-          (n) => n.destinatarioRuolo === 'docente' || n.destinatarioRuolo === 'tutti'
-        )
+      ? notifiche.filter((n) => {
+          const matchRuolo =
+            n.destinatarioRuolo === 'docente' || n.destinatarioRuolo === 'tutti';
+          if (!matchRuolo) return false;
+          if (n.istitutoId && istitutoAttivo?.id) {
+            return n.istitutoId === istitutoAttivo.id;
+          }
+          return true;
+        })
       : ruolo === 'famiglia'
         ? notifiche.filter((n) => {
             const matchRuolo =
               n.destinatarioRuolo === 'famiglia' || n.destinatarioRuolo === 'tutti';
             if (!matchRuolo) return false;
             if (!n.studenteRiferimento || !nomeFiglioNorm) return true;
-            return n.studenteRiferimento.trim().toLowerCase() === nomeFiglioNorm;
+            return normalizzaNome(n.studenteRiferimento) === nomeFiglioNorm;
           })
         : [];
 
@@ -130,9 +157,10 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
             </label>
             <select
               id="selettore-istituto-navbar"
+              className="form-select"
               value={utente.istitutoAttivoId}
               onChange={(e) => cambiaIstitutoAttivo(e.target.value)}
-              style={{ minHeight: '44px', padding: '6px 10px', borderRadius: '8px' }}
+              style={{ width: 'auto', minHeight: '44px', padding: '6px 10px' }}
             >
               {utente.istitutiCollegati.map((ist) => (
                 <option key={ist.id} value={ist.id}>
@@ -158,9 +186,10 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
               </label>
               <select
                 id="selettore-figlio-navbar"
+                className="form-select"
                 value={utente.figlioAttivoId ?? ''}
                 onChange={(e) => cambiaFiglioAttivo(e.target.value)}
-                style={{ minHeight: '44px', padding: '6px 10px', borderRadius: '8px' }}
+                style={{ width: 'auto', minHeight: '44px', padding: '6px 10px' }}
               >
                 {utente.figliAssociati.map((figlio) => (
                   <option key={figlio.id} value={figlio.id}>
@@ -231,6 +260,7 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
       {pannelloNotificheAperto && (ruolo === 'docente' || ruolo === 'famiglia') && (
         <section
           id="pannello-notifiche-navbar"
+          role="region"
           aria-label="Centro notifiche"
           className="card"
           style={{
@@ -258,21 +288,34 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
                 : ''}
               )
             </strong>
-            {nonLette > 0 && (
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              {nonLette > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  style={{ minHeight: '44px' }}
+                  onClick={() =>
+                    segnaTutteNotificheLette(
+                      ruolo,
+                      ruolo === 'famiglia' ? figlioAttivo?.nome : undefined,
+                      ruolo === 'docente' ? istitutoAttivo?.id : undefined
+                    )
+                  }
+                >
+                  Segna tutte come lette
+                </button>
+              )}
+
               <button
                 type="button"
                 className="btn btn-sm btn-outline"
                 style={{ minHeight: '44px' }}
-                onClick={() =>
-                  segnaTutteNotificheLette(
-                    ruolo,
-                    ruolo === 'famiglia' ? figlioAttivo?.nome : undefined
-                  )
-                }
+                onClick={() => setPannelloNotificheAperto(false)}
               >
-                Segna tutte come lette
+                Chiudi
               </button>
-            )}
+            </div>
           </div>
 
           {notifichePertinenti.length === 0 ? (
@@ -282,12 +325,12 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
           ) : (
             <div style={{ display: 'grid', gap: '8px' }}>
               {notifichePertinenti.map((notifica) => (
-                <div
+                <article
                   key={notifica.id}
                   style={{
                     padding: '10px 12px',
                     borderRadius: '8px',
-                    border: '1px solid var(--border-color, #cbd5e1)',
+                    border: '1px solid var(--border-color)',
                     backgroundColor: notifica.letta
                       ? 'transparent'
                       : 'var(--accent-audio-soft)',
@@ -348,7 +391,7 @@ export function Navbar({ sezioneAttiva, onCambiaSezione }: NavbarProps) {
                       </button>
                     )}
                   </div>
-                </div>
+                </article>
               ))}
             </div>
           )}

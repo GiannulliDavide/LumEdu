@@ -101,6 +101,7 @@ export type TipoNotifica =
 export interface NotificaDidattica {
   id: string;
   destinatarioRuolo: 'docente' | 'famiglia' | 'tutti';
+  istitutoId?: string;
   studenteRiferimento?: string;
   materia?: string;
   tipo: TipoNotifica;
@@ -222,7 +223,8 @@ interface DidatticaContextType {
   confermaPresaVisione: (notificaId: string) => void;
   segnaTutteNotificheLette: (
     ruolo?: 'docente' | 'famiglia',
-    studenteRiferimento?: string
+    studenteRiferimento?: string,
+    istitutoId?: string
   ) => void;
 }
 
@@ -510,6 +512,7 @@ const NOTIFICHE_INIZIALI: NotificaDidattica[] = [
   {
     id: 'not-1',
     destinatarioRuolo: 'famiglia',
+    istitutoId: 'ist-salvemini',
     studenteRiferimento: 'Marco Rossi',
     materia: 'Scienze',
     tipo: 'traguardo_raggiunto',
@@ -521,6 +524,7 @@ const NOTIFICHE_INIZIALI: NotificaDidattica[] = [
   {
     id: 'not-2',
     destinatarioRuolo: 'famiglia',
+    istitutoId: 'ist-salvemini',
     studenteRiferimento: 'Marco Rossi',
     materia: 'Matematica',
     tipo: 'nuovo_materiale',
@@ -534,6 +538,7 @@ const NOTIFICHE_INIZIALI: NotificaDidattica[] = [
   {
     id: 'not-3',
     destinatarioRuolo: 'docente',
+    istitutoId: 'ist-salvemini',
     studenteRiferimento: 'Marco Rossi',
     materia: 'Scienze',
     tipo: 'comunicazione',
@@ -559,7 +564,8 @@ function normalizzaTesto(valore: string): string {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[.,;:!?()«»"’']/g, '');
+    .replace(/[.,;:!?()«»"’']/g, '')
+    .replace(/\s+/g, ' ');
 }
 
 function generaId(prefisso: string): string {
@@ -617,6 +623,25 @@ function contaStudentiDsaUnici(
   }
 
   return setDsa.size;
+}
+
+function trovaIstitutoStudente(
+  gruppi: GruppoClasse[],
+  studenteNorm: string,
+  materia?: string
+): string | undefined {
+  if (materia) {
+    const matchConMateria = gruppi.find(
+      (g) =>
+        normalizzaTesto(g.materia) === normalizzaTesto(materia) &&
+        g.studentiAbilitati.some((n) => normalizzaTesto(n) === studenteNorm)
+    );
+    if (matchConMateria) return matchConMateria.istitutoId;
+  }
+
+  return gruppi.find((g) =>
+    g.studentiAbilitati.some((n) => normalizzaTesto(n) === studenteNorm)
+  )?.istitutoId;
 }
 
 function sincronizzaObiettivoClasse(
@@ -748,9 +773,10 @@ function caricaStatoDidattica(): StatoDidattica {
       domandeSuperatePerStudente: isRecord(parsed.domandeSuperatePerStudente)
         ? (parsed.domandeSuperatePerStudente as Record<string, string[]>)
         : base.domandeSuperatePerStudente,
-      obiettiviClasse: Array.isArray(parsed.obiettiviClasse)
-        ? (parsed.obiettiviClasse as ObiettivoClasse[])
-        : base.obiettiviClasse,
+      obiettiviClasse:
+        Array.isArray(parsed.obiettiviClasse) && parsed.obiettiviClasse.length > 0
+          ? (parsed.obiettiviClasse as ObiettivoClasse[])
+          : base.obiettiviClasse,
       stanzeChat: stanzeSalvate,
       messaggiChat: Array.isArray(parsed.messaggiChat)
         ? (parsed.messaggiChat as MessaggioChat[])
@@ -770,6 +796,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
   const [stato, setStato] = useState<StatoDidattica>(caricaStatoDidattica);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
     try {
       window.localStorage.setItem(CHIAVE_STORAGE_DIDATTICA, JSON.stringify(stato));
     } catch {
@@ -856,17 +883,22 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       const target = prev.gruppiClasse.find((g) => g.id === gruppoId);
       if (!target) return prev;
 
-      return {
-        ...prev,
-        gruppiClasse: prev.gruppiClasse.filter((g) => g.id !== gruppoId),
-        stanzeChat: prev.stanzeChat.filter(
-          (s) =>
-            !(
+      const idsStanzeRimosse = new Set(
+        prev.stanzeChat
+          .filter(
+            (s) =>
               s.istitutoId === target.istitutoId &&
               s.classe.toUpperCase() === target.nome.toUpperCase() &&
               s.materia.toLowerCase() === target.materia.toLowerCase()
-            )
-        ),
+          )
+          .map((s) => s.id)
+      );
+
+      return {
+        ...prev,
+        gruppiClasse: prev.gruppiClasse.filter((g) => g.id !== gruppoId),
+        stanzeChat: prev.stanzeChat.filter((s) => !idsStanzeRimosse.has(s.id)),
+        messaggiChat: prev.messaggiChat.filter((m) => !idsStanzeRimosse.has(m.stanzaId)),
       };
     });
   };
@@ -1280,10 +1312,18 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
   };
 
   const eliminaDomandaQuiz = (domandaId: string) => {
-    setStato((prev) => ({
-      ...prev,
-      domandeQuiz: prev.domandeQuiz.filter((dom) => dom.id !== domandaId),
-    }));
+    setStato((prev) => {
+      const superatePulite: Record<string, string[]> = {};
+      for (const [chiaveStudente, ids] of Object.entries(prev.domandeSuperatePerStudente)) {
+        superatePulite[chiaveStudente] = ids.filter((id) => id !== domandaId);
+      }
+
+      return {
+        ...prev,
+        domandeQuiz: prev.domandeQuiz.filter((dom) => dom.id !== domandaId),
+        domandeSuperatePerStudente: superatePulite,
+      };
+    });
   };
 
   const valutaRispostaQuiz = (
@@ -1419,12 +1459,19 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         },
       };
 
+      const istitutoRilevato = trovaIstitutoStudente(
+        prev.gruppiClasse,
+        studenteNorm,
+        dati.materia
+      );
+
       const notificheAggiornate =
         !dati.corretta && aggiornati >= SOGLIA_ERRORI_CONSECUTIVI
           ? [
               {
                 id: generaId('not-err'),
                 destinatarioRuolo: 'docente' as const,
+                istitutoId: istitutoRilevato,
                 studenteRiferimento: studentePulito,
                 materia: dati.materia,
                 tipo: 'allerta_errori' as const,
@@ -1491,7 +1538,8 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     const concettoPrincipale = paroleChiave[0];
     const fraseGuida = (materiale.contenutoSemplificato ?? materiale.contenuto)
       .split(/\.\s+/)[0]
-      .trim();
+      .trim()
+      .replace(/\.+$/, '');
 
     const domandaChiusa: DomandaQuiz = {
       id: generaId('quiz-ia-c'),
@@ -1644,6 +1692,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
               {
                 id: generaId('not-badge'),
                 destinatarioRuolo: 'famiglia' as const,
+                istitutoId: opzioni?.istitutoId,
                 studenteRiferimento: studentePulito,
                 tipo: 'traguardo_raggiunto' as const,
                 titolo: `Nuovo badge sbloccato da ${studentePulito}`,
@@ -1737,6 +1786,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     const nuovaNotifica: NotificaDidattica = {
       id: generaId('not'),
       destinatarioRuolo: dati.destinatarioRuolo,
+      istitutoId: dati.istitutoId,
       studenteRiferimento: dati.studenteRiferimento?.trim() || undefined,
       materia: dati.materia?.trim() || undefined,
       tipo: dati.tipo,
@@ -1763,8 +1813,15 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     const messaggioPulito = dati.messaggio.trim();
     if (!studentePulito || !messaggioPulito) return;
 
+    const istitutoRilevato = trovaIstitutoStudente(
+      stato.gruppiClasse,
+      normalizzaTesto(studentePulito),
+      dati.materia
+    );
+
     inviaNotifica({
       destinatarioRuolo: 'famiglia',
+      istitutoId: istitutoRilevato,
       studenteRiferimento: studentePulito,
       materia: dati.materia.trim() || undefined,
       tipo: 'suggerimento_ripasso',
@@ -1800,7 +1857,8 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
 
   const segnaTutteNotificheLette = (
     ruolo?: 'docente' | 'famiglia',
-    studenteRiferimento?: string
+    studenteRiferimento?: string,
+    istitutoId?: string
   ) => {
     const rifNorm = studenteRiferimento ? normalizzaTesto(studenteRiferimento) : null;
 
@@ -1817,7 +1875,10 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
           !notifica.studenteRiferimento ||
           normalizzaTesto(notifica.studenteRiferimento) === rifNorm;
 
-        if (matchRuolo && matchStudente) {
+        const matchIstituto =
+          !istitutoId || !notifica.istitutoId || notifica.istitutoId === istitutoId;
+
+        if (matchRuolo && matchStudente && matchIstituto) {
           return { ...notifica, letta: true };
         }
         return notifica;
