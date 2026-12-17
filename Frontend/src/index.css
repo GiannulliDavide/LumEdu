@@ -571,3 +571,51 @@ select {
     animation-duration: 0.01ms !important;
   }
 }
+/* Supporto numerico visivo e numeri monospazio */
+.mono-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.visual-math-box {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-subtle);
+  display: grid;
+  gap: 12px;
+}
+
+.number-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.number-node {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-input);
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.number-node:hover:not(.highlighted) {
+  border-color: var(--accent-primary);
+  background-color: var(--bg-subtle);
+}
+
+.number-node.highlighted {
+  border: 2px solid var(--accent-primary);
+  background-color: var(--accent-primary);
+  color: #ffffff;
+  font-weight: 700;
+}
