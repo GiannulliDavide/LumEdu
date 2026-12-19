@@ -23,6 +23,7 @@ export interface AccountUtente {
   nome: string;
   email: string;
   ruolo: RuoloUtente;
+  classe?: string;
   istitutiCollegati: Istituto[];
   istitutoAttivoId: string;
   materiePerIstituto: Record<string, string[]>;
@@ -62,6 +63,7 @@ export interface MaterialeDidattico {
   consigliatoDalDocente: boolean;
   likes: number;
   piaciutoDaMe: boolean;
+  piaciutiDaUtenti?: string[];
 }
 
 export type TipoDomanda = 'chiusa' | 'aperta' | 'numerica';
