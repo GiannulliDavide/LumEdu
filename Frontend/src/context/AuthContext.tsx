@@ -101,6 +101,16 @@ function isRecord(valore: unknown): valore is Record<string, unknown> {
   return typeof valore === 'object' && valore !== null && !Array.isArray(valore);
 }
 
+function isIstitutoValido(valore: unknown): valore is Istituto {
+  if (!isRecord(valore)) return false;
+  return (
+    typeof valore.id === 'string' &&
+    typeof valore.nome === 'string' &&
+    typeof valore.citta === 'string' &&
+    typeof valore.dominio === 'string'
+  );
+}
+
 function isAccountUtenteValido(valore: unknown): valore is AccountUtente {
   if (!isRecord(valore)) return false;
   const ruoloValido =
@@ -113,9 +123,13 @@ function isAccountUtenteValido(valore: unknown): valore is AccountUtente {
     typeof valore.nome === 'string' &&
     typeof valore.email === 'string' &&
     ruoloValido &&
+    (valore.classe === undefined || typeof valore.classe === 'string') &&
     Array.isArray(valore.istitutiCollegati) &&
+    valore.istitutiCollegati.every(isIstitutoValido) &&
     typeof valore.istitutoAttivoId === 'string' &&
-    isRecord(valore.materiePerIstituto)
+    isRecord(valore.materiePerIstituto) &&
+    (valore.figliAssociati === undefined || Array.isArray(valore.figliAssociati)) &&
+    (valore.figlioAttivoId === undefined || typeof valore.figlioAttivoId === 'string')
   );
 }
 
@@ -129,6 +143,30 @@ function isRecordTokenValido(valore: unknown): valore is RecordTokenFamiglia {
     typeof valore.studente.nome === 'string' &&
     typeof valore.studente.istitutoId === 'string'
   );
+}
+
+function normalizzaAccountUtente(account: AccountUtente): AccountUtente {
+  if (account.ruolo !== 'studente') return account;
+
+  const profiloAttivo = account.figliAssociati?.find(
+    (f) => f.id === account.figlioAttivoId
+  );
+  const classeNormalizzata =
+    account.classe?.trim().toUpperCase() ||
+    profiloAttivo?.classe?.trim().toUpperCase() ||
+    undefined;
+
+  if (!classeNormalizzata) return account;
+
+  return {
+    ...account,
+    classe: classeNormalizzata,
+    figliAssociati: account.figliAssociati?.map((figlio) =>
+      figlio.id === account.figlioAttivoId
+        ? { ...figlio, classe: classeNormalizzata }
+        : figlio
+    ),
+  };
 }
 
 function creaAccountIstituzionaliIniziali(): Record<string, AccountUtente> {
@@ -152,6 +190,7 @@ function creaAccountIstituzionaliIniziali(): Record<string, AccountUtente> {
       nome: profiloMarco.nome,
       email: profiloMarco.email,
       ruolo: 'studente',
+      classe: profiloMarco.classe,
       istitutiCollegati: [salvemini],
       istitutoAttivoId: salvemini.id,
       materiePerIstituto: {
@@ -235,7 +274,7 @@ function caricaSessioneIniziale(): AccountUtente | null {
     const dati = window.localStorage.getItem(CHIAVE_SESSIONE);
     if (!dati) return null;
     const parsed: unknown = JSON.parse(dati);
-    return isAccountUtenteValido(parsed) ? parsed : null;
+    return isAccountUtenteValido(parsed) ? normalizzaAccountUtente(parsed) : null;
   } catch {
     return null;
   }
@@ -295,7 +334,7 @@ function caricaAccountIstituzionali(): Record<string, AccountUtente> {
     const risultato: Record<string, AccountUtente> = { ...base };
     for (const [chiave, valore] of Object.entries(parsed)) {
       if (isAccountUtenteValido(valore)) {
-        risultato[chiave] = valore;
+        risultato[chiave] = normalizzaAccountUtente(valore);
       }
     }
     return risultato;
@@ -450,13 +489,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       let aggiornato = salvato;
       const classePulita = classeScelta?.trim().toUpperCase();
 
-      if (ruoloScelto === 'studente' && classePulita && salvato.figliAssociati) {
-        aggiornato = {
-          ...salvato,
-          figliAssociati: salvato.figliAssociati.map((figlio) =>
-            figlio.id === salvato.figlioAttivoId ? { ...figlio, classe: classePulita } : figlio
-          ),
-        };
+      if (ruoloScelto === 'studente') {
+        const classeDaUsare =
+          classePulita ||
+          salvato.classe?.trim().toUpperCase() ||
+          salvato.figliAssociati
+            ?.find((figlio) => figlio.id === salvato.figlioAttivoId)
+            ?.classe?.trim()
+            .toUpperCase();
+
+        if (classeDaUsare) {
+          aggiornato = {
+            ...salvato,
+            classe: classeDaUsare,
+            figliAssociati: salvato.figliAssociati?.map((figlio) =>
+              figlio.id === salvato.figlioAttivoId
+                ? { ...figlio, classe: classeDaUsare }
+                : figlio
+            ),
+          };
+        }
       }
 
       aggiornaAccountPersistito(aggiornato);
@@ -507,6 +559,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       nome: nomeFinale,
       email: emailPulita,
       ruolo: 'studente',
+      classe: classeFinale,
       istitutiCollegati: [istituto],
       istitutoAttivoId: istituto.id,
       materiePerIstituto: {
@@ -757,7 +810,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const istitutoAttivo =
-    utente?.istitutiCollegati.find((i) => i.id === utente.istitutoAttivoId) ?? null;
+    utente?.istitutiCollegati.find((i) => i.id === utente.istitutoAttivoId) ??
+    utente?.istitutiCollegati[0] ??
+    null;
 
   const materieAttive = utente
     ? (utente.materiePerIstituto[utente.istitutoAttivoId] ?? [])
