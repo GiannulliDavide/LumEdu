@@ -61,10 +61,15 @@ export interface EsitoValutazioneQuiz {
   spiegazione: string;
 }
 
+export interface OpzioniValutazioneQuiz {
+  tolleranzaOrtograficaAttiva?: boolean;
+}
+
 export type ModalitaQuiz = 'verifica' | 'ripasso';
 
 export interface TentativoQuiz {
   id: string;
+  istitutoId?: string;
   studenteNome: string;
   materia: string;
   domandaId: string;
@@ -171,7 +176,7 @@ interface DidatticaContextType {
     }
   ) => void;
   eliminaMateriale: (materialeId: string) => void;
-  attivaLikeMateriale: (materialeId: string) => void;
+  attivaLikeMateriale: (materialeId: string, utenteId?: string) => void;
   attivaConsigliatoDocente: (materialeId: string) => void;
   semplificaTestoConIA: (testoOriginale: string) => string;
   estraiParoleChiaveIA: (testo: string) => string[];
@@ -179,7 +184,11 @@ interface DidatticaContextType {
   aggiungiDomandaQuiz: (dati: NuovaDomandaQuizInput) => void;
   modificaDomandaQuiz: (domandaId: string, modifiche: ModificaDomandaQuizInput) => void;
   eliminaDomandaQuiz: (domandaId: string) => void;
-  valutaRispostaQuiz: (domandaId: string, rispostaUtente: string) => EsitoValutazioneQuiz;
+  valutaRispostaQuiz: (
+    domandaId: string,
+    rispostaUtente: string,
+    opzioni?: OpzioniValutazioneQuiz
+  ) => EsitoValutazioneQuiz;
   registraTentativoQuiz: (dati: {
     studenteNome: string;
     materia: string;
@@ -187,10 +196,11 @@ interface DidatticaContextType {
     modalita: ModalitaQuiz;
     corretta: boolean;
     correttaConTolleranza: boolean;
+    istitutoId?: string;
   }) => { allertaAttivata: boolean };
   verificaAllertaErrori: (materia: string, studenteNome?: string) => boolean;
   ottieniErroriStudente: (studenteNome: string) => Record<string, number>;
-  ottieniStudentiConAllerta: () => AllertaStudente[];
+  ottieniStudentiConAllerta: (istitutoId?: string) => AllertaStudente[];
   generaDomandeDaMaterialeIA: (materialeId: string) => DomandaQuiz[];
   ottieniXpStudente: (studenteNome: string) => number;
   ottieniBadgeStudente: (studenteNome: string) => string[];
@@ -218,6 +228,7 @@ interface DidatticaContextType {
     materia: string;
     titolo?: string;
     messaggio: string;
+    istitutoId?: string;
   }) => void;
   segnaNotificaLetta: (notificaId: string) => void;
   confermaPresaVisione: (notificaId: string) => void;
@@ -231,6 +242,7 @@ interface DidatticaContextType {
 const CHIAVE_STORAGE_DIDATTICA = 'lumedu_didattica_v1';
 const SOGLIA_ERRORI_CONSECUTIVI = 2;
 const STUDENTE_RIFERIMENTO_DEFAULT = 'Marco Rossi';
+const ID_STUDENTE_DEFAULT = 'stu-marco';
 
 const STOPWORDS_IT = new Set([
   'della',
@@ -319,6 +331,7 @@ const MATERIALI_INIZIALI: MaterialeDidattico[] = [
     consigliatoDalDocente: true,
     likes: 18,
     piaciutoDaMe: false,
+    piaciutiDaUtenti: [],
   },
   {
     id: 'mat-frazioni-2',
@@ -339,6 +352,7 @@ const MATERIALI_INIZIALI: MaterialeDidattico[] = [
     consigliatoDalDocente: true,
     likes: 14,
     piaciutoDaMe: true,
+    piaciutiDaUtenti: [ID_STUDENTE_DEFAULT],
   },
   {
     id: 'mat-piano-marco-3',
@@ -359,6 +373,7 @@ const MATERIALI_INIZIALI: MaterialeDidattico[] = [
     consigliatoDalDocente: false,
     likes: 0,
     piaciutoDaMe: false,
+    piaciutiDaUtenti: [],
   },
   {
     id: 'mat-bozza-respirazione-4',
@@ -378,6 +393,7 @@ const MATERIALI_INIZIALI: MaterialeDidattico[] = [
     consigliatoDalDocente: false,
     likes: 0,
     piaciutoDaMe: false,
+    piaciutiDaUtenti: [],
   },
 ];
 
@@ -434,6 +450,7 @@ const DOMANDE_QUIZ_INIZIALI: DomandaQuiz[] = [
 const TENTATIVI_INIZIALI: TentativoQuiz[] = [
   {
     id: 'tent-1',
+    istitutoId: 'ist-salvemini',
     studenteNome: 'Marco Rossi',
     materia: 'Scienze',
     domandaId: 'quiz-scienze-1',
@@ -444,6 +461,7 @@ const TENTATIVI_INIZIALI: TentativoQuiz[] = [
   },
   {
     id: 'tent-2',
+    istitutoId: 'ist-salvemini',
     studenteNome: 'Marco Rossi',
     materia: 'Matematica',
     domandaId: 'quiz-mate-1',
@@ -744,11 +762,35 @@ function caricaStatoDidattica(): StatoDidattica {
         }))
       : base.gruppiClasse;
 
+    const materialiSalvati = Array.isArray(parsed.materiali)
+      ? (parsed.materiali as MaterialeDidattico[]).map((mat) => ({
+          ...mat,
+          paroleChiave: Array.isArray(mat.paroleChiave) ? mat.paroleChiave : [],
+          piaciutiDaUtenti: Array.isArray(mat.piaciutiDaUtenti)
+            ? mat.piaciutiDaUtenti
+            : mat.piaciutoDaMe
+              ? [ID_STUDENTE_DEFAULT]
+              : [],
+        }))
+      : base.materiali;
+
+    let obiettiviSalvati: ObiettivoClasse[] =
+      Array.isArray(parsed.obiettiviClasse) && parsed.obiettiviClasse.length > 0
+        ? (parsed.obiettiviClasse as ObiettivoClasse[])
+        : base.obiettiviClasse;
+
+    for (const gruppo of gruppiSalvati) {
+      obiettiviSalvati = sincronizzaObiettivoClasse(
+        obiettiviSalvati,
+        gruppiSalvati,
+        gruppo.istitutoId,
+        gruppo.nome
+      );
+    }
+
     return {
       gruppiClasse: gruppiSalvati,
-      materiali: Array.isArray(parsed.materiali)
-        ? (parsed.materiali as MaterialeDidattico[])
-        : base.materiali,
+      materiali: materialiSalvati,
       domandeQuiz: Array.isArray(parsed.domandeQuiz)
         ? (parsed.domandeQuiz as DomandaQuiz[])
         : base.domandeQuiz,
@@ -773,10 +815,7 @@ function caricaStatoDidattica(): StatoDidattica {
       domandeSuperatePerStudente: isRecord(parsed.domandeSuperatePerStudente)
         ? (parsed.domandeSuperatePerStudente as Record<string, string[]>)
         : base.domandeSuperatePerStudente,
-      obiettiviClasse:
-        Array.isArray(parsed.obiettiviClasse) && parsed.obiettiviClasse.length > 0
-          ? (parsed.obiettiviClasse as ObiettivoClasse[])
-          : base.obiettiviClasse,
+      obiettiviClasse: obiettiviSalvati,
       stanzeChat: stanzeSalvate,
       messaggiChat: Array.isArray(parsed.messaggiChat)
         ? (parsed.messaggiChat as MessaggioChat[])
@@ -831,12 +870,14 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     const materiaPulita = materia.trim();
     if (!nomePulito || !materiaPulita) return;
 
+    const materiaNorm = normalizzaTesto(materiaPulita);
+
     setStato((prev) => {
       const esisteGia = prev.gruppiClasse.some(
         (g) =>
           g.istitutoId === istitutoId &&
           g.nome.toUpperCase() === nomePulito &&
-          g.materia.toLowerCase() === materiaPulita.toLowerCase()
+          normalizzaTesto(g.materia) === materiaNorm
       );
       if (esisteGia) return prev;
 
@@ -853,7 +894,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         (s) =>
           s.istitutoId === istitutoId &&
           s.classe.toUpperCase() === nomePulito &&
-          s.materia.toLowerCase() === materiaPulita.toLowerCase()
+          normalizzaTesto(s.materia) === materiaNorm
       );
 
       const stanzeAggiornate = stanzaEsiste
@@ -883,13 +924,14 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       const target = prev.gruppiClasse.find((g) => g.id === gruppoId);
       if (!target) return prev;
 
+      const targetMateriaNorm = normalizzaTesto(target.materia);
       const idsStanzeRimosse = new Set(
         prev.stanzeChat
           .filter(
             (s) =>
               s.istitutoId === target.istitutoId &&
               s.classe.toUpperCase() === target.nome.toUpperCase() &&
-              s.materia.toLowerCase() === target.materia.toLowerCase()
+              normalizzaTesto(s.materia) === targetMateriaNorm
           )
           .map((s) => s.id)
       );
@@ -916,6 +958,8 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       const target = prev.gruppiClasse.find((g) => g.id === gruppoId);
       if (!target) return prev;
 
+      const targetMateriaNorm = normalizzaTesto(target.materia);
+
       const gruppiAggiornati = prev.gruppiClasse.map((gruppo) => {
         if (gruppo.id !== gruppoId) return gruppo;
 
@@ -941,7 +985,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         const corrisponde =
           stanza.istitutoId === target.istitutoId &&
           stanza.classe.toUpperCase() === target.nome.toUpperCase() &&
-          stanza.materia.toLowerCase() === target.materia.toLowerCase();
+          normalizzaTesto(stanza.materia) === targetMateriaNorm;
         if (!corrisponde) return stanza;
 
         const giaPresente = stanza.studentiAbilitati.some(
@@ -983,6 +1027,8 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       const target = prev.gruppiClasse.find((g) => g.id === gruppoId);
       if (!target) return prev;
 
+      const targetMateriaNorm = normalizzaTesto(target.materia);
+
       const gruppiAggiornati = prev.gruppiClasse.map((gruppo) => {
         if (gruppo.id !== gruppoId) return gruppo;
         return {
@@ -1000,7 +1046,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         const corrisponde =
           stanza.istitutoId === target.istitutoId &&
           stanza.classe.toUpperCase() === target.nome.toUpperCase() &&
-          stanza.materia.toLowerCase() === target.materia.toLowerCase();
+          normalizzaTesto(stanza.materia) === targetMateriaNorm;
         if (!corrisponde) return stanza;
         return {
           ...stanza,
@@ -1072,7 +1118,11 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       .toLowerCase()
       .replace(/[.,;:!?()«»"’']/g, ' ')
       .split(/\s+/)
-      .filter((parola) => parola.length >= 5 && !STOPWORDS_IT.has(parola));
+      .filter((parola) => {
+        if (parola.length < 5) return false;
+        const parolaNorm = parola.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        return !STOPWORDS_IT.has(parolaNorm);
+      });
 
     const frequenze = new Map<string, number>();
     for (const parola of parole) {
@@ -1099,12 +1149,12 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       .replace(/,\s+(e|ma|quindi|perciò)\s+/gi, '. ');
 
     const frasi = semplificato
-      .split(/\.\s+/)
+      .split(/(?<=[.!?])\s+/)
       .map((frase) => frase.trim())
       .filter(Boolean)
       .map((frase) => {
         const conInizialeMaiuscola = frase.charAt(0).toUpperCase() + frase.slice(1);
-        return conInizialeMaiuscola.endsWith('.')
+        return /[.!?]$/.test(conInizialeMaiuscola)
           ? conInizialeMaiuscola
           : `${conInizialeMaiuscola}.`;
       });
@@ -1135,13 +1185,17 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       contenutoSemplificato: dati.contenutoSemplificato?.trim() || undefined,
       paroleChiave: paroleChiaveFinali,
       visibilita: dati.visibilita,
-      destinatarioSpecifica: dati.destinatarioSpecifica?.trim() || undefined,
+      destinatarioSpecifica:
+        dati.visibilita === 'tutte_classi_materia'
+          ? undefined
+          : dati.destinatarioSpecifica?.trim() || undefined,
       pubblico: salvatoComeBozza ? false : dati.pubblico,
       isBozza: salvatoComeBozza,
       dataAggiornamento: formattaDataOraCorrente(),
       consigliatoDalDocente: false,
       likes: 0,
       piaciutoDaMe: false,
+      piaciutiDaUtenti: [],
     };
 
     setStato((prev) => ({
@@ -1157,6 +1211,13 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         if (mat.id !== materialeId) return mat;
         const nextBozza = modifiche.isBozza ?? mat.isBozza ?? false;
         const nextPubblico = nextBozza ? false : (modifiche.pubblico ?? mat.pubblico);
+        const nextVisibilita = modifiche.visibilita ?? mat.visibilita;
+        const nextDestinatario =
+          nextVisibilita === 'tutte_classi_materia'
+            ? undefined
+            : modifiche.destinatarioSpecifica !== undefined
+              ? modifiche.destinatarioSpecifica.trim() || undefined
+              : mat.destinatarioSpecifica;
 
         return {
           ...mat,
@@ -1166,10 +1227,8 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
             modifiche.contenuto !== undefined
               ? modifiche.contenuto.trim() || mat.contenuto
               : mat.contenuto,
-          destinatarioSpecifica:
-            modifiche.destinatarioSpecifica !== undefined
-              ? modifiche.destinatarioSpecifica.trim() || undefined
-              : mat.destinatarioSpecifica,
+          visibilita: nextVisibilita,
+          destinatarioSpecifica: nextDestinatario,
           isBozza: nextBozza,
           pubblico: nextPubblico,
           dataAggiornamento: formattaDataOraCorrente(),
@@ -1213,11 +1272,30 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     }));
   };
 
-  const attivaLikeMateriale = (materialeId: string) => {
+  const attivaLikeMateriale = (materialeId: string, utenteId?: string) => {
+    const idPulito = utenteId?.trim();
+
     setStato((prev) => ({
       ...prev,
       materiali: prev.materiali.map((mat) => {
         if (mat.id !== materialeId) return mat;
+
+        if (idPulito) {
+          const listaAttuale = mat.piaciutiDaUtenti ?? [];
+          const giaPiaciuto = listaAttuale.includes(idPulito);
+          const prossimaLista = giaPiaciuto
+            ? listaAttuale.filter((id) => id !== idPulito)
+            : [...listaAttuale, idPulito];
+
+          return {
+            ...mat,
+            piaciutiDaUtenti: prossimaLista,
+            piaciutoDaMe:
+              idPulito === ID_STUDENTE_DEFAULT ? !giaPiaciuto : mat.piaciutoDaMe,
+            likes: giaPiaciuto ? Math.max(0, mat.likes - 1) : mat.likes + 1,
+          };
+        }
+
         const nuovoStato = !mat.piaciutoDaMe;
         return {
           ...mat,
@@ -1328,7 +1406,8 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
 
   const valutaRispostaQuiz = (
     domandaId: string,
-    rispostaUtente: string
+    rispostaUtente: string,
+    opzioni?: OpzioniValutazioneQuiz
   ): EsitoValutazioneQuiz => {
     const domanda = stato.domandeQuiz.find((d) => d.id === domandaId);
     if (!domanda) {
@@ -1336,9 +1415,12 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     }
 
     if (domanda.tipo === 'chiusa') {
-      const indiceScelto = Number(rispostaUtente);
+      const rispostaPulita = rispostaUtente.trim();
+      const indiceScelto = Number(rispostaPulita);
       const corretta =
-        !Number.isNaN(indiceScelto) && indiceScelto === (domanda.indiceCorretto ?? 0);
+        rispostaPulita.length > 0 &&
+        Number.isInteger(indiceScelto) &&
+        indiceScelto === (domanda.indiceCorretto ?? 0);
       return {
         corretta,
         correttaConTolleranza: false,
@@ -1347,15 +1429,16 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     }
 
     if (domanda.tipo === 'numerica') {
+      const rispostaPulita = rispostaUtente.trim();
       const atteso =
         typeof domanda.valoreNumerico === 'number'
           ? domanda.valoreNumerico
           : Number((domanda.rispostaAttesa ?? '').trim().replace(',', '.'));
-      const inserito = Number(rispostaUtente.trim().replace(',', '.'));
+      const inserito = Number(rispostaPulita.replace(',', '.'));
       const corretta =
-        rispostaUtente.trim().length > 0 &&
-        !Number.isNaN(atteso) &&
-        !Number.isNaN(inserito) &&
+        rispostaPulita.length > 0 &&
+        Number.isFinite(atteso) &&
+        Number.isFinite(inserito) &&
         Math.abs(atteso - inserito) < 0.0001;
 
       return {
@@ -1384,7 +1467,10 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    if (domanda.tolleranzaOrtografica && attesoNorm.length >= 4) {
+    const tolleranzaAttiva =
+      domanda.tolleranzaOrtografica && (opzioni?.tolleranzaOrtograficaAttiva ?? true);
+
+    if (tolleranzaAttiva && attesoNorm.length >= 4) {
       const soglia = attesoNorm.length >= 7 ? 2 : 1;
       const distanza = calcolaDistanzaLevenshtein(inseritoNorm, attesoNorm);
       if (distanza <= soglia) {
@@ -1410,6 +1496,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     modalita: ModalitaQuiz;
     corretta: boolean;
     correttaConTolleranza: boolean;
+    istitutoId?: string;
   }): { allertaAttivata: boolean } => {
     const studentePulito = dati.studenteNome.trim() || STUDENTE_RIFERIMENTO_DEFAULT;
     const studenteNorm = normalizzaTesto(studentePulito);
@@ -1423,8 +1510,12 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       attuali + 1 >= SOGLIA_ERRORI_CONSECUTIVI;
 
     setStato((prev) => {
+      const istitutoRilevato =
+        dati.istitutoId ?? trovaIstitutoStudente(prev.gruppiClasse, studenteNorm, dati.materia);
+
       const nuovoTentativo: TentativoQuiz = {
         id: generaId('tent'),
+        istitutoId: istitutoRilevato,
         studenteNome: studentePulito,
         materia: dati.materia,
         domandaId: dati.domandaId,
@@ -1458,12 +1549,6 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
           [dati.materia]: aggiornati,
         },
       };
-
-      const istitutoRilevato = trovaIstitutoStudente(
-        prev.gruppiClasse,
-        studenteNorm,
-        dati.materia
-      );
 
       const notificheAggiornate =
         !dati.corretta && aggiornati >= SOGLIA_ERRORI_CONSECUTIVI
@@ -1511,16 +1596,26 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     return stato.erroriConsecutiviPerStudenteMateria[normalizzaTesto(studenteNome)] ?? {};
   };
 
-  const ottieniStudentiConAllerta = (): AllertaStudente[] => {
+  const ottieniStudentiConAllerta = (istitutoId?: string): AllertaStudente[] => {
     const lista: AllertaStudente[] = [];
     for (const [chiaveStudente, mappaMaterie] of Object.entries(
       stato.erroriConsecutiviPerStudenteMateria
     )) {
       const nomeVisuale = stato.nomiStudentiTracciati[chiaveStudente] ?? chiaveStudente;
       for (const [materia, erroriConsecutivi] of Object.entries(mappaMaterie)) {
-        if (erroriConsecutivi >= SOGLIA_ERRORI_CONSECUTIVI) {
-          lista.push({ studenteNome: nomeVisuale, materia, erroriConsecutivi });
+        if (erroriConsecutivi < SOGLIA_ERRORI_CONSECUTIVI) continue;
+        if (istitutoId) {
+          const istitutoStudente =
+            trovaIstitutoStudente(stato.gruppiClasse, chiaveStudente, materia) ??
+            stato.storicoTentativi.find(
+              (t) =>
+                normalizzaTesto(t.studenteNome) === chiaveStudente &&
+                normalizzaTesto(t.materia) === normalizzaTesto(materia) &&
+                Boolean(t.istitutoId)
+            )?.istitutoId;
+          if (istitutoStudente && istitutoStudente !== istitutoId) continue;
         }
+        lista.push({ studenteNome: nomeVisuale, materia, erroriConsecutivi });
       }
     }
     return lista;
@@ -1528,7 +1623,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
 
   const generaDomandeDaMaterialeIA = (materialeId: string): DomandaQuiz[] => {
     const materiale = stato.materiali.find((m) => m.id === materialeId);
-    if (!materiale) return [];
+    if (!materiale || materiale.contenuto.trim().length < 15) return [];
 
     const paroleChiave =
       materiale.paroleChiave.length > 0
@@ -1541,39 +1636,67 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       .trim()
       .replace(/\.+$/, '');
 
-    const domandaChiusa: DomandaQuiz = {
-      id: generaId('quiz-ia-c'),
-      materia: materiale.materia,
-      tipo: 'chiusa',
-      testo: `Nella scheda "${materiale.titolo}", quale tra questi è un concetto chiave centrale?`,
-      opzioni: [
-        concettoPrincipale,
-        'Nessuno dei concetti indicati nella scheda',
-        'Un elemento estraneo all’argomento',
-      ],
-      indiceCorretto: 0,
-      spiegazione: `Riferimento dalla scheda: ${fraseGuida}.`,
-      tolleranzaOrtografica: false,
-      materialeRiferimentoId: materiale.id,
-    };
+    if (!concettoPrincipale || !fraseGuida) return [];
 
-    const domandaAperta: DomandaQuiz = {
-      id: generaId('quiz-ia-a'),
-      materia: materiale.materia,
-      tipo: 'aperta',
-      testo: `Scrivi la parola chiave principale affrontata nella scheda "${materiale.titolo}":`,
-      rispostaAttesa: concettoPrincipale,
-      spiegazione: `La parola chiave attesa è "${concettoPrincipale}" (${fraseGuida}).`,
-      tolleranzaOrtografica: true,
-      materialeRiferimentoId: materiale.id,
-    };
+    const testoChiusa = `Nella scheda "${materiale.titolo}", quale tra questi è un concetto chiave centrale?`;
+    const testoAperta = `Scrivi la parola chiave principale affrontata nella scheda "${materiale.titolo}":`;
 
-    setStato((prev) => ({
-      ...prev,
-      domandeQuiz: [...prev.domandeQuiz, domandaChiusa, domandaAperta],
-    }));
+    const testiEsistenti = new Set(
+      stato.domandeQuiz
+        .filter((d) => !d.materialeRiferimentoId || d.materialeRiferimentoId === materiale.id)
+        .map((d) => normalizzaTesto(d.testo))
+    );
 
-    return [domandaChiusa, domandaAperta];
+    const daAggiungere: DomandaQuiz[] = [];
+
+    if (!testiEsistenti.has(normalizzaTesto(testoChiusa))) {
+      daAggiungere.push({
+        id: generaId('quiz-ia-c'),
+        materia: materiale.materia,
+        tipo: 'chiusa',
+        testo: testoChiusa,
+        opzioni: [
+          concettoPrincipale,
+          'Nessuno dei concetti indicati nella scheda',
+          'Un elemento estraneo all’argomento',
+        ],
+        indiceCorretto: 0,
+        spiegazione: `Riferimento dalla scheda: ${fraseGuida}.`,
+        tolleranzaOrtografica: false,
+        materialeRiferimentoId: materiale.id,
+      });
+    }
+
+    if (!testiEsistenti.has(normalizzaTesto(testoAperta))) {
+      daAggiungere.push({
+        id: generaId('quiz-ia-a'),
+        materia: materiale.materia,
+        tipo: 'aperta',
+        testo: testoAperta,
+        rispostaAttesa: concettoPrincipale,
+        spiegazione: `La parola chiave attesa è "${concettoPrincipale}" (${fraseGuida}).`,
+        tolleranzaOrtografica: true,
+        materialeRiferimentoId: materiale.id,
+      });
+    }
+
+    if (daAggiungere.length === 0) return [];
+
+    setStato((prev) => {
+      const testiAttuali = new Set(
+        prev.domandeQuiz
+          .filter((d) => !d.materialeRiferimentoId || d.materialeRiferimentoId === materiale.id)
+          .map((d) => normalizzaTesto(d.testo))
+      );
+      const uniche = daAggiungere.filter((d) => !testiAttuali.has(normalizzaTesto(d.testo)));
+      if (uniche.length === 0) return prev;
+      return {
+        ...prev,
+        domandeQuiz: [...prev.domandeQuiz, ...uniche],
+      };
+    });
+
+    return daAggiungere;
   };
 
   const ottieniXpStudente = (studenteNome: string): number => {
@@ -1595,7 +1718,13 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         (obj) =>
           (obj.istitutoId ?? 'ist-salvemini') === istitutoId &&
           obj.classe.toUpperCase() === classeUpper
-      ) ?? null
+      ) ?? {
+        istitutoId,
+        classe: classeUpper,
+        titolo: `Sfida Cooperativa ${classeUpper}: 1.000 XP di gruppo`,
+        puntiAttuali: 0,
+        puntiObiettivo: 1000,
+      }
     );
   };
 
@@ -1655,7 +1784,13 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         const cooperativo =
           contaStudentiDsaUnici(prev.gruppiClasse, opzioni.istitutoId, classeUpper) >= 2;
         if (cooperativo) {
-          obiettiviAggiornati = prev.obiettiviClasse.map((obj) =>
+          const sincronizzati = sincronizzaObiettivoClasse(
+            prev.obiettiviClasse,
+            prev.gruppiClasse,
+            opzioni.istitutoId,
+            classeUpper
+          );
+          obiettiviAggiornati = sincronizzati.map((obj) =>
             (obj.istitutoId ?? 'ist-salvemini') === opzioni.istitutoId &&
             obj.classe.toUpperCase() === classeUpper
               ? {
@@ -1686,13 +1821,16 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
             }
           : prev.badgePerStudente;
 
+      const istitutoBadge =
+        opzioni?.istitutoId ?? trovaIstitutoStudente(prev.gruppiClasse, studenteNorm);
+
       const notificheAggiornate =
         sbloccaNuovo && badgePulito
           ? [
               {
                 id: generaId('not-badge'),
                 destinatarioRuolo: 'famiglia' as const,
-                istitutoId: opzioni?.istitutoId,
+                istitutoId: istitutoBadge,
                 studenteRiferimento: studentePulito,
                 tipo: 'traguardo_raggiunto' as const,
                 titolo: `Nuovo badge sbloccato da ${studentePulito}`,
@@ -1808,16 +1946,15 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     materia: string;
     titolo?: string;
     messaggio: string;
+    istitutoId?: string;
   }) => {
     const studentePulito = dati.studenteNome.trim();
     const messaggioPulito = dati.messaggio.trim();
     if (!studentePulito || !messaggioPulito) return;
 
-    const istitutoRilevato = trovaIstitutoStudente(
-      stato.gruppiClasse,
-      normalizzaTesto(studentePulito),
-      dati.materia
-    );
+    const istitutoRilevato =
+      dati.istitutoId ??
+      trovaIstitutoStudente(stato.gruppiClasse, normalizzaTesto(studentePulito), dati.materia);
 
     inviaNotifica({
       destinatarioRuolo: 'famiglia',
