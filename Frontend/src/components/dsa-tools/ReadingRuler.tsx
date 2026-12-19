@@ -8,7 +8,7 @@ export function ReadingRuler() {
   const rafIdRef = useRef<number | null>(null);
   const ultimaYRef = useRef<number>(200);
 
-  const altezzaRighello = Math.max(44, Math.round(interlinea * 28));
+  const altezzaRighello = Math.max(54, Math.round(interlinea * 34));
 
   useEffect(() => {
     if (!righelloAttivo || typeof window === 'undefined') return;
@@ -77,20 +77,14 @@ export function ReadingRuler() {
 
   return (
     <div
+      id="reading-ruler"
+      className="reading-ruler"
       aria-hidden="true"
       style={{
-        position: 'fixed',
         top: 0,
-        left: 0,
-        right: 0,
         height: `${altezzaRighello}px`,
         transform: `translateY(${topRighello}px)`,
         willChange: 'transform',
-        backgroundColor: 'rgba(255, 235, 59, 0.25)',
-        borderTop: '2px solid rgba(217, 119, 6, 0.45)',
-        borderBottom: '2px solid rgba(217, 119, 6, 0.45)',
-        pointerEvents: 'none',
-        zIndex: 9999,
       }}
     />
   );

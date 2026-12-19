@@ -19,11 +19,15 @@ export interface PreferenzeInizialiDsa {
 
 interface ConfigDsaSalvata {
   tema: TemaDsa;
+  dimensioneTesto: number;
   spaziaturaLettere: number;
   spaziaturaParole: number;
   interlinea: number;
   righelloAttivo: boolean;
+  bordiAltoContrasto: boolean;
   supportoNumericoAttivo: boolean;
+  tolleranzaOrtografica: boolean;
+  sintesiVocaleAutomatica: boolean;
   sessioniConsecutiveDsa: number;
   ultimaDataSessione: string | null;
   utilizziStrumenti: ContatoriStrumentiDsa;
@@ -32,6 +36,8 @@ interface ConfigDsaSalvata {
 interface DsaContextType {
   tema: TemaDsa;
   setTema: (t: TemaDsa) => void;
+  dimensioneTesto: number;
+  setDimensioneTesto: (v: number) => void;
   spaziaturaLettere: number;
   setSpaziaturaLettere: (v: number) => void;
   spaziaturaParole: number;
@@ -40,12 +46,19 @@ interface DsaContextType {
   setInterlinea: (v: number) => void;
   righelloAttivo: boolean;
   setRighelloAttivo: (v: boolean) => void;
+  bordiAltoContrasto: boolean;
+  setBordiAltoContrasto: (v: boolean) => void;
   supportoNumericoAttivo: boolean;
   setSupportoNumericoAttivo: (v: boolean) => void;
+  tolleranzaOrtografica: boolean;
+  setTolleranzaOrtografica: (v: boolean) => void;
+  sintesiVocaleAutomatica: boolean;
+  setSintesiVocaleAutomatica: (v: boolean) => void;
   testoInLetturaId: string | null;
   indiceParolaAttiva: number;
   leggiTesto: (testo: string, sorgenteId?: string) => void;
   fermaLettura: () => void;
+  ripristinaPredefinitiDsa: () => void;
   sessioniConsecutiveDsa: number;
   utilizziStrumenti: ContatoriStrumentiDsa;
   registraUsoStrumento: (strumento?: TipoStrumentoDsa) => void;
@@ -56,11 +69,15 @@ const CHIAVE_CONFIG_DSA = 'lumedu_config_dsa';
 
 const CONFIG_DEFAULT: ConfigDsaSalvata = {
   tema: 'crema',
-  spaziaturaLettere: 0.04,
+  dimensioneTesto: 16.5,
+  spaziaturaLettere: 0.03,
   spaziaturaParole: 0.08,
-  interlinea: 1.6,
+  interlinea: 1.58,
   righelloAttivo: false,
+  bordiAltoContrasto: false,
   supportoNumericoAttivo: true,
+  tolleranzaOrtografica: true,
+  sintesiVocaleAutomatica: false,
   sessioniConsecutiveDsa: 0,
   ultimaDataSessione: null,
   utilizziStrumenti: {
@@ -117,6 +134,9 @@ function caricaConfigIniziale(): ConfigDsaSalvata {
 
     return {
       tema: isTemaValido(parsed.tema) ? parsed.tema : CONFIG_DEFAULT.tema,
+      dimensioneTesto: isNumeroValido(parsed.dimensioneTesto, 15, 24)
+        ? parsed.dimensioneTesto
+        : CONFIG_DEFAULT.dimensioneTesto,
       spaziaturaLettere: isNumeroValido(parsed.spaziaturaLettere, 0, 0.4)
         ? parsed.spaziaturaLettere
         : CONFIG_DEFAULT.spaziaturaLettere,
@@ -130,10 +150,22 @@ function caricaConfigIniziale(): ConfigDsaSalvata {
         typeof parsed.righelloAttivo === 'boolean'
           ? parsed.righelloAttivo
           : CONFIG_DEFAULT.righelloAttivo,
+      bordiAltoContrasto:
+        typeof parsed.bordiAltoContrasto === 'boolean'
+          ? parsed.bordiAltoContrasto
+          : CONFIG_DEFAULT.bordiAltoContrasto,
       supportoNumericoAttivo:
         typeof parsed.supportoNumericoAttivo === 'boolean'
           ? parsed.supportoNumericoAttivo
           : CONFIG_DEFAULT.supportoNumericoAttivo,
+      tolleranzaOrtografica:
+        typeof parsed.tolleranzaOrtografica === 'boolean'
+          ? parsed.tolleranzaOrtografica
+          : CONFIG_DEFAULT.tolleranzaOrtografica,
+      sintesiVocaleAutomatica:
+        typeof parsed.sintesiVocaleAutomatica === 'boolean'
+          ? parsed.sintesiVocaleAutomatica
+          : CONFIG_DEFAULT.sintesiVocaleAutomatica,
       sessioniConsecutiveDsa: isNumeroValido(parsed.sessioniConsecutiveDsa, 0, 10000)
         ? Math.floor(parsed.sessioniConsecutiveDsa)
         : CONFIG_DEFAULT.sessioniConsecutiveDsa,
@@ -234,6 +266,21 @@ export function DsaProvider({ children }: { children: ReactNode }) {
   }, [config.tema]);
 
   useEffect(() => {
+    if (config.bordiAltoContrasto) {
+      document.documentElement.setAttribute('data-high-contrast', 'true');
+    } else {
+      document.documentElement.removeAttribute('data-high-contrast');
+    }
+  }, [config.bordiAltoContrasto]);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      '--dsa-font-size',
+      `${config.dimensioneTesto}px`
+    );
+  }, [config.dimensioneTesto]);
+
+  useEffect(() => {
     document.documentElement.style.setProperty(
       '--dsa-letter-spacing',
       `${config.spaziaturaLettere}em`
@@ -280,6 +327,10 @@ export function DsaProvider({ children }: { children: ReactNode }) {
     setConfig((prev) => ({ ...prev, tema }));
   };
 
+  const setDimensioneTesto = (dimensioneTesto: number) => {
+    setConfig((prev) => ({ ...prev, dimensioneTesto }));
+  };
+
   const setSpaziaturaLettere = (spaziaturaLettere: number) => {
     setConfig((prev) => ({ ...prev, spaziaturaLettere }));
   };
@@ -292,8 +343,20 @@ export function DsaProvider({ children }: { children: ReactNode }) {
     setConfig((prev) => ({ ...prev, interlinea }));
   };
 
+  const setBordiAltoContrasto = (bordiAltoContrasto: boolean) => {
+    setConfig((prev) => ({ ...prev, bordiAltoContrasto }));
+  };
+
   const setSupportoNumericoAttivo = (supportoNumericoAttivo: boolean) => {
     setConfig((prev) => ({ ...prev, supportoNumericoAttivo }));
+  };
+
+  const setTolleranzaOrtografica = (tolleranzaOrtografica: boolean) => {
+    setConfig((prev) => ({ ...prev, tolleranzaOrtografica }));
+  };
+
+  const setSintesiVocaleAutomatica = (sintesiVocaleAutomatica: boolean) => {
+    setConfig((prev) => ({ ...prev, sintesiVocaleAutomatica }));
   };
 
   const registraUsoStrumento = (strumento: TipoStrumentoDsa = 'altro') => {
@@ -306,6 +369,22 @@ export function DsaProvider({ children }: { children: ReactNode }) {
       if (!attivo) return { ...prev, righelloAttivo: false };
       return aggiornaStatoUsoStrumento({ ...prev, righelloAttivo: true }, 'righello');
     });
+  };
+
+  const ripristinaPredefinitiDsa = () => {
+    setConfig((prev) => ({
+      ...prev,
+      tema: CONFIG_DEFAULT.tema,
+      dimensioneTesto: CONFIG_DEFAULT.dimensioneTesto,
+      spaziaturaLettere: CONFIG_DEFAULT.spaziaturaLettere,
+      spaziaturaParole: CONFIG_DEFAULT.spaziaturaParole,
+      interlinea: CONFIG_DEFAULT.interlinea,
+      righelloAttivo: CONFIG_DEFAULT.righelloAttivo,
+      bordiAltoContrasto: CONFIG_DEFAULT.bordiAltoContrasto,
+      supportoNumericoAttivo: CONFIG_DEFAULT.supportoNumericoAttivo,
+      tolleranzaOrtografica: CONFIG_DEFAULT.tolleranzaOrtografica,
+      sintesiVocaleAutomatica: CONFIG_DEFAULT.sintesiVocaleAutomatica,
+    }));
   };
 
   const leggiTesto = (testo: string, sorgenteId?: string) => {
@@ -371,9 +450,9 @@ export function DsaProvider({ children }: { children: ReactNode }) {
       tema: preferenze.temaPreferito,
       righelloAttivo: preferenze.attivaRighello,
       supportoNumericoAttivo: preferenze.difficoltaCalcolo,
-      spaziaturaLettere: preferenze.difficoltaLettura ? 0.08 : 0.04,
-      spaziaturaParole: preferenze.difficoltaLettura ? 0.16 : 0.08,
-      interlinea: preferenze.difficoltaLettura ? 1.8 : 1.6,
+      spaziaturaLettere: preferenze.difficoltaLettura ? 0.08 : CONFIG_DEFAULT.spaziaturaLettere,
+      spaziaturaParole: preferenze.difficoltaLettura ? 0.16 : CONFIG_DEFAULT.spaziaturaParole,
+      interlinea: preferenze.difficoltaLettura ? 1.8 : CONFIG_DEFAULT.interlinea,
     }));
   };
 
@@ -382,6 +461,8 @@ export function DsaProvider({ children }: { children: ReactNode }) {
       value={{
         tema: config.tema,
         setTema,
+        dimensioneTesto: config.dimensioneTesto,
+        setDimensioneTesto,
         spaziaturaLettere: config.spaziaturaLettere,
         setSpaziaturaLettere,
         spaziaturaParole: config.spaziaturaParole,
@@ -390,12 +471,19 @@ export function DsaProvider({ children }: { children: ReactNode }) {
         setInterlinea,
         righelloAttivo: config.righelloAttivo,
         setRighelloAttivo,
+        bordiAltoContrasto: config.bordiAltoContrasto,
+        setBordiAltoContrasto,
         supportoNumericoAttivo: config.supportoNumericoAttivo,
         setSupportoNumericoAttivo,
+        tolleranzaOrtografica: config.tolleranzaOrtografica,
+        setTolleranzaOrtografica,
+        sintesiVocaleAutomatica: config.sintesiVocaleAutomatica,
+        setSintesiVocaleAutomatica,
         testoInLetturaId,
         indiceParolaAttiva,
         leggiTesto,
         fermaLettura,
+        ripristinaPredefinitiDsa,
         sessioniConsecutiveDsa: config.sessioniConsecutiveDsa,
         utilizziStrumenti: config.utilizziStrumenti,
         registraUsoStrumento,

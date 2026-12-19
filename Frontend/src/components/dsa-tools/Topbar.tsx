@@ -60,7 +60,21 @@ export function Topbar({
   } = useDidattica();
 
   const [pannelloNotificheAperto, setPannelloNotificheAperto] = useState(false);
+  const [xpBump, setXpBump] = useState(false);
   const notificheWrapRef = useRef<HTMLDivElement>(null);
+
+  const xpStudente = ruolo === 'studente' ? ottieniXpStudente(nomeUtente) : 0;
+  const prevXpRef = useRef<number>(xpStudente);
+
+  useEffect(() => {
+    if (ruolo === 'studente' && xpStudente !== prevXpRef.current) {
+      prevXpRef.current = xpStudente;
+      setXpBump(true);
+      const timer = window.setTimeout(() => setXpBump(false), 260);
+      return () => window.clearTimeout(timer);
+    }
+    prevXpRef.current = xpStudente;
+  }, [ruolo, xpStudente]);
 
   useEffect(() => {
     if (!pannelloNotificheAperto) return;
@@ -88,9 +102,6 @@ export function Topbar({
     };
   }, [pannelloNotificheAperto]);
 
-  const etichettaRuolo =
-    ruolo === 'docente' ? 'Docente' : ruolo === 'famiglia' ? 'Famiglia' : 'Studente';
-
   const titoloSezione =
     sezioneAttiva === 'lezioni'
       ? ruolo === 'famiglia'
@@ -100,12 +111,13 @@ export function Topbar({
         ? 'Quiz'
         : 'Chat';
 
-  const contestoTesto =
+  const sottotitoloContesto =
     ruolo === 'famiglia' && figlioAttivo
-      ? `${figlioAttivo.nome} (${figlioAttivo.classe})`
-      : istitutoAttivo?.nome;
+      ? `${figlioAttivo.nome} · Classe ${figlioAttivo.classe}`
+      : ruolo === 'studente' && istitutoAttivo && figlioAttivo?.classe
+        ? `${istitutoAttivo.nome} · Classe ${figlioAttivo.classe}`
+        : (istitutoAttivo?.nome ?? 'LumEdu');
 
-  const xpStudente = ruolo === 'studente' ? ottieniXpStudente(nomeUtente) : 0;
   const nomeFiglioNorm = figlioAttivo ? normalizzaNome(figlioAttivo.nome) : '';
 
   const notifichePertinenti =
@@ -140,49 +152,61 @@ export function Topbar({
       <div className="topbar-left">
         <button
           type="button"
-          className="topbar-icon-btn"
+          className="icon-btn"
           aria-expanded={sidebarAperta}
           aria-controls="sidebar-principale"
           aria-label={
             sidebarAperta
-              ? 'Chiudi menu e impostazioni'
-              : 'Apri menu e impostazioni'
+              ? 'Comprimi o chiudi barra laterale'
+              : 'Apri o espandi barra laterale'
           }
           onClick={onToggleSidebar}
         >
           <svg
-            width="20"
-            height="20"
+            width="22"
+            height="22"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2.1"
+            strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"
           >
-            <rect width="18" height="18" x="3" y="3" rx="3" />
-            <path d="M9 3v18" />
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
           </svg>
         </button>
 
-        <div className="topbar-title-group">
-          <span className="topbar-view-title">{titoloSezione}</span>
-          {contestoTesto && (
-            <span className="context-chip" title={istitutoAttivo?.dominio}>
-              {contestoTesto}
-            </span>
-          )}
+        <div className="breadcrumb">
+          <span className="breadcrumb-title">{titoloSezione}</span>
+          <span className="breadcrumb-sub" title={istitutoAttivo?.dominio}>
+            {sottotitoloContesto}
+          </span>
         </div>
       </div>
 
       <div className="topbar-right">
         {ruolo === 'studente' && (
           <span
-            className="score-badge mono-code"
+            className={`xp-pill ${xpBump ? 'bump' : ''}`}
             aria-label={`Punti esperienza: ${xpStudente} XP`}
           >
-            {xpStudente} XP
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+            </svg>
+            <span className="mono-num">{xpStudente}</span> XP
           </span>
         )}
 
@@ -190,10 +214,10 @@ export function Topbar({
           <div className="topbar-notif-wrap" ref={notificheWrapRef}>
             <button
               type="button"
-              className="topbar-notif-btn"
+              className="bell-btn"
               aria-expanded={pannelloNotificheAperto}
               aria-controls="pannello-notifiche-topbar"
-              aria-label={`Notifiche: ${nonLette} non lette${
+              aria-label={`Apri notifiche: ${nonLette} non lette${
                 ruolo === 'famiglia' && daConfermare > 0
                   ? `, ${daConfermare} da confermare`
                   : ''
@@ -201,24 +225,27 @@ export function Topbar({
               onClick={() => setPannelloNotificheAperto((prev) => !prev)}
             >
               <svg
-                width="18"
-                height="18"
+                width="20"
+                height="20"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth="2.1"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
               </svg>
               {nonLette > 0 && (
-                <span className="notif-count-badge mono-code">{nonLette}</span>
+                <span className="bell-badge mono-num">{nonLette}</span>
               )}
               {ruolo === 'famiglia' && daConfermare > 0 && nonLette === 0 && (
-                <span className="notif-count-badge warning mono-code">
+                <span
+                  className="bell-badge mono-num"
+                  style={{ backgroundColor: 'var(--warn-color)' }}
+                >
                   {daConfermare}
                 </span>
               )}
@@ -229,101 +256,84 @@ export function Topbar({
                 id="pannello-notifiche-topbar"
                 role="region"
                 aria-label="Centro notifiche"
-                className="notifications-popover"
+                className="notif-popover"
               >
-                <div className="notifications-header">
-                  <strong>
-                    Notifiche {etichettaRuolo}
-                    {ruolo === 'famiglia' && figlioAttivo
-                      ? ` · ${figlioAttivo.nome}`
-                      : ''}
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <strong style={{ fontSize: '0.95em' }}>
+                    Notifiche ({nonLette} non lette)
                   </strong>
-
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                    {nonLette > 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline"
-                        onClick={() =>
-                          segnaTutteNotificheLette(
-                            ruolo,
-                            ruolo === 'famiglia' ? figlioAttivo?.nome : undefined,
-                            ruolo === 'docente' ? istitutoAttivo?.id : undefined
-                          )
-                        }
-                      >
-                        Segna lette
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      onClick={() => setPannelloNotificheAperto(false)}
-                    >
-                      Chiudi
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Chiudi notifiche"
+                    style={{ width: '36px', height: '36px', minWidth: '36px', minHeight: '36px' }}
+                    onClick={() => setPannelloNotificheAperto(false)}
+                  >
+                    ✕
+                  </button>
                 </div>
 
-                {notifichePertinenti.length === 0 ? (
-                  <p
-                    style={{
-                      margin: 0,
-                      color: 'var(--text-secondary)',
-                      fontSize: '0.92rem',
-                    }}
+                {nonLette > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-soft"
+                    style={{ width: '100%', minHeight: '38px', fontSize: '0.8em' }}
+                    onClick={() =>
+                      segnaTutteNotificheLette(
+                        ruolo,
+                        ruolo === 'famiglia' ? figlioAttivo?.nome : undefined,
+                        ruolo === 'docente' ? istitutoAttivo?.id : undefined
+                      )
+                    }
                   >
-                    Nessuna notifica disponibile.
+                    Segna tutte come lette
+                  </button>
+                )}
+
+                {notifichePertinenti.length === 0 ? (
+                  <p className="card-meta" style={{ marginTop: '6px' }}>
+                    Nessuna notifica per questa vista.
                   </p>
                 ) : (
                   <div className="notifications-list">
                     {notifichePertinenti.map((notifica) => (
                       <article
                         key={notifica.id}
-                        className={`notification-item ${notifica.letta ? '' : 'unread'}`}
+                        className={`notif-item ${notifica.letta ? '' : 'unread'}`}
                       >
-                        <div style={{ display: 'grid', gap: '4px' }}>
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              gap: '6px',
-                              alignItems: 'center',
-                            }}
-                          >
-                            <span className="subject-tag">
-                              {etichettaTipoNotifica(notifica.tipo)}
-                            </span>
-                            {notifica.materia && (
-                              <span className="user-badge">{notifica.materia}</span>
-                            )}
-                            {ruolo === 'docente' && notifica.studenteRiferimento && (
-                              <span className="user-badge">
-                                {notifica.studenteRiferimento}
-                              </span>
-                            )}
-                          </div>
-                          <strong>{notifica.titolo}</strong>
-                          <span style={{ fontSize: '0.9rem' }}>{notifica.messaggio}</span>
-                          <span
-                            style={{
-                              fontSize: '0.8rem',
-                              color: 'var(--text-secondary)',
-                            }}
-                          >
-                            {notifica.dataOra}
-                            {notifica.presaVisioneDataOra
-                              ? ` · Presa visione confermata (${notifica.presaVisioneDataOra})`
-                              : ''}
+                        <div className="tags-row">
+                          <span className="tag tag-neutral">
+                            {etichettaTipoNotifica(notifica.tipo)}
                           </span>
+                          {notifica.materia && (
+                            <span className="tag tag-mate">{notifica.materia}</span>
+                          )}
+                          {ruolo === 'docente' && notifica.studenteRiferimento && (
+                            <span className="card-meta">{notifica.studenteRiferimento}</span>
+                          )}
                         </div>
+                        <strong style={{ fontSize: '0.86em' }}>{notifica.titolo}</strong>
+                        <span style={{ fontSize: '0.82em' }}>{notifica.messaggio}</span>
+                        <span className="card-meta">
+                          {notifica.dataOra}
+                          {notifica.presaVisioneDataOra
+                            ? ` · Presa visione confermata (${notifica.presaVisioneDataOra})`
+                            : ''}
+                        </span>
 
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                           {ruolo === 'famiglia' && !notifica.presaVisioneDataOra && (
                             <button
                               type="button"
                               className="btn btn-sm btn-primary"
+                              style={{ minHeight: '36px', fontSize: '0.78em' }}
                               onClick={() => confermaPresaVisione(notifica.id)}
                             >
                               Conferma presa visione
@@ -333,7 +343,8 @@ export function Topbar({
                           {ruolo === 'docente' && !notifica.letta && (
                             <button
                               type="button"
-                              className="btn btn-sm btn-outline"
+                              className="btn btn-sm"
+                              style={{ minHeight: '36px', fontSize: '0.78em' }}
                               onClick={() => segnaNotificaLetta(notifica.id)}
                             >
                               Segna come letta
@@ -351,17 +362,12 @@ export function Topbar({
 
         <button
           type="button"
-          className="topbar-profile-btn"
-          aria-label={`Apri profilo e impostazioni di ${nomeUtente}`}
+          className="mini-avatar-btn"
+          aria-label={`Apri impostazioni profilo di ${nomeUtente}`}
+          title={`${nomeUtente} — Impostazioni`}
           onClick={onApriImpostazioni}
         >
-          <span className="avatar-circle sm" aria-hidden="true">
-            {ottieniIniziali(nomeUtente)}
-          </span>
-          <span className="topbar-profile-text">
-            <span>{nomeUtente}</span>
-            <span className="topbar-role-tag">{etichettaRuolo}</span>
-          </span>
+          <span className="avatar">{ottieniIniziali(nomeUtente)}</span>
         </button>
       </div>
     </header>

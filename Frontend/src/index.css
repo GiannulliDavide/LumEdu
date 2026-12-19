@@ -642,10 +642,56 @@ select {
     visibility 0.28s ease;
 }
 
-.sidebar:not(.open) {
-  margin-left: calc(var(--sidebar-width) * -1);
+.sidebar.collapsed {
+  width: var(--sidebar-w-collapsed);
+  flex: 0 0 var(--sidebar-w-collapsed);
+}
+
+.sidebar.collapsed .hide-on-collapse {
+  opacity: 0;
+  pointer-events: none;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  display: none !important;
+}
+
+.sidebar.collapsed .sidebar-head {
+  justify-content: center;
+  padding: 14px 8px;
+}
+
+.sidebar.collapsed .sidebar-nav {
+  padding: 14px 10px;
+}
+
+.sidebar.collapsed .nav-item {
+  justify-content: center;
+  padding: 10px;
+}
+
+.sidebar.collapsed .profile-card-btn {
+  padding: 6px;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+}
+
+.sidebar:not(.show-settings) .sidebar-pane--settings,
+.sidebar.show-settings .sidebar-pane--menu {
   visibility: hidden;
   pointer-events: none;
+}
+
+.profile-card-btn {
+  color: inherit;
+  font-family: inherit;
+}
+
+.quick-theme-row .theme-swatch-btn.active {
+  transform: scale(1.08);
 }
 
 .sidebar-header {
@@ -1247,7 +1293,9 @@ select {
     box-shadow: var(--shadow-lg);
   }
 
-  .sidebar:not(.open) {
+  .sidebar.collapsed {
+    width: min(312px, 90vw);
+    flex: 0 0 auto;
     margin-left: 0;
     transform: translateX(-100%);
   }

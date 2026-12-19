@@ -57,6 +57,7 @@ function AreaAutenticata() {
 
       <Sidebar
         aperta={sidebarAperta}
+        onEspandi={() => setSidebarAperta(true)}
         onChiudi={() => setSidebarAperta(false)}
         sezioneAttiva={sezioneAttiva}
         onCambiaSezione={gestisciCambioSezione}
