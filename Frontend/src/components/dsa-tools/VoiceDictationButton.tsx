@@ -157,24 +157,105 @@ export function VoiceDictationButton({
     }
   };
 
+  const isMessaggioAscolto = messaggioStato === 'Microfono attivo: parla ora...';
+
   return (
-    <div style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+    <div
+      style={{
+        display: 'inline-flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '8px',
+      }}
+    >
       <button
         type="button"
-        className={`btn btn-sm ${inAscolto ? 'btn-primary' : 'btn-audio'}`}
+        className={`btn btn-sm ${inAscolto ? 'btn-outline' : 'btn-audio'}`}
         onClick={gestisciDettatura}
         disabled={disabled}
         aria-pressed={inAscolto}
+        style={{
+          borderRadius: '999px',
+          padding: '6px 14px',
+          boxShadow: 'var(--shadow-xs)',
+          ...(inAscolto
+            ? {
+                backgroundColor: 'var(--accent-danger-soft)',
+                borderColor: 'var(--accent-danger)',
+                color: 'var(--accent-danger-text)',
+              }
+            : undefined),
+        }}
       >
-        {inAscolto ? 'Ferma microfono' : etichetta}
+        {inAscolto ? (
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            aria-hidden="true"
+            style={{ flexShrink: 0 }}
+          >
+            <rect x="6" y="6" width="12" height="12" rx="2.5" />
+          </svg>
+        ) : (
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            style={{ flexShrink: 0 }}
+          >
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" x2="12" y1="19" y2="22" />
+          </svg>
+        )}
+        <span>{inAscolto ? 'Ferma microfono' : etichetta}</span>
       </button>
 
       {messaggioStato && (
         <span
           aria-live="polite"
-          style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 600 }}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            fontSize: '0.82rem',
+            fontWeight: 600,
+            padding: '5px 10px',
+            borderRadius: 'var(--radius-sm)',
+            backgroundColor: isMessaggioAscolto
+              ? 'var(--accent-primary-soft)'
+              : 'var(--accent-warning-soft)',
+            border: `1px solid ${
+              isMessaggioAscolto
+                ? 'var(--accent-primary)'
+                : 'var(--accent-warning-border)'
+            }`,
+            color: isMessaggioAscolto
+              ? 'var(--accent-primary-text)'
+              : 'var(--accent-warning-text)',
+          }}
         >
-          {messaggioStato}
+          {isMessaggioAscolto && (
+            <span
+              aria-hidden="true"
+              style={{
+                width: '8px',
+                height: '8px',
+                borderRadius: '50%',
+                backgroundColor: 'var(--accent-danger)',
+                flexShrink: 0,
+              }}
+            />
+          )}
+          <span>{messaggioStato}</span>
         </span>
       )}
     </div>
