@@ -50,20 +50,76 @@ export function TtsTextReader({
       </p>
 
       {mostraControllo && parole.length > 0 && (
-        <div style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+        <div
+          style={{
+            display: 'inline-flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: '8px',
+          }}
+        >
           <button
             type="button"
             className={`btn btn-sm ${isInLettura ? 'btn-outline' : 'btn-audio'}`}
             onClick={gestisciRiproduzione}
             aria-pressed={isInLettura}
+            style={{
+              borderRadius: '999px',
+              padding: '6px 14px',
+              boxShadow: 'var(--shadow-xs)',
+              ...(isInLettura
+                ? {
+                    backgroundColor: 'var(--accent-danger-soft)',
+                    borderColor: 'var(--accent-danger)',
+                    color: 'var(--accent-danger-text)',
+                  }
+                : undefined),
+            }}
           >
-            {isInLettura ? 'Ferma lettura' : etichettaAscolta}
+            {isInLettura ? (
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+                style={{ flexShrink: 0 }}
+              >
+                <rect x="6" y="6" width="12" height="12" rx="2.5" />
+              </svg>
+            ) : (
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                style={{ flexShrink: 0 }}
+              >
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+            )}
+            <span>{isInLettura ? 'Ferma lettura' : etichettaAscolta}</span>
           </button>
 
           {avvisoSupporto && (
             <span
               aria-live="polite"
-              style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 600 }}
+              style={{
+                fontSize: '0.82rem',
+                fontWeight: 600,
+                padding: '5px 10px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--accent-warning-soft)',
+                border: '1px solid var(--accent-warning-border)',
+                color: 'var(--accent-warning-text)',
+              }}
             >
               {avvisoSupporto}
             </span>
