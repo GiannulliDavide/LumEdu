@@ -1,8 +1,42 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ISTITUTI_REGISTRATI, useAuth } from '../context/AuthContext';
+import { useDsa } from '../context/DsaContext';
 
 type ModalitaAccesso = 'istituzionale' | 'famiglia_token' | 'famiglia_login';
+
+const OPZIONI_TEMA = [
+  { id: 'crema', etichetta: 'Crema' },
+  { id: 'azzurro', etichetta: 'Azzurro' },
+  { id: 'grigio', etichetta: 'Grigio' },
+] as const;
+
+const PUNTI_FORZA = [
+  { titolo: 'Lettura TTS', testo: 'Sintesi vocale con evidenziazione parole' },
+  { titolo: 'Comfort visivo', testo: 'Temi morbidi, righello e spaziatura' },
+  { titolo: 'Scuola e famiglia', testo: 'Progressi, quiz e avvisi condivisi' },
+] as const;
+
+const PROFILI_DEMO = [
+  {
+    ruolo: 'studente',
+    iniziali: 'MR',
+    nome: 'Marco Rossi',
+    etichetta: 'Demo Studente',
+  },
+  {
+    ruolo: 'docente',
+    iniziali: 'EB',
+    nome: 'Prof.ssa Bianchi',
+    etichetta: 'Demo Docente',
+  },
+  {
+    ruolo: 'famiglia',
+    iniziali: 'LR',
+    nome: 'Laura Rossi',
+    etichetta: 'Demo Famiglia',
+  },
+] as const;
 
 export function LoginPage() {
   const {
@@ -11,6 +45,7 @@ export function LoginPage() {
     accediFamiglia,
     cambiaRuolo,
   } = useAuth();
+  const { tema, setTema } = useDsa();
 
   const [modalita, setModalita] = useState<ModalitaAccesso>('istituzionale');
   const [messaggioErrore, setMessaggioErrore] = useState('');
@@ -86,30 +121,274 @@ export function LoginPage() {
   };
 
   return (
-    <div className="app-shell">
-      <main
-        className="main-container"
+    <div
+      className="bento-shell"
+      style={{
+        flexDirection: 'column',
+        padding: '20px 16px 48px',
+        gap: '20px',
+      }}
+    >
+      <a href="#contenuto-principale" className="skip-link">
+        Salta al contenuto principale
+      </a>
+
+      <header
         style={{
-          maxWidth: '780px',
-          margin: '32px auto',
-          display: 'grid',
-          gap: '20px',
+          width: '100%',
+          maxWidth: '1060px',
+          margin: '0 auto',
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '12px',
         }}
       >
-        <section className="card" style={{ display: 'grid', gap: '16px' }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+          <span className="brand-mark" aria-hidden="true">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+            </svg>
+          </span>
           <div>
-            <span className="subject-tag">Piattaforma Didattica Inclusiva DSA</span>
-            <h1 className="page-title" style={{ marginTop: '10px' }}>
-              Accesso a LumEdu
-            </h1>
-            <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)' }}>
-              Scegli il tuo profilo per accedere agli strumenti compensativi, ai materiali
-              didattici e al monitoraggio condiviso tra scuola e famiglia.
+            <span
+              className="brand-title"
+              style={{
+                display: 'block',
+                fontSize: '1.22rem',
+                color: 'var(--text-primary)',
+                lineHeight: 1.1,
+              }}
+            >
+              LumEdu
+            </span>
+            <span className="brand-subtitle">Didattica inclusiva</span>
+          </div>
+        </div>
+
+        <div
+          role="group"
+          aria-label="Colore di sfondo"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '4px',
+            borderRadius: 'var(--radius-md)',
+            backgroundColor: 'var(--bg-card)',
+            border: '1px solid var(--border-color)',
+            boxShadow: 'var(--shadow-xs)',
+          }}
+        >
+          {OPZIONI_TEMA.map((opzione) => (
+            <button
+              key={opzione.id}
+              type="button"
+              className={`theme-swatch-btn ${tema === opzione.id ? 'active' : ''}`}
+              aria-pressed={tema === opzione.id}
+              onClick={() => setTema(opzione.id)}
+              style={{
+                flexDirection: 'row',
+                minHeight: '44px',
+                padding: '6px 12px',
+                gap: '6px',
+                fontSize: '0.82rem',
+              }}
+            >
+              <span className={`swatch-dot ${opzione.id}`} aria-hidden="true" />
+              <span>{opzione.etichetta}</span>
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <main
+        id="contenuto-principale"
+        tabIndex={-1}
+        style={{
+          width: '100%',
+          maxWidth: '1060px',
+          margin: '0 auto',
+          display: 'grid',
+          gap: '20px',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))',
+          alignItems: 'start',
+        }}
+      >
+        <div style={{ display: 'grid', gap: '16px' }}>
+          <section
+            className="card"
+            style={{
+              display: 'grid',
+              gap: '18px',
+              backgroundImage:
+                'radial-gradient(circle at top right, var(--accent-primary-soft), transparent 62%)',
+            }}
+          >
+            <div>
+              <span className="subject-tag">Piattaforma Didattica Inclusiva DSA</span>
+              <h1
+                className="page-title"
+                style={{
+                  marginTop: '12px',
+                  fontSize: 'clamp(1.75rem, 3vw, 2.25rem)',
+                  lineHeight: 1.18,
+                }}
+              >
+                Accesso a LumEdu
+              </h1>
+              <p
+                style={{
+                  margin: '10px 0 0',
+                  color: 'var(--text-secondary)',
+                  fontSize: '0.98rem',
+                }}
+              >
+                Scegli il tuo profilo per accedere agli strumenti compensativi, ai materiali
+                didattici e al monitoraggio condiviso tra scuola e famiglia.
+              </p>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gap: '10px',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
+              }}
+            >
+              {PUNTI_FORZA.map((item) => (
+                <div
+                  key={item.titolo}
+                  style={{
+                    padding: '12px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-primary)',
+                    border: '1px solid var(--border-color)',
+                    display: 'grid',
+                    gap: '4px',
+                  }}
+                >
+                  <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                    {item.titolo}
+                  </strong>
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    {item.testo}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="card" style={{ display: 'grid', gap: '12px' }}>
+            <div>
+              <strong className="dsa-label" style={{ display: 'block', fontSize: '0.9rem' }}>
+                Accesso rapido profili dimostrativi
+              </strong>
+              <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                Esplora subito l&apos;interfaccia senza inserire credenziali.
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gap: '8px' }}>
+              {PROFILI_DEMO.map((profilo) => (
+                <button
+                  key={profilo.ruolo}
+                  type="button"
+                  className="btn btn-outline"
+                  aria-label={`${profilo.etichetta} (${profilo.nome})`}
+                  onClick={() => cambiaRuolo(profilo.ruolo)}
+                  style={{
+                    width: '100%',
+                    justifyContent: 'space-between',
+                    padding: '10px 14px',
+                    textAlign: 'left',
+                    backgroundColor: 'var(--bg-primary)',
+                    borderColor: 'var(--border-color)',
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                    <span className="avatar-circle sm" aria-hidden="true">
+                      {profilo.iniziali}
+                    </span>
+                    <span style={{ display: 'grid', gap: '2px' }}>
+                      <strong style={{ fontSize: '0.9rem', lineHeight: 1.2 }}>
+                        {profilo.nome}
+                      </strong>
+                      <span
+                        style={{
+                          fontSize: '0.78rem',
+                          fontWeight: 500,
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        {profilo.etichetta}
+                      </span>
+                    </span>
+                  </span>
+
+                  <span
+                    className="topbar-role-tag"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    Entra
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M5 12h14" />
+                      <path d="m12 5 7 7-7 7" />
+                    </svg>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <section
+          className="card"
+          style={{
+            display: 'grid',
+            gap: '18px',
+            boxShadow: 'var(--shadow-md)',
+          }}
+        >
+          <div>
+            <h2
+              style={{
+                margin: 0,
+                fontSize: '1.25rem',
+                fontWeight: 700,
+                color: 'var(--text-primary)',
+              }}
+            >
+              Accedi al tuo spazio
+            </h2>
+            <p style={{ margin: '4px 0 0', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+              Seleziona la modalità di ingresso per proseguire.
             </p>
           </div>
 
           <div
-            className="form-row-3"
+            className="role-segmented"
             role="tablist"
             aria-label="Modalità di accesso"
           >
@@ -119,10 +398,12 @@ export function LoginPage() {
               role="tab"
               aria-selected={modalita === 'istituzionale'}
               aria-controls="panel-istituzionale"
-              className={`btn ${modalita === 'istituzionale' ? 'btn-primary' : 'btn-outline'}`}
+              aria-label="Scuola (Studente / Docente)"
+              className={`role-pill ${modalita === 'istituzionale' ? 'active' : ''}`}
               onClick={() => selezionaModalita('istituzionale')}
+              style={{ padding: '8px 6px', fontSize: '0.8rem', lineHeight: 1.25 }}
             >
-              Scuola (Studente / Docente)
+              Scuola
             </button>
 
             <button
@@ -131,10 +412,12 @@ export function LoginPage() {
               role="tab"
               aria-selected={modalita === 'famiglia_token'}
               aria-controls="panel-famiglia-token"
-              className={`btn ${modalita === 'famiglia_token' ? 'btn-primary' : 'btn-outline'}`}
+              aria-label="Famiglia (Attiva Token)"
+              className={`role-pill ${modalita === 'famiglia_token' ? 'active' : ''}`}
               onClick={() => selezionaModalita('famiglia_token')}
+              style={{ padding: '8px 6px', fontSize: '0.8rem', lineHeight: 1.25 }}
             >
-              Famiglia (Attiva Token)
+              Attiva Token
             </button>
 
             <button
@@ -143,10 +426,12 @@ export function LoginPage() {
               role="tab"
               aria-selected={modalita === 'famiglia_login'}
               aria-controls="panel-famiglia-login"
-              className={`btn ${modalita === 'famiglia_login' ? 'btn-primary' : 'btn-outline'}`}
+              aria-label="Famiglia (Accedi)"
+              className={`role-pill ${modalita === 'famiglia_login' ? 'active' : ''}`}
               onClick={() => selezionaModalita('famiglia_login')}
+              style={{ padding: '8px 6px', fontSize: '0.8rem', lineHeight: 1.25 }}
             >
-              Famiglia (Accedi)
+              Accedi Famiglia
             </button>
           </div>
 
@@ -170,21 +455,28 @@ export function LoginPage() {
               style={{ display: 'grid', gap: '14px' }}
             >
               <div style={{ display: 'grid', gap: '6px' }}>
-                <span className="dsa-label">Seleziona il tuo ruolo scolastico:</span>
-                <div className="form-row-2" role="group" aria-label="Ruolo istituzionale">
+                <span className="dsa-label">Ruolo scolastico</span>
+                <div
+                  className="role-segmented"
+                  role="group"
+                  aria-label="Ruolo istituzionale"
+                  style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}
+                >
                   <button
                     type="button"
-                    className={`btn ${ruoloIstituzionale === 'studente' ? 'btn-primary' : 'btn-outline'}`}
+                    className={`role-pill ${ruoloIstituzionale === 'studente' ? 'active' : ''}`}
                     aria-pressed={ruoloIstituzionale === 'studente'}
                     onClick={() => setRuoloIstituzionale('studente')}
+                    style={{ fontSize: '0.85rem' }}
                   >
                     Studente
                   </button>
                   <button
                     type="button"
-                    className={`btn ${ruoloIstituzionale === 'docente' ? 'btn-primary' : 'btn-outline'}`}
+                    className={`role-pill ${ruoloIstituzionale === 'docente' ? 'active' : ''}`}
                     aria-pressed={ruoloIstituzionale === 'docente'}
                     onClick={() => setRuoloIstituzionale('docente')}
+                    style={{ fontSize: '0.85rem' }}
                   >
                     Docente
                   </button>
@@ -226,9 +518,20 @@ export function LoginPage() {
                 />
               </div>
 
-              <div style={{ display: 'grid', gap: '6px' }}>
-                <span className="dsa-label">Compila rapidamente con un istituto registrato:</span>
-                <div className="dsa-group" style={{ flexWrap: 'wrap' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gap: '8px',
+                  padding: '12px',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'var(--bg-primary)',
+                  border: '1px solid var(--border-color)',
+                }}
+              >
+                <span className="dsa-label" style={{ fontSize: '0.82rem' }}>
+                  Compila rapidamente con un istituto registrato:
+                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                   {ISTITUTI_REGISTRATI.map((ist) => (
                     <button
                       key={ist.id}
@@ -248,7 +551,7 @@ export function LoginPage() {
                 </div>
               </div>
 
-              <button type="submit" className="btn btn-primary">
+              <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
                 Entra come {ruoloIstituzionale === 'docente' ? 'Docente' : 'Studente'}
               </button>
             </form>
@@ -262,7 +565,17 @@ export function LoginPage() {
               onSubmit={gestisciSubmitTokenFamiglia}
               style={{ display: 'grid', gap: '14px' }}
             >
-              <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--text-secondary)' }}>
+              <p
+                style={{
+                  margin: 0,
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'var(--bg-subtle)',
+                  border: '1px solid var(--border-color)',
+                  fontSize: '0.88rem',
+                  color: 'var(--text-secondary)',
+                }}
+              >
                 Inserisci il codice token univoco fornito dalla scuola (valido per un massimo
                 di 2 account genitore) per collegare il profilo di tuo figlio.
               </p>
@@ -301,53 +614,53 @@ export function LoginPage() {
                 </div>
               </div>
 
-              <div className="form-row-2">
-                <div style={{ display: 'grid', gap: '6px' }}>
-                  <label htmlFor="email-genitore-token" className="dsa-label">
-                    E-mail personale Genitore *
-                  </label>
-                  <input
-                    id="email-genitore-token"
-                    type="email"
-                    autoComplete="email"
-                    required
-                    value={emailFamigliaToken}
-                    onChange={(e) => setEmailFamigliaToken(e.target.value)}
-                    placeholder="genitore@email.it"
-                    className="form-input"
-                  />
-                </div>
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <label htmlFor="email-genitore-token" className="dsa-label">
+                  E-mail personale Genitore *
+                </label>
+                <input
+                  id="email-genitore-token"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={emailFamigliaToken}
+                  onChange={(e) => setEmailFamigliaToken(e.target.value)}
+                  placeholder="genitore@email.it"
+                  className="form-input"
+                />
+              </div>
 
-                <div style={{ display: 'grid', gap: '6px' }}>
-                  <label htmlFor="pwd-genitore-token" className="dsa-label">
-                    Crea Password (min. 6 caratteri) *
-                  </label>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <input
-                      id="pwd-genitore-token"
-                      type={mostraPwdToken ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      required
-                      minLength={6}
-                      value={passwordFamigliaToken}
-                      onChange={(e) => setPasswordFamigliaToken(e.target.value)}
-                      placeholder="••••••"
-                      className="form-input"
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      aria-pressed={mostraPwdToken}
-                      aria-label={mostraPwdToken ? 'Nascondi password' : 'Mostra password'}
-                      onClick={() => setMostraPwdToken((prev) => !prev)}
-                    >
-                      {mostraPwdToken ? 'Nascondi' : 'Mostra'}
-                    </button>
-                  </div>
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <label htmlFor="pwd-genitore-token" className="dsa-label">
+                  Crea Password (min. 6 caratteri) *
+                </label>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <input
+                    id="pwd-genitore-token"
+                    type={mostraPwdToken ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={6}
+                    value={passwordFamigliaToken}
+                    onChange={(e) => setPasswordFamigliaToken(e.target.value)}
+                    placeholder="••••••"
+                    className="form-input"
+                    style={{ flex: 1, minWidth: 0 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    aria-pressed={mostraPwdToken}
+                    aria-label={mostraPwdToken ? 'Nascondi password' : 'Mostra password'}
+                    onClick={() => setMostraPwdToken((prev) => !prev)}
+                    style={{ whiteSpace: 'nowrap' }}
+                  >
+                    {mostraPwdToken ? 'Nascondi' : 'Mostra'}
+                  </button>
                 </div>
               </div>
 
-              <button type="submit" className="btn btn-primary">
+              <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
                 Attiva profilo Famiglia e collega studente
               </button>
             </form>
@@ -391,6 +704,7 @@ export function LoginPage() {
                     onChange={(e) => setPasswordFamigliaLogin(e.target.value)}
                     placeholder="••••••"
                     className="form-input"
+                    style={{ flex: 1, minWidth: 0 }}
                   />
                   <button
                     type="button"
@@ -398,46 +712,18 @@ export function LoginPage() {
                     aria-pressed={mostraPwdLogin}
                     aria-label={mostraPwdLogin ? 'Nascondi password' : 'Mostra password'}
                     onClick={() => setMostraPwdLogin((prev) => !prev)}
+                    style={{ whiteSpace: 'nowrap' }}
                   >
                     {mostraPwdLogin ? 'Nascondi' : 'Mostra'}
                   </button>
                 </div>
               </div>
 
-              <button type="submit" className="btn btn-primary">
+              <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
                 Accedi all&apos;area Famiglia
               </button>
             </form>
           )}
-        </section>
-
-        <section className="card" style={{ display: 'grid', gap: '12px' }}>
-          <strong className="dsa-label">Accesso rapido profili dimostrativi:</strong>
-          <div className="form-row-3">
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => cambiaRuolo('studente')}
-            >
-              Demo Studente (Marco Rossi)
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => cambiaRuolo('docente')}
-            >
-              Demo Docente (Prof.ssa Bianchi)
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => cambiaRuolo('famiglia')}
-            >
-              Demo Famiglia (Laura Rossi)
-            </button>
-          </div>
         </section>
       </main>
     </div>
