@@ -100,20 +100,50 @@ export function VisualMathSupport({
   const numeroUnita = valoreAssoluto % 10;
 
   return (
-    <div className="visual-math-box" role="region" aria-label="Supporto visivo per il calcolo">
+    <div
+      className="visual-math-box"
+      role="region"
+      aria-label="Supporto visivo per il calcolo"
+      style={{
+        gap: '14px',
+        padding: '16px',
+        borderRadius: 'var(--radius-lg)',
+        border: '1px solid var(--border-color)',
+        backgroundColor: 'var(--bg-card)',
+        boxShadow: 'var(--shadow-xs)',
+      }}
+    >
       <div
         style={{
           display: 'flex',
           flexWrap: 'wrap',
           justifyContent: 'space-between',
           alignItems: 'center',
-          gap: '10px',
+          gap: '12px',
+          paddingBottom: '10px',
+          borderBottom: '1px solid var(--border-color)',
         }}
       >
-        <span className="dsa-label">{descrizione}</span>
+        <div style={{ display: 'grid', gap: '4px', flex: '1 1 240px', minWidth: 0 }}>
+          <div>
+            <span className="subject-tag" style={{ fontSize: '0.7rem', padding: '3px 9px' }}>
+              Supporto visivo calcolo
+            </span>
+          </div>
+          <span className="dsa-label" style={{ fontSize: '0.94rem', color: 'var(--text-primary)' }}>
+            {descrizione}
+          </span>
+        </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-          <label htmlFor={selectScalaId} className="user-badge">
+        <div
+          style={{
+            display: 'inline-flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: '8px',
+          }}
+        >
+          <label htmlFor={selectScalaId} className="dsa-label" style={{ fontSize: '0.84rem' }}>
             Scala:
           </label>
           <select
@@ -121,7 +151,12 @@ export function VisualMathSupport({
             value={scalaSelezionataId}
             onChange={(e) => gestisciCambioScala(e.target.value)}
             className="form-select"
-            style={{ width: 'auto', minWidth: '170px', padding: '6px 10px' }}
+            style={{
+              width: 'auto',
+              minWidth: '180px',
+              padding: '6px 12px',
+              backgroundColor: 'var(--bg-primary)',
+            }}
           >
             {opzioniScale.map((scala) => (
               <option key={scala.id} value={scala.id}>
@@ -132,57 +167,87 @@ export function VisualMathSupport({
         </div>
       </div>
 
-      <div className="dsa-group" style={{ flexWrap: 'wrap' }}>
-        {scalaAttiva.passo > 1 && (
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '10px',
+          padding: '10px 12px',
+          borderRadius: 'var(--radius-md)',
+          backgroundColor: 'var(--bg-primary)',
+          border: '1px solid var(--border-color)',
+        }}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+          {scalaAttiva.passo > 1 && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              onClick={() => modificaDi(-scalaAttiva.passo)}
+              disabled={numeroSelezionato <= scalaAttiva.minimo}
+              aria-label={`Diminuisci di ${scalaAttiva.passo}`}
+            >
+              − {scalaAttiva.passo}
+            </button>
+          )}
+
           <button
             type="button"
             className="btn btn-sm btn-outline"
-            onClick={() => modificaDi(-scalaAttiva.passo)}
+            onClick={() => modificaDi(-1)}
             disabled={numeroSelezionato <= scalaAttiva.minimo}
-            aria-label={`Diminuisci di ${scalaAttiva.passo}`}
+            aria-label="Diminuisci di 1"
           >
-            − {scalaAttiva.passo}
+            − 1
           </button>
-        )}
+        </div>
 
-        <button
-          type="button"
-          className="btn btn-sm btn-outline"
-          onClick={() => modificaDi(-1)}
-          disabled={numeroSelezionato <= scalaAttiva.minimo}
-          aria-label="Diminuisci di 1"
+        <strong
+          className="score-badge mono-code"
+          aria-live="polite"
+          style={{ fontSize: '0.96rem', padding: '6px 18px' }}
         >
-          − 1
-        </button>
-
-        <strong className="score-badge mono-code" aria-live="polite">
           Valore: {numeroSelezionato}
         </strong>
 
-        <button
-          type="button"
-          className="btn btn-sm btn-outline"
-          onClick={() => modificaDi(1)}
-          disabled={numeroSelezionato >= scalaAttiva.massimo}
-          aria-label="Aumenta di 1"
-        >
-          + 1
-        </button>
-
-        {scalaAttiva.passo > 1 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
           <button
             type="button"
             className="btn btn-sm btn-outline"
-            onClick={() => modificaDi(scalaAttiva.passo)}
+            onClick={() => modificaDi(1)}
             disabled={numeroSelezionato >= scalaAttiva.massimo}
-            aria-label={`Aumenta di ${scalaAttiva.passo}`}
+            aria-label="Aumenta di 1"
           >
-            + {scalaAttiva.passo}
+            + 1
           </button>
-        )}
+
+          {scalaAttiva.passo > 1 && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              onClick={() => modificaDi(scalaAttiva.passo)}
+              disabled={numeroSelezionato >= scalaAttiva.massimo}
+              aria-label={`Aumenta di ${scalaAttiva.passo}`}
+            >
+              + {scalaAttiva.passo}
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="number-line" role="group" aria-label="Linea dei numeri interattiva">
+      <div
+        className="number-line"
+        role="group"
+        aria-label="Linea dei numeri interattiva"
+        style={{
+          padding: '10px',
+          borderRadius: 'var(--radius-md)',
+          backgroundColor: 'var(--bg-primary)',
+          border: '1px solid var(--border-color)',
+        }}
+      >
         {nodi.map((valore) => {
           const attivo = valore === numeroSelezionato;
           return (
@@ -202,107 +267,136 @@ export function VisualMathSupport({
       <div
         aria-label={`Rappresentazione a blocchi: ${isNegativo ? 'meno ' : ''}${numeroCentinaia} centinaia, ${numeroDecine} decine e ${numeroUnita} unità`}
         style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
+          display: 'grid',
           gap: '10px',
-          paddingTop: '4px',
+          padding: '12px',
+          borderRadius: 'var(--radius-md)',
+          backgroundColor: 'var(--bg-primary)',
+          border: '1px solid var(--border-color)',
         }}
       >
-        <span className="dsa-label">Blocchi logici:</span>
-
-        {numeroSelezionato === 0 && (
-          <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-            Nessun blocco (quantità zero)
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <span className="dsa-label" style={{ fontSize: '0.88rem' }}>
+            Blocchi logici
           </span>
-        )}
-
-        {isNegativo && (
-          <span
-            className="mono-code"
-            style={{
-              padding: '4px 10px',
-              borderRadius: '6px',
-              backgroundColor: 'var(--accent-danger-soft)',
-              color: 'var(--accent-danger-text)',
-              fontWeight: 700,
-              fontSize: '0.85rem',
-            }}
-          >
-            Segno negativo (−)
+          <span className="value-pill mono-code">
+            {numeroCentinaia}C · {numeroDecine}D · {numeroUnita}U
           </span>
-        )}
+        </div>
 
-        {numeroCentinaia > 6 ? (
-          <span
-            className="mono-code"
-            style={{
-              padding: '6px 14px',
-              borderRadius: '8px',
-              backgroundColor: 'var(--accent-primary-hover)',
-              color: '#ffffff',
-              fontWeight: 700,
-              fontSize: '0.88rem',
-            }}
-          >
-            {numeroCentinaia} × 100 (Centinaia)
-          </span>
-        ) : (
-          Array.from({ length: numeroCentinaia }).map((_, idxCentinaio) => (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: '8px',
+          }}
+        >
+          {numeroSelezionato === 0 && (
+            <span style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+              Nessun blocco (quantità zero)
+            </span>
+          )}
+
+          {isNegativo && (
             <span
-              key={`centinaio-${idxCentinaio}`}
+              className="mono-code"
+              style={{
+                padding: '6px 12px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--accent-danger-soft)',
+                border: '1px solid var(--accent-danger)',
+                color: 'var(--accent-danger-text)',
+                fontWeight: 700,
+                fontSize: '0.85rem',
+              }}
+            >
+              Segno negativo (−)
+            </span>
+          )}
+
+          {numeroCentinaia > 6 ? (
+            <span
               className="mono-code"
               style={{
                 padding: '6px 14px',
-                borderRadius: '8px',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--accent-primary-hover)',
                 color: '#ffffff',
                 fontWeight: 700,
-                fontSize: '0.88rem',
+                fontSize: '0.86rem',
+                boxShadow: 'var(--shadow-xs)',
               }}
             >
-              100 (Centinaio)
+              {numeroCentinaia} × 100 (Centinaia)
             </span>
-          ))
-        )}
+          ) : (
+            Array.from({ length: numeroCentinaia }).map((_, idxCentinaio) => (
+              <span
+                key={`centinaio-${idxCentinaio}`}
+                className="mono-code"
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: 'var(--radius-sm)',
+                  backgroundColor: 'var(--accent-primary-hover)',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  fontSize: '0.86rem',
+                  boxShadow: 'var(--shadow-xs)',
+                }}
+              >
+                100 (Centinaio)
+              </span>
+            ))
+          )}
 
-        {Array.from({ length: numeroDecine }).map((_, idxDecina) => (
-          <span
-            key={`decina-${idxDecina}`}
-            className="mono-code"
-            style={{
-              padding: '6px 14px',
-              borderRadius: '8px',
-              backgroundColor: 'var(--accent-primary)',
-              color: '#ffffff',
-              fontWeight: 700,
-              fontSize: '0.88rem',
-            }}
-          >
-            10 (Decina)
-          </span>
-        ))}
+          {Array.from({ length: numeroDecine }).map((_, idxDecina) => (
+            <span
+              key={`decina-${idxDecina}`}
+              className="mono-code"
+              style={{
+                padding: '6px 14px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--accent-primary)',
+                color: '#ffffff',
+                fontWeight: 700,
+                fontSize: '0.86rem',
+                boxShadow: 'var(--shadow-xs)',
+              }}
+            >
+              10 (Decina)
+            </span>
+          ))}
 
-        {Array.from({ length: numeroUnita }).map((_, idxUnita) => (
-          <span
-            key={`unita-${idxUnita}`}
-            className="mono-code"
-            style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              border: '2px solid var(--accent-audio)',
-              backgroundColor: 'var(--accent-audio-soft)',
-              color: 'var(--text-primary)',
-              display: 'inline-grid',
-              placeItems: 'center',
-              fontWeight: 700,
-              fontSize: '0.85rem',
-            }}
-          >
-            1
-          </span>
-        ))}
+          {Array.from({ length: numeroUnita }).map((_, idxUnita) => (
+            <span
+              key={`unita-${idxUnita}`}
+              className="mono-code"
+              style={{
+                width: '36px',
+                height: '36px',
+                borderRadius: 'var(--radius-sm)',
+                border: '2px solid var(--accent-audio)',
+                backgroundColor: 'var(--accent-audio-soft)',
+                color: 'var(--accent-audio-text)',
+                display: 'inline-grid',
+                placeItems: 'center',
+                fontWeight: 700,
+                fontSize: '0.86rem',
+              }}
+            >
+              1
+            </span>
+          ))}
+        </div>
       </div>
     </div>
   );
