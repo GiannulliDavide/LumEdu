@@ -18,6 +18,13 @@ function normalizzaNome(valore: string): string {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
+function ottieniIniziali(nome: string): string {
+  const parti = nome.trim().split(/\s+/).filter(Boolean);
+  if (parti.length === 0) return 'LE';
+  if (parti.length === 1) return parti[0].slice(0, 2).toUpperCase();
+  return `${parti[0][0]}${parti[parti.length - 1][0]}`.toUpperCase();
+}
+
 function etichettaTipoNotifica(tipo: TipoNotifica): string {
   switch (tipo) {
     case 'allerta_errori':
@@ -235,29 +242,44 @@ export function LezioniPage() {
     };
 
     return (
-      <div style={{ display: 'grid', gap: '20px' }}>
-        <section className="card" style={{ display: 'grid', gap: '12px' }}>
-          <span className="subject-tag">Area Famiglia · Monitoraggio Condiviso</span>
-          <h1 className="page-title" style={{ margin: 0 }}>
-            Progressi di {nomeStudente}
-          </h1>
-          <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
-            Istituto: <strong>{istitutoStudente?.nome ?? 'Liceo Scientifico G. Salvemini'}</strong> ·
-            Classe: <strong>{classeStudente}</strong>
-          </p>
+      <div className="page-section">
+        <section
+          className="card"
+          style={{
+            display: 'grid',
+            gap: '16px',
+            backgroundImage:
+              'radial-gradient(circle at top right, var(--accent-primary-soft), transparent 60%)',
+          }}
+        >
+          <div style={{ display: 'grid', gap: '6px' }}>
+            <div>
+              <span className="subject-tag">Area Famiglia · Monitoraggio Condiviso</span>
+            </div>
+            <h1 className="page-title">Progressi di {nomeStudente}</h1>
+            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.96rem' }}>
+              Istituto:{' '}
+              <strong>{istitutoStudente?.nome ?? 'Liceo Scientifico G. Salvemini'}</strong> ·
+              Classe: <strong>{classeStudente}</strong>
+            </p>
+          </div>
 
-          <div className="form-row-2" style={{ marginTop: '8px' }}>
+          <div className="form-row-2">
             <div
               style={{
-                padding: '14px',
-                borderRadius: '10px',
+                padding: '16px',
+                borderRadius: 'var(--radius-lg)',
                 border: '1px solid var(--border-color)',
+                backgroundColor: 'var(--bg-primary)',
                 display: 'grid',
-                gap: '6px',
+                gap: '8px',
               }}
             >
               <span className="dsa-label">Punteggio Individuale e Badge</span>
-              <div style={{ fontSize: '1.35rem', fontWeight: 700 }} className="mono-code">
+              <div
+                style={{ fontSize: '1.42rem', fontWeight: 700, color: 'var(--accent-primary-text)' }}
+                className="mono-code"
+              >
                 {xpFiglio} XP accumulati
               </div>
               {badgeFiglio.length === 0 ? (
@@ -265,7 +287,7 @@ export function LezioniPage() {
                   Nessun badge ancora sbloccato.
                 </span>
               ) : (
-                <div className="dsa-group" style={{ flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                   {badgeFiglio.map((badge) => (
                     <span key={badge} className="keyword-pill">
                       {badge}
@@ -277,17 +299,22 @@ export function LezioniPage() {
 
             <div
               style={{
-                padding: '14px',
-                borderRadius: '10px',
+                padding: '16px',
+                borderRadius: 'var(--radius-lg)',
                 border: '1px solid var(--border-color)',
+                backgroundColor: 'var(--bg-primary)',
                 display: 'grid',
-                gap: '6px',
+                gap: '8px',
+                alignContent: 'start',
               }}
             >
               {obiettivoCooperativo ? (
                 <>
                   <span className="dsa-label">{obiettivoCooperativo.titolo}</span>
-                  <div style={{ fontWeight: 700 }} className="mono-code">
+                  <div
+                    style={{ fontWeight: 700, color: 'var(--text-primary)' }}
+                    className="mono-code"
+                  >
                     {obiettivoCooperativo.puntiAttuali} / {obiettivoCooperativo.puntiObiettivo} XP (
                     {percentualeClasse}%)
                   </div>
@@ -300,8 +327,8 @@ export function LezioniPage() {
                     style={{
                       height: '12px',
                       borderRadius: '999px',
-                      backgroundColor: 'var(--bg-subtle)',
-                      border: '1px solid var(--border-input)',
+                      backgroundColor: 'var(--bg-surface-2)',
+                      border: '1px solid var(--border-color)',
                       overflow: 'hidden',
                     }}
                   >
@@ -310,6 +337,7 @@ export function LezioniPage() {
                         width: `${percentualeClasse}%`,
                         height: '100%',
                         backgroundColor: 'var(--accent-primary)',
+                        transition: 'width 0.25s ease',
                       }}
                     />
                   </div>
@@ -327,7 +355,7 @@ export function LezioniPage() {
           </div>
         </section>
 
-        <section className="card" style={{ display: 'grid', gap: '12px' }}>
+        <section className="card" style={{ display: 'grid', gap: '14px' }}>
           <div
             style={{
               display: 'flex',
@@ -337,7 +365,7 @@ export function LezioniPage() {
               gap: '8px',
             }}
           >
-            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+            <h2 style={{ margin: 0, fontSize: '1.18rem', color: 'var(--text-primary)' }}>
               Comunicazioni e Presa Visione ({notificheFiglio.length})
             </h2>
             {notificheDaConfermare > 0 && (
@@ -348,20 +376,33 @@ export function LezioniPage() {
           </div>
 
           {notificheFiglio.length === 0 ? (
-            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+            <div
+              style={{
+                padding: '20px 16px',
+                borderRadius: 'var(--radius-lg)',
+                border: '1px dashed var(--border-strong)',
+                backgroundColor: 'var(--bg-primary)',
+                color: 'var(--text-secondary)',
+                textAlign: 'center',
+              }}
+            >
               Nessuna comunicazione scolastica registrata al momento per {nomeStudente}.
-            </p>
+            </div>
           ) : (
             <div style={{ display: 'grid', gap: '10px' }}>
               {notificheFiglio.map((notifica) => (
                 <article
                   key={notifica.id}
                   style={{
-                    padding: '12px 14px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-color)',
+                    padding: '14px 16px',
+                    borderRadius: 'var(--radius-lg)',
+                    border: `1px solid ${
+                      notifica.presaVisioneDataOra
+                        ? 'var(--border-color)'
+                        : 'var(--accent-audio)'
+                    }`,
                     backgroundColor: notifica.presaVisioneDataOra
-                      ? 'transparent'
+                      ? 'var(--bg-primary)'
                       : 'var(--accent-audio-soft)',
                     display: 'flex',
                     flexWrap: 'wrap',
@@ -370,7 +411,7 @@ export function LezioniPage() {
                     gap: '12px',
                   }}
                 >
-                  <div style={{ display: 'grid', gap: '4px', flex: '1 1 260px' }}>
+                  <div style={{ display: 'grid', gap: '6px', flex: '1 1 260px' }}>
                     <div
                       style={{
                         display: 'flex',
@@ -381,12 +422,29 @@ export function LezioniPage() {
                     >
                       <span className="subject-tag">{etichettaTipoNotifica(notifica.tipo)}</span>
                       {notifica.materia && (
-                        <span className="user-badge">{notifica.materia}</span>
+                        <span
+                          className="user-badge"
+                          style={{
+                            padding: '2px 10px',
+                            borderRadius: '999px',
+                            backgroundColor: 'var(--bg-card)',
+                            border: '1px solid var(--border-color)',
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {notifica.materia}
+                        </span>
                       )}
                     </div>
-                    <strong>{notifica.titolo}</strong>
-                    <p style={{ margin: 0, fontSize: '0.95rem' }}>{notifica.messaggio}</p>
-                    <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                    <strong style={{ color: 'var(--text-primary)' }}>{notifica.titolo}</strong>
+                    <p style={{ margin: 0, fontSize: '0.94rem', color: 'var(--text-primary)' }}>
+                      {notifica.messaggio}
+                    </p>
+                    <span
+                      className="mono-code"
+                      style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}
+                    >
                       Inviata: {notifica.dataOra}
                     </span>
                   </div>
@@ -395,8 +453,15 @@ export function LezioniPage() {
                     {notifica.presaVisioneDataOra ? (
                       <span
                         style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '6px 12px',
+                          borderRadius: '999px',
+                          backgroundColor: 'var(--accent-audio-soft)',
+                          border: '1px solid var(--accent-audio)',
                           fontWeight: 700,
-                          fontSize: '0.88rem',
+                          fontSize: '0.82rem',
                           color: 'var(--accent-audio-text)',
                         }}
                       >
@@ -418,24 +483,45 @@ export function LezioniPage() {
           )}
         </section>
 
-        <section className="card" style={{ display: 'grid', gap: '12px' }}>
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-            Attività e Quiz Svolti ({tentativiFiglio.length})
-          </h2>
+        <section className="card" style={{ display: 'grid', gap: '14px' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <h2 style={{ margin: 0, fontSize: '1.18rem', color: 'var(--text-primary)' }}>
+              Attività e Quiz Svolti ({tentativiFiglio.length})
+            </h2>
+            <span className="value-pill mono-code">{tentativiFiglio.length}</span>
+          </div>
 
           {tentativiFiglio.length === 0 ? (
-            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+            <div
+              style={{
+                padding: '20px 16px',
+                borderRadius: 'var(--radius-lg)',
+                border: '1px dashed var(--border-strong)',
+                backgroundColor: 'var(--bg-primary)',
+                color: 'var(--text-secondary)',
+                textAlign: 'center',
+              }}
+            >
               Nessun quiz registrato al momento.
-            </p>
+            </div>
           ) : (
             <div style={{ display: 'grid', gap: '8px' }}>
               {tentativiFiglio.map((tent) => (
                 <div
                   key={tent.id}
                   style={{
-                    padding: '10px 12px',
-                    borderRadius: '8px',
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-md)',
                     border: '1px solid var(--border-color)',
+                    backgroundColor: 'var(--bg-primary)',
                     display: 'flex',
                     flexWrap: 'wrap',
                     justifyContent: 'space-between',
@@ -444,13 +530,36 @@ export function LezioniPage() {
                   }}
                 >
                   <div>
-                    <strong>{tent.materia}</strong> ·{' '}
+                    <strong style={{ color: 'var(--text-primary)' }}>{tent.materia}</strong> ·{' '}
                     <span>{tent.modalita === 'verifica' ? 'Verifica' : 'Ripasso libero'}</span> ·{' '}
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                    <span
+                      className="mono-code"
+                      style={{ color: 'var(--text-secondary)', fontSize: '0.84rem' }}
+                    >
                       {tent.dataOra}
                     </span>
                   </div>
-                  <span className="subject-tag">
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: '4px 12px',
+                      borderRadius: '999px',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      backgroundColor: tent.corretta
+                        ? 'var(--accent-audio-soft)'
+                        : 'var(--accent-warning-soft)',
+                      border: `1px solid ${
+                        tent.corretta
+                          ? 'var(--accent-audio)'
+                          : 'var(--accent-warning-border)'
+                      }`,
+                      color: tent.corretta
+                        ? 'var(--accent-audio-text)'
+                        : 'var(--accent-warning-text)',
+                    }}
+                  >
                     {tent.corretta
                       ? tent.correttaConTolleranza
                         ? 'Corretta (con tolleranza ortografica)'
@@ -463,26 +572,54 @@ export function LezioniPage() {
           )}
         </section>
 
-        <section className="card" style={{ display: 'grid', gap: '12px' }}>
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-            Schede Didattiche e Piani Personalizzati ({materialiFiglio.length})
-          </h2>
+        <section className="card" style={{ display: 'grid', gap: '14px' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <h2 style={{ margin: 0, fontSize: '1.18rem', color: 'var(--text-primary)' }}>
+              Schede Didattiche e Piani Personalizzati ({materialiFiglio.length})
+            </h2>
+            <span className="value-pill mono-code">{materialiFiglio.length}</span>
+          </div>
 
           {materialiFiglio.length === 0 ? (
-            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+            <div
+              style={{
+                padding: '20px 16px',
+                borderRadius: 'var(--radius-lg)',
+                border: '1px dashed var(--border-strong)',
+                backgroundColor: 'var(--bg-primary)',
+                color: 'var(--text-secondary)',
+                textAlign: 'center',
+              }}
+            >
               Nessuna scheda didattica disponibile al momento per {nomeStudente}.
-            </p>
+            </div>
           ) : (
-            <div style={{ display: 'grid', gap: '10px' }}>
+            <div
+              style={{
+                display: 'grid',
+                gap: '12px',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
+              }}
+            >
               {materialiFiglio.map((mat) => (
                 <article
                   key={mat.id}
                   style={{
-                    padding: '12px',
-                    borderRadius: '8px',
+                    padding: '14px 16px',
+                    borderRadius: 'var(--radius-lg)',
                     border: '1px solid var(--border-color)',
+                    backgroundColor: 'var(--bg-primary)',
                     display: 'grid',
-                    gap: '6px',
+                    gap: '8px',
+                    alignContent: 'start',
                   }}
                 >
                   <div
@@ -494,18 +631,32 @@ export function LezioniPage() {
                     }}
                   >
                     <span className="subject-tag">{mat.materia}</span>
-                    <span className="user-badge">{etichettaVisibilita(mat)}</span>
+                    <span
+                      className="user-badge"
+                      style={{
+                        padding: '2px 10px',
+                        borderRadius: '999px',
+                        backgroundColor: 'var(--bg-card)',
+                        border: '1px solid var(--border-color)',
+                        fontSize: '0.78rem',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {etichettaVisibilita(mat)}
+                    </span>
                   </div>
-                  <strong>{mat.titolo}</strong>
-                  <p style={{ margin: 0 }}>{mat.contenutoSemplificato ?? mat.contenuto}</p>
+                  <strong style={{ color: 'var(--text-primary)' }}>{mat.titolo}</strong>
+                  <p style={{ margin: 0, fontSize: '0.93rem', color: 'var(--text-secondary)' }}>
+                    {mat.contenutoSemplificato ?? mat.contenuto}
+                  </p>
                 </article>
               ))}
             </div>
           )}
         </section>
 
-        <section className="card" style={{ display: 'grid', gap: '10px' }}>
-          <h2 style={{ margin: 0, fontSize: '1.1rem' }}>
+        <section className="card" style={{ display: 'grid', gap: '12px' }}>
+          <h2 style={{ margin: 0, fontSize: '1.14rem', color: 'var(--text-primary)' }}>
             Collega un altro figlio tramite Token
           </h2>
           <form
@@ -526,7 +677,17 @@ export function LezioniPage() {
             </button>
           </form>
           {feedbackFamiglia && (
-            <p aria-live="polite" style={{ margin: 0, fontWeight: 600 }}>
+            <p
+              aria-live="polite"
+              style={{
+                margin: 0,
+                fontWeight: 600,
+                padding: '10px 12px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--bg-primary)',
+                border: '1px solid var(--border-color)',
+              }}
+            >
               {feedbackFamiglia}
             </p>
           )}
@@ -807,14 +968,51 @@ export function LezioniPage() {
     );
 
     return (
-      <div style={{ display: 'grid', gap: '20px' }}>
-        <section className="card" style={{ display: 'grid', gap: '14px' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '8px' }}>
-            <div>
-              <span className="subject-tag">Area Docente · {istitutoAttivo?.nome}</span>
-              <h1 className="page-title" style={{ marginTop: '8px', marginBottom: 0 }}>
-                Gestione Didattica e Adattamento DSA
-              </h1>
+      <div className="page-section">
+        <section
+          className="card"
+          style={{
+            display: 'grid',
+            gap: '16px',
+            backgroundImage:
+              'radial-gradient(circle at top right, var(--accent-primary-soft), transparent 60%)',
+          }}
+        >
+          <div className="page-header" style={{ alignItems: 'flex-start' }}>
+            <div style={{ display: 'grid', gap: '6px' }}>
+              <div>
+                <span className="subject-tag">Area Docente · {istitutoAttivo?.nome}</span>
+              </div>
+              <h1 className="page-title">Gestione Didattica e Adattamento DSA</h1>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+              <span className="value-pill mono-code">
+                {bozzePersonali.length} bozze
+              </span>
+              <span className="score-badge mono-code">
+                {materialiPubblicatiIstituto.length} pubblicate
+              </span>
+              <span className="value-pill mono-code">
+                {gruppiIstituto.length} classi
+              </span>
+              {allerteAttive.length > 0 && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    padding: '4px 12px',
+                    borderRadius: '999px',
+                    backgroundColor: 'var(--accent-warning-soft)',
+                    border: '1px solid var(--accent-warning-border)',
+                    color: 'var(--accent-warning-text)',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {allerteAttive.length} allerte
+                </span>
+              )}
             </div>
           </div>
 
@@ -825,8 +1023,10 @@ export function LezioniPage() {
               flexWrap: 'wrap',
               gap: '10px',
               alignItems: 'center',
-              paddingTop: '8px',
-              borderTop: '1px solid var(--border-color)',
+              padding: '12px 14px',
+              borderRadius: 'var(--radius-lg)',
+              backgroundColor: 'var(--bg-primary)',
+              border: '1px solid var(--border-color)',
             }}
           >
             <label htmlFor="email-secondo-istituto" className="dsa-label">
@@ -839,20 +1039,24 @@ export function LezioniPage() {
               onChange={(e) => setEmailNuovoIstituto(e.target.value)}
               placeholder="nome@panettipitagora.edu.it"
               className="form-input"
-              style={{ flex: '1 1 240px', maxWidth: '340px' }}
+              style={{
+                flex: '1 1 240px',
+                maxWidth: '340px',
+                backgroundColor: 'var(--bg-card)',
+              }}
             />
             <button type="submit" className="btn btn-sm btn-outline">
               Collega Istituto
             </button>
             {messaggioIstituto && (
-              <span aria-live="polite" style={{ fontWeight: 600, fontSize: '0.9rem' }}>
+              <span aria-live="polite" style={{ fontWeight: 600, fontSize: '0.88rem' }}>
                 {messaggioIstituto}
               </span>
             )}
           </form>
         </section>
 
-        <section className="card" style={{ display: 'grid', gap: '14px' }}>
+        <section className="card" style={{ display: 'grid', gap: '16px' }}>
           <div
             style={{
               display: 'flex',
@@ -862,7 +1066,7 @@ export function LezioniPage() {
               gap: '8px',
             }}
           >
-            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+            <h2 style={{ margin: 0, fontSize: '1.18rem', color: 'var(--text-primary)' }}>
               Allerte Difficoltà e Suggerimenti alla Famiglia
             </h2>
             {allerteAttive.length > 0 && (
@@ -883,6 +1087,7 @@ export function LezioniPage() {
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     gap: '10px',
+                    borderLeft: '4px solid var(--accent-warning-border)',
                   }}
                 >
                   <div>
@@ -907,13 +1112,23 @@ export function LezioniPage() {
               ))}
             </div>
           ) : (
-            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
+            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.94rem' }}>
               Nessuna allerta attiva per errori consecutivi. Puoi comunque inviare una nota o un
               suggerimento di ripasso personalizzato a una famiglia qui sotto.
             </p>
           )}
 
-          <form onSubmit={gestisciInvioSuggerimento} style={{ display: 'grid', gap: '10px' }}>
+          <form
+            onSubmit={gestisciInvioSuggerimento}
+            style={{
+              display: 'grid',
+              gap: '12px',
+              padding: '14px',
+              borderRadius: 'var(--radius-lg)',
+              backgroundColor: 'var(--bg-primary)',
+              border: '1px solid var(--border-color)',
+            }}
+          >
             <div className="form-row-2">
               <div style={{ display: 'grid', gap: '6px' }}>
                 <label htmlFor="ripasso-studente" className="dsa-label">
@@ -928,6 +1143,7 @@ export function LezioniPage() {
                   onChange={(e) => setRipassoStudente(e.target.value)}
                   placeholder="Es. Marco Rossi"
                   className="form-input"
+                  style={{ backgroundColor: 'var(--bg-card)' }}
                 />
               </div>
 
@@ -940,6 +1156,7 @@ export function LezioniPage() {
                   value={ripassoMateriaEffettiva}
                   onChange={(e) => setRipassoMateria(e.target.value)}
                   className="form-select"
+                  style={{ backgroundColor: 'var(--bg-card)' }}
                 >
                   {opzioniMaterieRipasso.map((mat) => (
                     <option key={mat} value={mat}>
@@ -962,7 +1179,7 @@ export function LezioniPage() {
                 onChange={(e) => setRipassoMessaggio(e.target.value)}
                 placeholder="Scrivi l'argomento da ripassare e eventuali strumenti compensativi consigliati..."
                 className="form-textarea"
-                style={{ minHeight: '76px' }}
+                style={{ minHeight: '78px', backgroundColor: 'var(--bg-card)' }}
               />
             </div>
 
@@ -989,7 +1206,7 @@ export function LezioniPage() {
               style={{
                 display: 'grid',
                 gap: '8px',
-                paddingTop: '10px',
+                paddingTop: '12px',
                 borderTop: '1px solid var(--border-color)',
               }}
             >
@@ -998,15 +1215,16 @@ export function LezioniPage() {
                 <div
                   key={notifica.id}
                   style={{
-                    padding: '10px 12px',
-                    borderRadius: '8px',
+                    padding: '10px 14px',
+                    borderRadius: 'var(--radius-md)',
                     border: '1px solid var(--border-color)',
+                    backgroundColor: 'var(--bg-primary)',
                     display: 'flex',
                     flexWrap: 'wrap',
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     gap: '8px',
-                    fontSize: '0.92rem',
+                    fontSize: '0.9rem',
                   }}
                 >
                   <div>
@@ -1015,7 +1233,15 @@ export function LezioniPage() {
                   </div>
                   <span
                     style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: '3px 10px',
+                      borderRadius: '999px',
+                      fontSize: '0.78rem',
                       fontWeight: 700,
+                      backgroundColor: notifica.presaVisioneDataOra
+                        ? 'var(--accent-audio-soft)'
+                        : 'var(--bg-surface-2)',
                       color: notifica.presaVisioneDataOra
                         ? 'var(--accent-audio-text)'
                         : 'var(--text-secondary)',
@@ -1040,7 +1266,14 @@ export function LezioniPage() {
         <section
           ref={formMaterialeRef}
           className="card"
-          style={{ display: 'grid', gap: '14px' }}
+          style={{
+            display: 'grid',
+            gap: '16px',
+            boxShadow: idMaterialeInModifica ? 'var(--shadow-md)' : 'var(--shadow-xs)',
+            borderColor: idMaterialeInModifica
+              ? 'var(--accent-primary)'
+              : 'var(--border-color)',
+          }}
         >
           <div
             style={{
@@ -1048,14 +1281,21 @@ export function LezioniPage() {
               flexWrap: 'wrap',
               justifyContent: 'space-between',
               alignItems: 'center',
-              gap: '8px',
+              gap: '10px',
+              paddingBottom: '12px',
+              borderBottom: '1px solid var(--border-color)',
             }}
           >
-            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-              {idMaterialeInModifica
-                ? 'Modifica Scheda Didattica'
-                : 'Crea o Pubblica Materiale Didattico (Visibilità a 3 Livelli)'}
-            </h2>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
+              <h2 style={{ margin: 0, fontSize: '1.18rem', color: 'var(--text-primary)' }}>
+                {idMaterialeInModifica
+                  ? 'Modifica Scheda Didattica'
+                  : 'Crea o Pubblica Materiale Didattico (Visibilità a 3 Livelli)'}
+              </h2>
+              {idMaterialeInModifica && (
+                <span className="subject-tag">Modalità modifica</span>
+              )}
+            </div>
             {idMaterialeInModifica && (
               <button
                 type="button"
@@ -1072,7 +1312,7 @@ export function LezioniPage() {
               evento.preventDefault();
               salvaSchedaDidattica(false);
             }}
-            style={{ display: 'grid', gap: '12px' }}
+            style={{ display: 'grid', gap: '14px' }}
           >
             <div className="form-row-2">
               <div style={{ display: 'grid', gap: '6px' }}>
@@ -1130,22 +1370,41 @@ export function LezioniPage() {
                 className="btn btn-sm btn-audio"
                 onClick={gestisciAnteprimaIA}
                 disabled={!contenutoMateriale.trim()}
+                style={{ borderRadius: '999px', padding: '7px 16px' }}
               >
-                Genera testo semplificato e parole chiave con IA
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
+                </svg>
+                <span>Genera testo semplificato e parole chiave con IA</span>
               </button>
             </div>
 
             {anteprimaSemplificata && (
               <div
                 style={{
-                  padding: '12px',
-                  borderRadius: '8px',
+                  padding: '14px',
+                  borderRadius: 'var(--radius-lg)',
                   backgroundColor: 'var(--accent-audio-soft)',
+                  border: '1px solid var(--accent-audio)',
                   display: 'grid',
-                  gap: '8px',
+                  gap: '10px',
                 }}
               >
-                <label htmlFor="doc-anteprima-semp" className="dsa-label">
+                <label
+                  htmlFor="doc-anteprima-semp"
+                  className="dsa-label"
+                  style={{ color: 'var(--accent-audio-text)' }}
+                >
                   Versione ad alta leggibilità (modificabile):
                 </label>
                 <textarea
@@ -1154,8 +1413,9 @@ export function LezioniPage() {
                   value={anteprimaSemplificata}
                   onChange={(e) => setAnteprimaSemplificata(e.target.value)}
                   className="form-textarea"
+                  style={{ backgroundColor: 'var(--bg-card)' }}
                 />
-                <div className="dsa-group" style={{ flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                   {anteprimaParoleChiave.map((kw) => (
                     <span key={kw} className="keyword-pill">
                       {kw}
@@ -1165,71 +1425,92 @@ export function LezioniPage() {
               </div>
             )}
 
-            <div className="form-row-2">
-              <div style={{ display: 'grid', gap: '6px' }}>
-                <label htmlFor="doc-visibilita-mat" className="dsa-label">
-                  Destinatari (Livello di visibilità)
-                </label>
-                <select
-                  id="doc-visibilita-mat"
-                  value={visibilitaMateriale}
-                  onChange={(e) =>
-                    setVisibilitaMateriale(e.target.value as LivelloVisibilitaMateriale)
-                  }
-                  className="form-select"
-                >
-                  <option value="tutte_classi_materia">
-                    Livello 1: Tutte le mie classi della materia
-                  </option>
-                  <option value="singola_classe">Livello 2: Singola classe</option>
-                  <option value="singolo_studente">
-                    Livello 3: Singolo studente (Piano personalizzato)
-                  </option>
-                </select>
-              </div>
-
-              {visibilitaMateriale !== 'tutte_classi_materia' && (
-                <div style={{ display: 'grid', gap: '6px' }}>
-                  <label htmlFor="doc-destinatario-spec" className="dsa-label">
-                    {visibilitaMateriale === 'singola_classe'
-                      ? 'Nome Classe (es. 2A)'
-                      : 'Nome e Cognome Studente (es. Marco Rossi)'}
-                  </label>
-                  <input
-                    id="doc-destinatario-spec"
-                    type="text"
-                    list={
-                      visibilitaMateriale === 'singolo_studente'
-                        ? 'studenti-istituto-datalist'
-                        : undefined
-                    }
-                    value={destinatarioMateriale}
-                    onChange={(e) => setDestinatarioMateriale(e.target.value)}
-                    placeholder={
-                      visibilitaMateriale === 'singola_classe' ? '2A' : 'Marco Rossi'
-                    }
-                    className="form-input"
-                  />
-                </div>
-              )}
-            </div>
-
-            <label
+            <div
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                minHeight: '44px',
-                cursor: 'pointer',
+                padding: '14px',
+                borderRadius: 'var(--radius-lg)',
+                backgroundColor: 'var(--bg-primary)',
+                border: '1px solid var(--border-color)',
+                display: 'grid',
+                gap: '12px',
               }}
             >
-              <input
-                type="checkbox"
-                checked={condividiInArchivio}
-                onChange={(e) => setCondividiInArchivio(e.target.checked)}
-              />
-              <span>Condividi anche nell&apos;Archivio Pubblico della scuola</span>
-            </label>
+              <div className="form-row-2">
+                <div style={{ display: 'grid', gap: '6px' }}>
+                  <label htmlFor="doc-visibilita-mat" className="dsa-label">
+                    Destinatari (Livello di visibilità)
+                  </label>
+                  <select
+                    id="doc-visibilita-mat"
+                    value={visibilitaMateriale}
+                    onChange={(e) =>
+                      setVisibilitaMateriale(e.target.value as LivelloVisibilitaMateriale)
+                    }
+                    className="form-select"
+                    style={{ backgroundColor: 'var(--bg-card)' }}
+                  >
+                    <option value="tutte_classi_materia">
+                      Livello 1: Tutte le mie classi della materia
+                    </option>
+                    <option value="singola_classe">Livello 2: Singola classe</option>
+                    <option value="singolo_studente">
+                      Livello 3: Singolo studente (Piano personalizzato)
+                    </option>
+                  </select>
+                </div>
+
+                {visibilitaMateriale !== 'tutte_classi_materia' && (
+                  <div style={{ display: 'grid', gap: '6px' }}>
+                    <label htmlFor="doc-destinatario-spec" className="dsa-label">
+                      {visibilitaMateriale === 'singola_classe'
+                        ? 'Nome Classe (es. 2A)'
+                        : 'Nome e Cognome Studente (es. Marco Rossi)'}
+                    </label>
+                    <input
+                      id="doc-destinatario-spec"
+                      type="text"
+                      list={
+                        visibilitaMateriale === 'singolo_studente'
+                          ? 'studenti-istituto-datalist'
+                          : undefined
+                      }
+                      value={destinatarioMateriale}
+                      onChange={(e) => setDestinatarioMateriale(e.target.value)}
+                      placeholder={
+                        visibilitaMateriale === 'singola_classe' ? '2A' : 'Marco Rossi'
+                      }
+                      className="form-input"
+                      style={{ backgroundColor: 'var(--bg-card)' }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  minHeight: '44px',
+                  cursor: 'pointer',
+                  fontSize: '0.93rem',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={condividiInArchivio}
+                  onChange={(e) => setCondividiInArchivio(e.target.checked)}
+                  style={{
+                    width: '18px',
+                    height: '18px',
+                    accentColor: 'var(--accent-primary)',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                />
+                <span>Condividi anche nell&apos;Archivio Pubblico della scuola</span>
+              </label>
+            </div>
 
             {erroreFormMateriale && (
               <div
@@ -1277,284 +1558,427 @@ export function LezioniPage() {
         </section>
 
         <section className="card" style={{ display: 'grid', gap: '14px' }}>
-          <div>
-            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-              Archivio Personale — Bozze Private ({bozzePersonali.length})
-            </h2>
-            <p style={{ margin: '4px 0 0', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-              Visibili solo a te finché non decidi di pubblicarle per classe, studente o archivio.
-            </p>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: '1.18rem', color: 'var(--text-primary)' }}>
+                Archivio Personale — Bozze Private ({bozzePersonali.length})
+              </h2>
+              <p style={{ margin: '4px 0 0', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                Visibili solo a te finché non decidi di pubblicarle per classe, studente o archivio.
+              </p>
+            </div>
+            <span className="value-pill mono-code">{bozzePersonali.length}</span>
           </div>
 
           {bozzePersonali.length === 0 ? (
-            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+            <div
+              style={{
+                padding: '20px 16px',
+                borderRadius: 'var(--radius-lg)',
+                border: '1px dashed var(--border-strong)',
+                backgroundColor: 'var(--bg-primary)',
+                color: 'var(--text-secondary)',
+                textAlign: 'center',
+              }}
+            >
               Nessuna bozza salvata nell&apos;Archivio Personale.
-            </p>
+            </div>
           ) : (
             <div style={{ display: 'grid', gap: '12px' }}>
-              {bozzePersonali.map((mat) => (
-                <article
-                  key={mat.id}
-                  style={{
-                    padding: '14px',
-                    borderRadius: '10px',
-                    border: '1px dashed var(--border-input)',
-                    backgroundColor: 'var(--bg-subtle)',
-                    display: 'grid',
-                    gap: '10px',
-                  }}
-                >
-                  <div
+              {bozzePersonali.map((mat) => {
+                const isInModifica = idMaterialeInModifica === mat.id;
+                return (
+                  <article
+                    key={mat.id}
                     style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '8px',
+                      padding: '16px',
+                      borderRadius: 'var(--radius-lg)',
+                      border: isInModifica
+                        ? '2px solid var(--accent-primary)'
+                        : '1px dashed var(--border-strong)',
+                      backgroundColor: 'var(--bg-subtle)',
+                      display: 'grid',
+                      gap: '10px',
                     }}
                   >
                     <div
                       style={{
                         display: 'flex',
                         flexWrap: 'wrap',
-                        gap: '8px',
+                        justifyContent: 'space-between',
                         alignItems: 'center',
+                        gap: '8px',
                       }}
                     >
-                      <span className="subject-tag">{mat.materia}</span>
-                      <span className="user-badge">Bozza privata</span>
-                      {mat.destinatarioSpecifica && (
-                        <span className="user-badge">
-                          Destinatario previsto: {mat.destinatarioSpecifica}
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: '8px',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <span className="subject-tag">{mat.materia}</span>
+                        <span
+                          className="user-badge"
+                          style={{
+                            padding: '2px 10px',
+                            borderRadius: '999px',
+                            backgroundColor: 'var(--bg-card)',
+                            border: '1px solid var(--border-color)',
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          Bozza privata
+                        </span>
+                        {mat.destinatarioSpecifica && (
+                          <span
+                            className="user-badge"
+                            style={{
+                              padding: '2px 10px',
+                              borderRadius: '999px',
+                              backgroundColor: 'var(--bg-card)',
+                              border: '1px solid var(--border-color)',
+                              fontSize: '0.78rem',
+                              fontWeight: 600,
+                            }}
+                          >
+                            Destinatario previsto: {mat.destinatarioSpecifica}
+                          </span>
+                        )}
+                      </div>
+                      {mat.dataAggiornamento && (
+                        <span
+                          className="mono-code"
+                          style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}
+                        >
+                          Aggiornata: {mat.dataAggiornamento}
                         </span>
                       )}
                     </div>
-                    {mat.dataAggiornamento && (
-                      <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                        Aggiornata: {mat.dataAggiornamento}
-                      </span>
+
+                    <h3 style={{ margin: 0, fontSize: '1.08rem', color: 'var(--text-primary)' }}>
+                      {mat.titolo}
+                    </h3>
+                    <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+                      {mat.contenutoSemplificato ?? mat.contenuto}
+                    </p>
+
+                    {mat.paroleChiave.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {mat.paroleChiave.map((kw) => (
+                          <span key={kw} className="keyword-pill">
+                            {kw}
+                          </span>
+                        ))}
+                      </div>
                     )}
-                  </div>
 
-                  <h3 style={{ margin: 0, fontSize: '1.08rem' }}>{mat.titolo}</h3>
-                  <p style={{ margin: 0 }}>{mat.contenutoSemplificato ?? mat.contenuto}</p>
-
-                  {mat.paroleChiave.length > 0 && (
-                    <div className="dsa-group" style={{ flexWrap: 'wrap' }}>
-                      {mat.paroleChiave.map((kw) => (
-                        <span key={kw} className="keyword-pill">
-                          {kw}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      onClick={() => gestisciPubblicaDaBozza(mat)}
-                    >
-                      Pubblica ora
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      onClick={() => avviaModificaMateriale(mat)}
-                    >
-                      Modifica
-                    </button>
-
-                    {!mat.contenutoSemplificato && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', paddingTop: '4px' }}>
                       <button
                         type="button"
-                        className="btn btn-sm btn-audio"
-                        onClick={() => applicaSemplificazioneAMateriale(mat.id)}
+                        className="btn btn-sm btn-primary"
+                        onClick={() => gestisciPubblicaDaBozza(mat)}
                       >
-                        Semplifica con IA
+                        Pubblica ora
                       </button>
-                    )}
 
-                    {materialeInConfermaElimina === mat.id ? (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-danger"
-                          onClick={() => gestisciEliminaMateriale(mat)}
-                        >
-                          Conferma eliminazione
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline"
-                          onClick={() => setMaterialeInConfermaElimina(null)}
-                        >
-                          Annulla
-                        </button>
-                      </>
-                    ) : (
                       <button
                         type="button"
                         className="btn btn-sm btn-outline"
-                        onClick={() => setMaterialeInConfermaElimina(mat.id)}
+                        onClick={() => avviaModificaMateriale(mat)}
                       >
-                        Elimina
+                        Modifica
                       </button>
-                    )}
-                  </div>
-                </article>
-              ))}
+
+                      {!mat.contenutoSemplificato && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-audio"
+                          onClick={() => applicaSemplificazioneAMateriale(mat.id)}
+                        >
+                          Semplifica con IA
+                        </button>
+                      )}
+
+                      {materialeInConfermaElimina === mat.id ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            onClick={() => gestisciEliminaMateriale(mat)}
+                          >
+                            Conferma eliminazione
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline"
+                            onClick={() => setMaterialeInConfermaElimina(null)}
+                          >
+                            Annulla
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          onClick={() => setMaterialeInConfermaElimina(mat.id)}
+                        >
+                          Elimina
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
 
         <section className="card" style={{ display: 'grid', gap: '14px' }}>
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-            Schede Pubblicate nell&apos;Istituto ({materialiPubblicatiIstituto.length})
-          </h2>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <h2 style={{ margin: 0, fontSize: '1.18rem', color: 'var(--text-primary)' }}>
+              Schede Pubblicate nell&apos;Istituto ({materialiPubblicatiIstituto.length})
+            </h2>
+            <span className="value-pill mono-code">{materialiPubblicatiIstituto.length}</span>
+          </div>
 
           {materialiPubblicatiIstituto.length === 0 ? (
-            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+            <div
+              style={{
+                padding: '20px 16px',
+                borderRadius: 'var(--radius-lg)',
+                border: '1px dashed var(--border-strong)',
+                backgroundColor: 'var(--bg-primary)',
+                color: 'var(--text-secondary)',
+                textAlign: 'center',
+              }}
+            >
               Nessuna scheda pubblicata per questo istituto.
-            </p>
+            </div>
           ) : (
             <div style={{ display: 'grid', gap: '12px' }}>
-              {materialiPubblicatiIstituto.map((mat) => (
-                <article
-                  key={mat.id}
-                  style={{
-                    padding: '14px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-color)',
-                    display: 'grid',
-                    gap: '10px',
-                  }}
-                >
-                  <div
+              {materialiPubblicatiIstituto.map((mat) => {
+                const isInModifica = idMaterialeInModifica === mat.id;
+                return (
+                  <article
+                    key={mat.id}
                     style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '8px',
+                      padding: '16px',
+                      borderRadius: 'var(--radius-lg)',
+                      border: isInModifica
+                        ? '2px solid var(--accent-primary)'
+                        : '1px solid var(--border-color)',
+                      backgroundColor: isInModifica
+                        ? 'var(--accent-primary-soft)'
+                        : 'var(--bg-primary)',
+                      display: 'grid',
+                      gap: '10px',
                     }}
                   >
                     <div
                       style={{
                         display: 'flex',
                         flexWrap: 'wrap',
-                        gap: '8px',
+                        justifyContent: 'space-between',
                         alignItems: 'center',
+                        gap: '8px',
                       }}
                     >
-                      <span className="subject-tag">{mat.materia}</span>
-                      <span className="user-badge">{etichettaVisibilita(mat)}</span>
-                      {mat.pubblico && <span className="user-badge">Archivio Pubblico</span>}
-                      {mat.consigliatoDalDocente && (
-                        <span className="score-badge">Consigliato dal docente</span>
-                      )}
-                    </div>
-                    <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                      {mat.likes} Like
-                      {mat.dataAggiornamento ? ` · ${mat.dataAggiornamento}` : ''}
-                    </span>
-                  </div>
-
-                  <h3 style={{ margin: 0, fontSize: '1.08rem' }}>{mat.titolo}</h3>
-                  <p style={{ margin: 0 }}>{mat.contenutoSemplificato ?? mat.contenuto}</p>
-
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                    {!mat.contenutoSemplificato && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-audio"
-                        onClick={() => applicaSemplificazioneAMateriale(mat.id)}
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: '8px',
+                          alignItems: 'center',
+                        }}
                       >
-                        Semplifica con IA
-                      </button>
-                    )}
+                        <span className="subject-tag">{mat.materia}</span>
+                        <span
+                          className="user-badge"
+                          style={{
+                            padding: '2px 10px',
+                            borderRadius: '999px',
+                            backgroundColor: 'var(--bg-card)',
+                            border: '1px solid var(--border-color)',
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {etichettaVisibilita(mat)}
+                        </span>
+                        {mat.pubblico && (
+                          <span
+                            className="user-badge"
+                            style={{
+                              padding: '2px 10px',
+                              borderRadius: '999px',
+                              backgroundColor: 'var(--bg-card)',
+                              border: '1px solid var(--border-color)',
+                              fontSize: '0.78rem',
+                              fontWeight: 600,
+                            }}
+                          >
+                            Archivio Pubblico
+                          </span>
+                        )}
+                        {mat.consigliatoDalDocente && (
+                          <span className="score-badge">Consigliato dal docente</span>
+                        )}
+                      </div>
+                      <span
+                        className="mono-code"
+                        style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}
+                      >
+                        {mat.likes} Like
+                        {mat.dataAggiornamento ? ` · ${mat.dataAggiornamento}` : ''}
+                      </span>
+                    </div>
 
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      onClick={() => gestisciGeneraQuizDaScheda(mat.id, mat.titolo)}
-                    >
-                      Genera Quiz IA dalla scheda
-                    </button>
+                    <h3 style={{ margin: 0, fontSize: '1.08rem', color: 'var(--text-primary)' }}>
+                      {mat.titolo}
+                    </h3>
+                    <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+                      {mat.contenutoSemplificato ?? mat.contenuto}
+                    </p>
 
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      onClick={() => attivaConsigliatoDocente(mat.id)}
-                    >
-                      {mat.consigliatoDalDocente
-                        ? 'Rimuovi Consigliato'
-                        : 'Segna come Consigliato'}
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      onClick={() => avviaModificaMateriale(mat)}
-                    >
-                      Modifica
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      onClick={() => {
-                        modificaMateriale(mat.id, { isBozza: true, pubblico: false });
-                        setFeedbackDocente(
-                          `Scheda "${mat.titolo}" spostata nell’Archivio Personale.`
-                        );
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                        paddingTop: '8px',
+                        borderTop: '1px solid var(--border-color)',
                       }}
                     >
-                      Sposta in Bozze
-                    </button>
+                      {!mat.contenutoSemplificato && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-audio"
+                          onClick={() => applicaSemplificazioneAMateriale(mat.id)}
+                        >
+                          Semplifica con IA
+                        </button>
+                      )}
 
-                    {materialeInConfermaElimina === mat.id ? (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-danger"
-                          onClick={() => gestisciEliminaMateriale(mat)}
-                        >
-                          Conferma eliminazione
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline"
-                          onClick={() => setMaterialeInConfermaElimina(null)}
-                        >
-                          Annulla
-                        </button>
-                      </>
-                    ) : (
                       <button
                         type="button"
                         className="btn btn-sm btn-outline"
-                        onClick={() => setMaterialeInConfermaElimina(mat.id)}
+                        onClick={() => gestisciGeneraQuizDaScheda(mat.id, mat.titolo)}
                       >
-                        Elimina
+                        Genera Quiz IA dalla scheda
                       </button>
-                    )}
-                  </div>
-                </article>
-              ))}
+
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        onClick={() => attivaConsigliatoDocente(mat.id)}
+                      >
+                        {mat.consigliatoDalDocente
+                          ? 'Rimuovi Consigliato'
+                          : 'Segna come Consigliato'}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        onClick={() => avviaModificaMateriale(mat)}
+                      >
+                        Modifica
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        onClick={() => {
+                          modificaMateriale(mat.id, { isBozza: true, pubblico: false });
+                          setFeedbackDocente(
+                            `Scheda "${mat.titolo}" spostata nell’Archivio Personale.`
+                          );
+                        }}
+                      >
+                        Sposta in Bozze
+                      </button>
+
+                      {materialeInConfermaElimina === mat.id ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            onClick={() => gestisciEliminaMateriale(mat)}
+                          >
+                            Conferma eliminazione
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline"
+                            onClick={() => setMaterialeInConfermaElimina(null)}
+                          >
+                            Annulla
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          onClick={() => setMaterialeInConfermaElimina(mat.id)}
+                        >
+                          Elimina
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
 
-        <section className="card" style={{ display: 'grid', gap: '14px' }}>
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-            Gruppi Classe, Studenti Abilitati e Percorsi DSA ({gruppiIstituto.length})
-          </h2>
+        <section className="card" style={{ display: 'grid', gap: '16px' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <h2 style={{ margin: 0, fontSize: '1.18rem', color: 'var(--text-primary)' }}>
+              Gruppi Classe, Studenti Abilitati e Percorsi DSA ({gruppiIstituto.length})
+            </h2>
+            <span className="value-pill mono-code">{gruppiIstituto.length}</span>
+          </div>
 
           <form
             onSubmit={gestisciCreaClasse}
-            style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '10px',
+              alignItems: 'center',
+              padding: '12px 14px',
+              borderRadius: 'var(--radius-lg)',
+              backgroundColor: 'var(--bg-primary)',
+              border: '1px solid var(--border-color)',
+            }}
           >
             <input
               type="text"
@@ -1564,7 +1988,11 @@ export function LezioniPage() {
               placeholder="Classe (es. 3B)"
               aria-label="Nome nuova classe"
               className="form-input"
-              style={{ flex: '1 1 160px', maxWidth: '220px' }}
+              style={{
+                flex: '1 1 160px',
+                maxWidth: '220px',
+                backgroundColor: 'var(--bg-card)',
+              }}
             />
             <input
               type="text"
@@ -1574,14 +2002,18 @@ export function LezioniPage() {
               placeholder="Materia (es. Scienze)"
               aria-label="Materia nuova classe"
               className="form-input"
-              style={{ flex: '1 1 180px', maxWidth: '240px' }}
+              style={{
+                flex: '1 1 180px',
+                maxWidth: '240px',
+                backgroundColor: 'var(--bg-card)',
+              }}
             />
             <button type="submit" className="btn btn-sm btn-primary">
               Crea Gruppo Classe
             </button>
           </form>
 
-          <div style={{ display: 'grid', gap: '12px' }}>
+          <div style={{ display: 'grid', gap: '14px' }}>
             {gruppiIstituto.map((gruppo) => {
               const sfidaAttiva = haObiettivoCooperativo(istitutoCorrenteId, gruppo.nome);
               const studentiDsa = gruppo.studentiDsa ?? [];
@@ -1590,11 +2022,12 @@ export function LezioniPage() {
                 <div
                   key={gruppo.id}
                   style={{
-                    padding: '14px',
-                    borderRadius: '10px',
+                    padding: '16px',
+                    borderRadius: 'var(--radius-lg)',
                     border: '1px solid var(--border-color)',
+                    backgroundColor: 'var(--bg-primary)',
                     display: 'grid',
-                    gap: '10px',
+                    gap: '12px',
                   }}
                 >
                   <div
@@ -1614,9 +2047,28 @@ export function LezioniPage() {
                         alignItems: 'center',
                       }}
                     >
-                      <strong>Classe {gruppo.nome}</strong>
+                      <strong style={{ fontSize: '1.05rem', color: 'var(--text-primary)' }}>
+                        Classe {gruppo.nome}
+                      </strong>
                       <span className="subject-tag">{gruppo.materia}</span>
-                      <span className="user-badge">
+                      <span
+                        className="user-badge"
+                        style={{
+                          padding: '3px 10px',
+                          borderRadius: '999px',
+                          backgroundColor: sfidaAttiva
+                            ? 'var(--accent-audio-soft)'
+                            : 'var(--bg-card)',
+                          border: `1px solid ${
+                            sfidaAttiva ? 'var(--accent-audio)' : 'var(--border-color)'
+                          }`,
+                          color: sfidaAttiva
+                            ? 'var(--accent-audio-text)'
+                            : 'var(--text-secondary)',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                        }}
+                      >
                         {sfidaAttiva
                           ? 'Sfida cooperativa attiva (2+ DSA)'
                           : 'Percorso individuale'}
@@ -1675,9 +2127,10 @@ export function LezioniPage() {
                               justifyContent: 'space-between',
                               alignItems: 'center',
                               gap: '8px',
-                              padding: '8px 10px',
-                              borderRadius: '8px',
+                              padding: '10px 12px',
+                              borderRadius: 'var(--radius-md)',
                               border: '1px solid var(--border-color)',
+                              backgroundColor: 'var(--bg-card)',
                             }}
                           >
                             <div
@@ -1685,10 +2138,13 @@ export function LezioniPage() {
                                 display: 'flex',
                                 flexWrap: 'wrap',
                                 alignItems: 'center',
-                                gap: '8px',
+                                gap: '10px',
                               }}
                             >
-                              <strong>{studente}</strong>
+                              <span className="avatar-circle sm" aria-hidden="true">
+                                {ottieniIniziali(studente)}
+                              </span>
+                              <strong style={{ color: 'var(--text-primary)' }}>{studente}</strong>
                               {isStudenteDsa && <span className="keyword-pill">DSA</span>}
                             </div>
 
@@ -1724,7 +2180,8 @@ export function LezioniPage() {
                       flexWrap: 'wrap',
                       gap: '10px',
                       alignItems: 'center',
-                      paddingTop: '4px',
+                      paddingTop: '8px',
+                      borderTop: '1px solid var(--border-color)',
                     }}
                   >
                     <input
@@ -1739,16 +2196,21 @@ export function LezioniPage() {
                       placeholder="Nome studente da abilitare..."
                       aria-label={`Aggiungi studente alla classe ${gruppo.nome}`}
                       className="form-input"
-                      style={{ flex: '1 1 200px', maxWidth: '280px' }}
+                      style={{
+                        flex: '1 1 200px',
+                        maxWidth: '280px',
+                        backgroundColor: 'var(--bg-card)',
+                      }}
                     />
 
                     <label
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '6px',
+                        gap: '8px',
                         minHeight: '44px',
                         cursor: 'pointer',
+                        fontSize: '0.9rem',
                       }}
                     >
                       <input
@@ -1760,6 +2222,13 @@ export function LezioniPage() {
                             [gruppo.id]: e.target.checked,
                           }))
                         }
+                        style={{
+                          width: '18px',
+                          height: '18px',
+                          accentColor: 'var(--accent-primary)',
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                        }}
                       />
                       <span>Percorso DSA</span>
                     </label>
@@ -1844,38 +2313,49 @@ export function LezioniPage() {
   );
 
   return (
-    <div style={{ display: 'grid', gap: '20px' }}>
-      <section className="card" style={{ display: 'grid', gap: '14px' }}>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '10px',
-          }}
-        >
-          <div>
-            <span className="subject-tag">
-              Classe {classeStudente} · {istitutoAttivo?.nome}
-            </span>
-            <h1 className="page-title" style={{ marginTop: '8px', marginBottom: 0 }}>
+    <div className="page-section">
+      <section
+        className="card"
+        style={{
+          display: 'grid',
+          gap: '16px',
+          backgroundImage:
+            'radial-gradient(circle at top right, var(--accent-primary-soft), transparent 60%)',
+        }}
+      >
+        <div className="page-header" style={{ alignItems: 'flex-start' }}>
+          <div style={{ display: 'grid', gap: '6px' }}>
+            <div>
+              <span className="subject-tag">
+                Classe {classeStudente} · {istitutoAttivo?.nome}
+              </span>
+            </div>
+            <h1 className="page-title">
               {schedaArchivioPubblico ? 'Archivio Pubblico Condiviso' : 'Le Mie Lezioni'}
             </h1>
             {schedaArchivioPubblico && (
-              <p style={{ margin: '6px 0 0', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+              <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--text-secondary)' }}>
                 Ordinato automaticamente per schede consigliate dal docente e numero di Mi piace.
               </p>
             )}
           </div>
 
-          <div className="dsa-group" role="tablist" aria-label="Sorgente materiali didattici">
+          <div
+            className="role-segmented"
+            role="tablist"
+            aria-label="Sorgente materiali didattici"
+            style={{
+              gridTemplateColumns: 'repeat(2, 1fr)',
+              width: 'min(100%, 360px)',
+            }}
+          >
             <button
               type="button"
               role="tab"
               aria-selected={!schedaArchivioPubblico}
-              className={`btn btn-sm ${!schedaArchivioPubblico ? 'btn-primary' : 'btn-outline'}`}
+              className={`role-pill ${!schedaArchivioPubblico ? 'active' : ''}`}
               onClick={() => setSchedaArchivioPubblico(false)}
+              style={{ fontSize: '0.84rem', padding: '8px 10px' }}
             >
               I miei materiali
             </button>
@@ -1883,8 +2363,9 @@ export function LezioniPage() {
               type="button"
               role="tab"
               aria-selected={schedaArchivioPubblico}
-              className={`btn btn-sm ${schedaArchivioPubblico ? 'btn-primary' : 'btn-outline'}`}
+              className={`role-pill ${schedaArchivioPubblico ? 'active' : ''}`}
               onClick={() => setSchedaArchivioPubblico(true)}
+              style={{ fontSize: '0.84rem', padding: '8px 10px' }}
             >
               Archivio Pubblico
             </button>
@@ -1895,12 +2376,16 @@ export function LezioniPage() {
           style={{
             display: 'flex',
             flexWrap: 'wrap',
-            gap: '8px',
+            gap: '10px',
             alignItems: 'center',
             justifyContent: 'space-between',
           }}
         >
-          <div className="dsa-group" style={{ flexWrap: 'wrap' }} role="group" aria-label="Filtra per materia">
+          <div
+            style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}
+            role="group"
+            aria-label="Filtra per materia"
+          >
             {materieDisponibili.map((mat) => (
               <button
                 key={mat}
@@ -1908,6 +2393,7 @@ export function LezioniPage() {
                 className={`btn btn-sm ${materiaFiltro === mat ? 'btn-primary' : 'btn-outline'}`}
                 aria-pressed={materiaFiltro === mat}
                 onClick={() => setMateriaFiltro(mat)}
+                style={{ borderRadius: '999px', padding: '6px 14px' }}
               >
                 {mat}
               </button>
@@ -1921,13 +2407,29 @@ export function LezioniPage() {
                 alignItems: 'center',
                 gap: '8px',
                 minHeight: '44px',
+                padding: '6px 14px',
+                borderRadius: '999px',
+                backgroundColor: soloConsigliatiDocente
+                  ? 'var(--accent-primary-soft)'
+                  : 'var(--bg-primary)',
+                border: `1px solid ${
+                  soloConsigliatiDocente ? 'var(--accent-primary)' : 'var(--border-color)'
+                }`,
                 cursor: 'pointer',
+                fontSize: '0.88rem',
+                fontWeight: 600,
               }}
             >
               <input
                 type="checkbox"
                 checked={soloConsigliatiDocente}
                 onChange={(e) => setSoloConsigliatiDocente(e.target.checked)}
+                style={{
+                  width: '17px',
+                  height: '17px',
+                  accentColor: 'var(--accent-primary)',
+                  cursor: 'pointer',
+                }}
               />
               <span>Solo consigliati dal docente</span>
             </label>
@@ -1937,12 +2439,21 @@ export function LezioniPage() {
 
       {materialiDisponibili.length === 0 ? (
         <section className="card">
-          <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+          <div
+            style={{
+              padding: '24px 16px',
+              borderRadius: 'var(--radius-lg)',
+              border: '1px dashed var(--border-strong)',
+              backgroundColor: 'var(--bg-primary)',
+              color: 'var(--text-secondary)',
+              textAlign: 'center',
+            }}
+          >
             Nessuna scheda didattica trovata con i filtri selezionati.
-          </p>
+          </div>
         </section>
       ) : (
-        <div style={{ display: 'grid', gap: '16px' }}>
+        <div style={{ display: 'grid', gap: '18px' }}>
           {materialiDisponibili.map((mat) => {
             const haVersioneSemplificata = Boolean(mat.contenutoSemplificato);
             const mostraOriginale = Boolean(versioneOriginalePerId[mat.id]);
@@ -1952,27 +2463,61 @@ export function LezioniPage() {
                 : mat.contenuto;
 
             return (
-              <article key={mat.id} className="card" style={{ display: 'grid', gap: '14px' }}>
+              <article
+                key={mat.id}
+                className="card"
+                style={{
+                  display: 'grid',
+                  gap: '16px',
+                  boxShadow: 'var(--shadow-xs)',
+                }}
+              >
                 <div
                   style={{
                     display: 'flex',
                     flexWrap: 'wrap',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    gap: '8px',
+                    gap: '10px',
+                    paddingBottom: '10px',
+                    borderBottom: '1px solid var(--border-color)',
                   }}
                 >
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: '8px',
+                      alignItems: 'center',
+                    }}
+                  >
                     <span className="subject-tag">{mat.materia}</span>
                     {mat.consigliatoDalDocente && (
                       <span className="score-badge">Consigliato dal docente</span>
                     )}
-                    <span className="user-badge">{etichettaVisibilita(mat)}</span>
+                    <span
+                      className="user-badge"
+                      style={{
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                        backgroundColor: 'var(--bg-primary)',
+                        border: '1px solid var(--border-color)',
+                        fontSize: '0.78rem',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {etichettaVisibilita(mat)}
+                    </span>
                   </div>
 
-                  <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                    {mat.autoreNome}
-                  </span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                    <span className="avatar-circle sm" aria-hidden="true">
+                      {ottieniIniziali(mat.autoreNome)}
+                    </span>
+                    <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                      {mat.autoreNome}
+                    </span>
+                  </div>
                 </div>
 
                 <div
@@ -1984,7 +2529,9 @@ export function LezioniPage() {
                     gap: '10px',
                   }}
                 >
-                  <h2 style={{ margin: 0, fontSize: '1.25rem' }}>{mat.titolo}</h2>
+                  <h2 style={{ margin: 0, fontSize: '1.28rem', color: 'var(--text-primary)' }}>
+                    {mat.titolo}
+                  </h2>
 
                   {haVersioneSemplificata && (
                     <button
@@ -1996,6 +2543,7 @@ export function LezioniPage() {
                           [mat.id]: !prev[mat.id],
                         }))
                       }
+                      style={{ borderRadius: '999px', padding: '6px 14px' }}
                     >
                       {mostraOriginale ? 'Torna al testo semplificato' : 'Mostra testo originale'}
                     </button>
@@ -2010,9 +2558,20 @@ export function LezioniPage() {
                 />
 
                 {mat.paroleChiave.length > 0 && (
-                  <div style={{ display: 'grid', gap: '6px' }}>
-                    <span className="dsa-label">Concetti chiave da ricordare:</span>
-                    <div className="dsa-group" style={{ flexWrap: 'wrap' }}>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gap: '8px',
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-lg)',
+                      backgroundColor: 'var(--bg-primary)',
+                      border: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <span className="dsa-label" style={{ fontSize: '0.86rem' }}>
+                      Concetti chiave da ricordare:
+                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                       {mat.paroleChiave.map((parola) => (
                         <span key={parola} className="keyword-pill">
                           {parola}
@@ -2029,7 +2588,7 @@ export function LezioniPage() {
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     gap: '10px',
-                    paddingTop: '8px',
+                    paddingTop: '10px',
                     borderTop: '1px solid var(--border-color)',
                   }}
                 >
@@ -2038,8 +2597,24 @@ export function LezioniPage() {
                     className={`btn btn-sm ${mat.piaciutoDaMe ? 'btn-primary' : 'btn-outline'}`}
                     aria-pressed={mat.piaciutoDaMe}
                     onClick={() => attivaLikeMateriale(mat.id)}
+                    style={{ borderRadius: '999px', padding: '6px 16px' }}
                   >
-                    {mat.piaciutoDaMe ? 'Ti piace' : 'Mi piace'} ({mat.likes})
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill={mat.piaciutoDaMe ? 'currentColor' : 'none'}
+                      stroke="currentColor"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                    </svg>
+                    <span>
+                      {mat.piaciutoDaMe ? 'Ti piace' : 'Mi piace'} ({mat.likes})
+                    </span>
                   </button>
                 </div>
               </article>
