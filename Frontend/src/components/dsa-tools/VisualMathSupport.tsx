@@ -18,6 +18,8 @@ const SCALE_PRESET: ScalaPreset[] = [
   { id: '-10-10', etichetta: '-10 – +10 (passo 1)', minimo: -10, massimo: 10, passo: 1 },
 ];
 
+const MAX_NODI_VISIBILI = 60;
+
 interface VisualMathSupportProps {
   valoreIniziale?: number;
   minimo?: number;
@@ -36,12 +38,25 @@ export function VisualMathSupport({
   const { supportoNumericoAttivo } = useDsa();
   const selectScalaId = useId();
 
+  const passoSicuro = Number.isFinite(passo) ? Math.max(1, Math.round(passo)) : 1;
+  const minimoSicuro = Number.isFinite(minimo) ? Math.round(minimo) : 0;
+  const massimoSicuro = Number.isFinite(massimo)
+    ? Math.max(minimoSicuro + 1, Math.round(massimo))
+    : Math.max(minimoSicuro + 1, 15);
+  const valoreInizialeSicuro = Number.isFinite(valoreIniziale)
+    ? Math.round(valoreIniziale)
+    : minimoSicuro;
+  const valoreInizialeClamped = Math.max(
+    minimoSicuro,
+    Math.min(valoreInizialeSicuro, massimoSicuro)
+  );
+
   const scalaIniziale: ScalaPreset = {
     id: 'iniziale',
-    etichetta: `${minimo} – ${massimo} (passo ${Math.max(1, passo)})`,
-    minimo,
-    massimo: Math.max(minimo + 1, massimo),
-    passo: Math.max(1, passo),
+    etichetta: `${minimoSicuro} – ${massimoSicuro} (passo ${passoSicuro})`,
+    minimo: minimoSicuro,
+    massimo: massimoSicuro,
+    passo: passoSicuro,
   };
 
   const presetCorrispondente = SCALE_PRESET.find(
@@ -51,16 +66,18 @@ export function VisualMathSupport({
       p.passo === scalaIniziale.passo
   );
 
-  const [scalaSelezionataId, setScalaSelezionataId] = useState<string>(
-    presetCorrispondente?.id ?? 'iniziale'
-  );
+  const idScalaIniziale = presetCorrispondente?.id ?? 'iniziale';
+  const chiaveProps = `${minimoSicuro}|${massimoSicuro}|${passoSicuro}|${valoreInizialeClamped}`;
 
-  const scalaAttiva =
-    SCALE_PRESET.find((p) => p.id === scalaSelezionataId) ?? scalaIniziale;
+  const [prevChiaveProps, setPrevChiaveProps] = useState<string>(chiaveProps);
+  const [scalaSelezionataId, setScalaSelezionataId] = useState<string>(idScalaIniziale);
+  const [numeroSelezionato, setNumeroSelezionato] = useState<number>(valoreInizialeClamped);
 
-  const [numeroSelezionato, setNumeroSelezionato] = useState<number>(() =>
-    Math.max(scalaAttiva.minimo, Math.min(valoreIniziale, scalaAttiva.massimo))
-  );
+  if (prevChiaveProps !== chiaveProps) {
+    setPrevChiaveProps(chiaveProps);
+    setScalaSelezionataId(idScalaIniziale);
+    setNumeroSelezionato(valoreInizialeClamped);
+  }
 
   if (!supportoNumericoAttivo) {
     return null;
@@ -70,8 +87,17 @@ export function VisualMathSupport({
     ? SCALE_PRESET
     : [scalaIniziale, ...SCALE_PRESET];
 
+  const scalaAttiva =
+    opzioniScale.find((p) => p.id === scalaSelezionataId) ?? scalaIniziale;
+
+  const ampiezza = scalaAttiva.massimo - scalaAttiva.minimo;
+  const passoNodi =
+    ampiezza / scalaAttiva.passo > MAX_NODI_VISIBILI
+      ? Math.ceil(ampiezza / MAX_NODI_VISIBILI)
+      : scalaAttiva.passo;
+
   const nodi: number[] = [];
-  for (let v = scalaAttiva.minimo; v <= scalaAttiva.massimo; v += scalaAttiva.passo) {
+  for (let v = scalaAttiva.minimo; v <= scalaAttiva.massimo; v += passoNodi) {
     nodi.push(v);
   }
   if (nodi[nodi.length - 1] !== scalaAttiva.massimo) {
@@ -265,6 +291,7 @@ export function VisualMathSupport({
       </div>
 
       <div
+        role="group"
         aria-label={`Rappresentazione a blocchi: ${isNegativo ? 'meno ' : ''}${numeroCentinaia} centinaia, ${numeroDecine} decine e ${numeroUnita} unità`}
         style={{
           display: 'grid',
@@ -288,6 +315,7 @@ export function VisualMathSupport({
             Blocchi logici
           </span>
           <span className="value-pill mono-code">
+            {isNegativo ? '− ' : ''}
             {numeroCentinaia}C · {numeroDecine}D · {numeroUnita}U
           </span>
         </div>
