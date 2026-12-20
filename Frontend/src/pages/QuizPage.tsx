@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, KeyboardEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useDidattica } from '../context/DidatticaContext';
 import type { EsitoValutazioneQuiz, ModalitaQuiz } from '../context/DidatticaContext';
@@ -39,11 +39,17 @@ function normalizzaNome(valore: string): string {
     .trim()
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[.,;:!?()«»"’']/g, '')
+    .replace(/\s+/g, ' ');
 }
 
 function estraiNumeroDaVoce(testoVocale: string): string {
-  const pulito = testoVocale.trim().toLowerCase();
+  const pulito = testoVocale
+    .trim()
+    .toLowerCase()
+    .replace(/[.,;:!?]+$/, '')
+    .trim();
   const isNegativo = pulito.startsWith('meno ');
   const senzaSegno = isNegativo ? pulito.slice(5).trim() : pulito;
 
@@ -62,7 +68,7 @@ function calcolaScalaNumerica(valoreAtteso?: number): {
   passo: number;
   valoreIniziale: number;
 } {
-  if (typeof valoreAtteso !== 'number' || Number.isNaN(valoreAtteso)) {
+  if (typeof valoreAtteso !== 'number' || !Number.isFinite(valoreAtteso)) {
     return { minimo: 0, massimo: 12, passo: 1, valoreIniziale: 3 };
   }
 
@@ -83,7 +89,7 @@ function calcolaScalaNumerica(valoreAtteso?: number): {
 }
 
 export function QuizPage() {
-  const { ruolo, nomeUtente, istitutoAttivo, materieAttive, figlioAttivo } = useAuth();
+  const { utente, ruolo, nomeUtente, istitutoAttivo, materieAttive, figlioAttivo } = useAuth();
 
   const {
     domandeQuiz,
@@ -109,6 +115,8 @@ export function QuizPage() {
   } = useDsa();
 
   const formDomandaRef = useRef<HTMLElement | null>(null);
+  const tabVerificaRef = useRef<HTMLButtonElement | null>(null);
+  const tabRipassoRef = useRef<HTMLButtonElement | null>(null);
 
   // Stati Studente
   const [modalitaQuiz, setModalitaQuiz] = useState<ModalitaQuiz>('verifica');
@@ -135,6 +143,28 @@ export function QuizPage() {
 
   const istitutoCorrenteId = istitutoAttivo?.id ?? 'ist-salvemini';
 
+  // Sincronizza default e azzera stati pendenti al cambio istituto
+  const [istitutoPrecedente, setIstitutoPrecedente] = useState(istitutoCorrenteId);
+  if (istitutoPrecedente !== istitutoCorrenteId) {
+    setIstitutoPrecedente(istitutoCorrenteId);
+    const primaMateria = materieAttive[0] ?? 'Scienze';
+    setNuovaMateria(primaMateria);
+    setIdDomandaInModifica(null);
+    setDomandaInConfermaElimina(null);
+    setNuovoTipo('chiusa');
+    setNuovoTesto('');
+    setOpzioniDomanda(['', '', '']);
+    setIndiceCorretto(0);
+    setRispostaAttesa('');
+    setValoreNumerico('');
+    setSpiegazione('');
+    setTolleranzaOrtografica(true);
+    setFeedbackDocente('');
+    setErroreDocente('');
+    setMateriaFiltro('Tutte');
+    setAvvisoSupportoMateria(null);
+  }
+
   const etichettaTipoDomanda = (tipo: TipoDomanda): string => {
     if (tipo === 'chiusa') return 'Scelta multipla';
     if (tipo === 'numerica') return 'Calcolo numerico';
@@ -145,12 +175,31 @@ export function QuizPage() {
   // VISTA FAMIGLIA: MONITORAGGIO ESITI E MODALITÀ DI SVOLGIMENTO
   // =========================================================================
   if (ruolo === 'famiglia') {
-    const studenteMonitorato = figlioAttivo;
-    const nomeStudente = studenteMonitorato?.nome ?? 'Marco Rossi';
+    if (!figlioAttivo) {
+      return (
+        <div className="page-section">
+          <section className="card" style={{ display: 'grid', gap: '8px' }}>
+            <div>
+              <span className="subject-tag">Area Famiglia · Riepilogo Quiz</span>
+            </div>
+            <h1 className="page-title">Nessuno studente collegato</h1>
+            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.96rem' }}>
+              Associa il codice token fornito dalla scuola nella sezione Lezioni per consultare
+              esercitazioni, verifiche e punteggi XP.
+            </p>
+          </section>
+        </div>
+      );
+    }
+
+    const nomeStudente = figlioAttivo.nome;
+    const istitutoIdStudente = figlioAttivo.istitutoId;
     const xpFiglio = ottieniXpStudente(nomeStudente);
 
     const tentativiFiglio = storicoTentativi.filter(
-      (t) => normalizzaNome(t.studenteNome) === normalizzaNome(nomeStudente)
+      (t) =>
+        normalizzaNome(t.studenteNome) === normalizzaNome(nomeStudente) &&
+        (!t.istitutoId || t.istitutoId === istitutoIdStudente)
     );
 
     const risposteCorrette = tentativiFiglio.filter((t) => t.corretta).length;
@@ -446,7 +495,7 @@ export function QuizPage() {
   // VISTA DOCENTE: CREAZIONE, MODIFICA, ELIMINAZIONE E ALLERTE PER STUDENTE
   // =========================================================================
   if (ruolo === 'docente') {
-    const allerteAttive = ottieniStudentiConAllerta();
+    const allerteAttive = ottieniStudentiConAllerta(istitutoCorrenteId);
 
     const materieDocenteDisponibili =
       materieAttive.length > 0
@@ -1002,6 +1051,7 @@ export function QuizPage() {
                   <input
                     id="quiz-valore-numerico"
                     type="text"
+                    inputMode="decimal"
                     required
                     value={valoreNumerico}
                     onChange={(e) => setValoreNumerico(e.target.value)}
@@ -1255,7 +1305,10 @@ export function QuizPage() {
   // =========================================================================
   // VISTA STUDENTE: QUIZ INCLUSIVI, DETTATURA VOCALE E LINEA DEI NUMERI
   // =========================================================================
-  const classeStudente = figlioAttivo?.classe ?? '2A';
+  const classeStudente =
+    utente?.classe?.trim().toUpperCase() ||
+    figlioAttivo?.classe?.trim().toUpperCase() ||
+    '2A';
   const xpStudente = ottieniXpStudente(nomeUtente);
   const badgeStudente = ottieniBadgeStudente(nomeUtente);
   const obiettivoCooperativo = ottieniObiettivoClasse(istitutoCorrenteId, classeStudente);
@@ -1264,8 +1317,12 @@ export function QuizPage() {
     new Set(['Tutte', ...materieAttive, ...domandeQuiz.map((d) => d.materia)])
   );
 
+  const materiaFiltroEffettiva = materieDisponibili.includes(materiaFiltro)
+    ? materiaFiltro
+    : 'Tutte';
+
   const domandeFiltrate = domandeQuiz.filter(
-    (d) => materiaFiltro === 'Tutte' || d.materia === materiaFiltro
+    (d) => materiaFiltroEffettiva === 'Tutte' || d.materia === materiaFiltroEffettiva
   );
 
   const percentualeObiettivoClasse = obiettivoCooperativo
@@ -1276,6 +1333,28 @@ export function QuizPage() {
         )
       )
     : 0;
+
+  const cambiaModalitaQuiz = (nuovaModalita: ModalitaQuiz) => {
+    setModalitaQuiz(nuovaModalita);
+    if (nuovaModalita === 'ripasso') {
+      setAvvisoSupportoMateria(null);
+    }
+  };
+
+  const gestisciFrecceModalita = (
+    evento: KeyboardEvent<HTMLButtonElement>,
+    prossimaModalita: ModalitaQuiz
+  ) => {
+    if (evento.key === 'ArrowLeft' || evento.key === 'ArrowRight') {
+      evento.preventDefault();
+      cambiaModalitaQuiz(prossimaModalita);
+      if (prossimaModalita === 'verifica') {
+        tabVerificaRef.current?.focus();
+      } else {
+        tabRipassoRef.current?.focus();
+      }
+    }
+  };
 
   const aggiornaRisposta = (domandaId: string, valore: string) => {
     setRisposteInserite((prev) => ({
@@ -1300,6 +1379,8 @@ export function QuizPage() {
 
   const gestisciVerificaRisposta = (domanda: DomandaQuiz) => {
     const rispostaAttuale = risposteInserite[domanda.id] ?? '';
+    if (rispostaAttuale.trim().length === 0) return;
+
     const esito = valutaRispostaQuiz(domanda.id, rispostaAttuale);
 
     setEsitiDomande((prev) => ({
@@ -1308,6 +1389,7 @@ export function QuizPage() {
     }));
 
     const { allertaAttivata } = registraTentativoQuiz({
+      istitutoId: istitutoCorrenteId,
       studenteNome: nomeUtente,
       materia: domanda.materia,
       domandaId: domanda.id,
@@ -1343,7 +1425,9 @@ export function QuizPage() {
         ...prev,
         [domanda.id]: messaggioXp,
       }));
-      setAvvisoSupportoMateria(null);
+      if (avvisoSupportoMateria === domanda.materia) {
+        setAvvisoSupportoMateria(null);
+      }
     } else {
       setXpFeedbackPerDomanda((prev) => {
         const copia = { ...prev };
@@ -1356,10 +1440,15 @@ export function QuizPage() {
     }
   };
 
+  const avvisoPertinente =
+    Boolean(avvisoSupportoMateria) &&
+    (materiaFiltroEffettiva === 'Tutte' || avvisoSupportoMateria === materiaFiltroEffettiva);
+
   const mostraBannerSupporto =
     modalitaQuiz === 'verifica' &&
-    (Boolean(avvisoSupportoMateria) ||
-      (materiaFiltro !== 'Tutte' && verificaAllertaErrori(materiaFiltro, nomeUtente)));
+    (avvisoPertinente ||
+      (materiaFiltroEffettiva !== 'Tutte' &&
+        verificaAllertaErrori(materiaFiltroEffettiva, nomeUtente)));
 
   return (
     <div className="page-section">
@@ -1390,25 +1479,28 @@ export function QuizPage() {
             }}
           >
             <button
+              ref={tabVerificaRef}
               type="button"
               role="tab"
               aria-selected={modalitaQuiz === 'verifica'}
+              tabIndex={modalitaQuiz === 'verifica' ? 0 : -1}
               className={`role-pill ${modalitaQuiz === 'verifica' ? 'active' : ''}`}
-              onClick={() => setModalitaQuiz('verifica')}
+              onClick={() => cambiaModalitaQuiz('verifica')}
+              onKeyDown={(e) => gestisciFrecceModalita(e, 'ripasso')}
               style={{ fontSize: '0.84rem', padding: '8px 10px' }}
             >
               Verifica (+20 XP)
             </button>
 
             <button
+              ref={tabRipassoRef}
               type="button"
               role="tab"
               aria-selected={modalitaQuiz === 'ripasso'}
+              tabIndex={modalitaQuiz === 'ripasso' ? 0 : -1}
               className={`role-pill ${modalitaQuiz === 'ripasso' ? 'active' : ''}`}
-              onClick={() => {
-                setModalitaQuiz('ripasso');
-                setAvvisoSupportoMateria(null);
-              }}
+              onClick={() => cambiaModalitaQuiz('ripasso')}
+              onKeyDown={(e) => gestisciFrecceModalita(e, 'verifica')}
               style={{ fontSize: '0.84rem', padding: '8px 10px' }}
             >
               Ripasso Libero (+10 XP)
@@ -1518,8 +1610,8 @@ export function QuizPage() {
               <button
                 key={mat}
                 type="button"
-                className={`btn btn-sm ${materiaFiltro === mat ? 'btn-primary' : 'btn-outline'}`}
-                aria-pressed={materiaFiltro === mat}
+                className={`btn btn-sm ${materiaFiltroEffettiva === mat ? 'btn-primary' : 'btn-outline'}`}
+                aria-pressed={materiaFiltroEffettiva === mat}
                 onClick={() => setMateriaFiltro(mat)}
                 style={{ borderRadius: '999px', padding: '6px 14px' }}
               >
@@ -1577,18 +1669,17 @@ export function QuizPage() {
           <strong>Piccola pausa di supporto:</strong>
           <p style={{ margin: 0 }}>
             Hai incontrato qualche difficoltà consecutiva in{' '}
-            <strong>{avvisoSupportoMateria ?? materiaFiltro}</strong>. Puoi passare al{' '}
-            <strong>Ripasso Libero</strong> per provare senza pressione oppure ascoltare la
-            spiegazione con la sintesi vocale.
+            <strong>
+              {avvisoPertinente ? avvisoSupportoMateria : materiaFiltroEffettiva}
+            </strong>
+            . Puoi passare al <strong>Ripasso Libero</strong> per provare senza pressione oppure
+            ascoltare la spiegazione con la sintesi vocale.
           </p>
           <div>
             <button
               type="button"
               className="btn btn-sm btn-primary"
-              onClick={() => {
-                setModalitaQuiz('ripasso');
-                setAvvisoSupportoMateria(null);
-              }}
+              onClick={() => cambiaModalitaQuiz('ripasso')}
             >
               Passa a Ripasso Libero
             </button>
@@ -1714,6 +1805,7 @@ export function QuizPage() {
 
                 {mostraAiutoMatematico && (
                   <VisualMathSupport
+                    key={`math-${domanda.id}`}
                     valoreIniziale={scalaNumerica.valoreIniziale}
                     minimo={scalaNumerica.minimo}
                     massimo={scalaNumerica.massimo}
