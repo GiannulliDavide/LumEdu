@@ -1,6 +1,14 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ReactNode } from 'react';
-import type { TemaDsa } from '../types/models';
+import type { TemaDsa, TipoFontDsa } from '../types/models';
 
 export type TipoStrumentoDsa = 'tts' | 'righello' | 'dettatura' | 'altro';
 
@@ -12,6 +20,7 @@ export interface ContatoriStrumentiDsa {
 
 export interface ImpostazioniDsaVisive {
   tema: TemaDsa;
+  tipoFont?: TipoFontDsa;
   dimensioneTesto: number;
   spaziaturaLettere: number;
   spaziaturaParole: number;
@@ -21,6 +30,7 @@ export interface ImpostazioniDsaVisive {
   supportoNumericoAttivo: boolean;
   tolleranzaOrtografica: boolean;
   sintesiVocaleAutomatica: boolean;
+  dettaturaAttiva?: boolean;
 }
 
 export type OverrideDsaQuizLocale = Partial<ImpostazioniDsaVisive>;
@@ -34,6 +44,10 @@ export interface EsitoOnboardingQuiz {
   risposteCorrette: number;
   totaleDomande: number;
   supportiSuggeriti: string[];
+  risposte?: Record<string, string | number>;
+  motivazioni?: string[];
+  suggerisciDettatura?: boolean;
+  configurazioneConsigliata?: OverrideDsaQuizLocale;
 }
 
 export interface PreferenzeInizialiDsa {
@@ -45,6 +59,8 @@ export interface PreferenzeInizialiDsa {
   tolleranzaOrtografica?: boolean;
   preferenzaAudio?: boolean;
   bordiAltoContrasto?: boolean;
+  tipoFont?: TipoFontDsa;
+  dettaturaAttiva?: boolean;
   dimensioneTesto?: number;
   spaziaturaLettere?: number;
   spaziaturaParole?: number;
@@ -53,6 +69,8 @@ export interface PreferenzeInizialiDsa {
 }
 
 interface ConfigDsaSalvata extends ImpostazioniDsaVisive {
+  tipoFont: TipoFontDsa;
+  dettaturaAttiva: boolean;
   sessioniConsecutiveDsa: number;
   ultimaDataSessione: string | null;
   utilizziStrumenti: ContatoriStrumentiDsa;
@@ -63,6 +81,8 @@ interface ConfigDsaSalvata extends ImpostazioniDsaVisive {
 interface DsaContextType {
   tema: TemaDsa;
   setTema: (t: TemaDsa) => void;
+  tipoFont: TipoFontDsa;
+  setTipoFont: (f: TipoFontDsa) => void;
   dimensioneTesto: number;
   setDimensioneTesto: (v: number) => void;
   spaziaturaLettere: number;
@@ -81,6 +101,8 @@ interface DsaContextType {
   setTolleranzaOrtografica: (v: boolean) => void;
   sintesiVocaleAutomatica: boolean;
   setSintesiVocaleAutomatica: (v: boolean) => void;
+  dettaturaAttiva: boolean;
+  setDettaturaAttiva: (v: boolean) => void;
   configGlobale: ImpostazioniDsaVisive;
   overrideLocale: OverrideDsaQuizLocale | null;
   haOverrideLocale: boolean;
@@ -100,12 +122,15 @@ interface DsaContextType {
   esitoOnboarding: EsitoOnboardingQuiz | null;
   applicaConfigurazioneIniziale: (preferenze: PreferenzeInizialiDsa) => void;
   ripristinaOnboarding: () => void;
+  utenteDsaAttivoId: string | null;
+  impostaUtenteDsaAttivo: (utenteId: string | null, onboardingFallback?: boolean) => void;
 }
 
 const CHIAVE_CONFIG_DSA = 'lumedu_config_dsa';
 
 const CONFIG_DEFAULT: ConfigDsaSalvata = {
   tema: 'crema',
+  tipoFont: 'sans',
   dimensioneTesto: 16.5,
   spaziaturaLettere: 0.03,
   spaziaturaParole: 0.08,
@@ -115,6 +140,7 @@ const CONFIG_DEFAULT: ConfigDsaSalvata = {
   supportoNumericoAttivo: true,
   tolleranzaOrtografica: true,
   sintesiVocaleAutomatica: false,
+  dettaturaAttiva: false,
   sessioniConsecutiveDsa: 0,
   ultimaDataSessione: null,
   utilizziStrumenti: {
@@ -128,8 +154,16 @@ const CONFIG_DEFAULT: ConfigDsaSalvata = {
 
 const DsaContext = createContext<DsaContextType | undefined>(undefined);
 
+function calcolaChiaveStorage(utenteId: string | null): string {
+  return utenteId ? `${CHIAVE_CONFIG_DSA}_${utenteId}` : CHIAVE_CONFIG_DSA;
+}
+
 function isTemaValido(valore: unknown): valore is TemaDsa {
   return valore === 'crema' || valore === 'azzurro' || valore === 'grigio';
+}
+
+function isTipoFontValido(valore: unknown): valore is TipoFontDsa {
+  return valore === 'sans' || valore === 'mono';
 }
 
 function isNumeroValido(valore: unknown, min: number, max: number): valore is number {
@@ -140,32 +174,6 @@ function isRecord(valore: unknown): valore is Record<string, unknown> {
   return typeof valore === 'object' && valore !== null && !Array.isArray(valore);
 }
 
-function parseEsitoOnboarding(raw: unknown): EsitoOnboardingQuiz | null {
-  if (!isRecord(raw)) return null;
-  if (typeof raw.completatoIl !== 'string') return null;
-  if (!isNumeroValido(raw.punteggioLettura, 0, 100)) return null;
-  if (!isNumeroValido(raw.punteggioCalcolo, 0, 100)) return null;
-  if (!isNumeroValido(raw.tempoMedioRispostaSec, 0, 3600)) return null;
-  if (!isNumeroValido(raw.erroriOrtograficiRilevati, 0, 1000)) return null;
-  if (!isNumeroValido(raw.risposteCorrette, 0, 100)) return null;
-  if (!isNumeroValido(raw.totaleDomande, 1, 100)) return null;
-
-  const supportiSuggeriti = Array.isArray(raw.supportiSuggeriti)
-    ? raw.supportiSuggeriti.filter((voce): voce is string => typeof voce === 'string')
-    : [];
-
-  return {
-    completatoIl: raw.completatoIl,
-    punteggioLettura: raw.punteggioLettura,
-    punteggioCalcolo: raw.punteggioCalcolo,
-    tempoMedioRispostaSec: raw.tempoMedioRispostaSec,
-    erroriOrtograficiRilevati: Math.floor(raw.erroriOrtograficiRilevati),
-    risposteCorrette: Math.floor(raw.risposteCorrette),
-    totaleDomande: Math.floor(raw.totaleDomande),
-    supportiSuggeriti,
-  };
-}
-
 function pulisciOverride(
   override: OverrideDsaQuizLocale | null
 ): OverrideDsaQuizLocale | null {
@@ -174,6 +182,9 @@ function pulisciOverride(
 
   if (isTemaValido(override.tema)) {
     pulito.tema = override.tema;
+  }
+  if (isTipoFontValido(override.tipoFont)) {
+    pulito.tipoFont = override.tipoFont;
   }
   if (isNumeroValido(override.dimensioneTesto, 15, 24)) {
     pulito.dimensioneTesto = override.dimensioneTesto;
@@ -202,8 +213,65 @@ function pulisciOverride(
   if (typeof override.sintesiVocaleAutomatica === 'boolean') {
     pulito.sintesiVocaleAutomatica = override.sintesiVocaleAutomatica;
   }
+  if (typeof override.dettaturaAttiva === 'boolean') {
+    pulito.dettaturaAttiva = override.dettaturaAttiva;
+  }
 
   return Object.keys(pulito).length > 0 ? pulito : null;
+}
+
+function parseEsitoOnboarding(raw: unknown): EsitoOnboardingQuiz | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.completatoIl !== 'string') return null;
+  if (!isNumeroValido(raw.punteggioLettura, 0, 100)) return null;
+  if (!isNumeroValido(raw.punteggioCalcolo, 0, 100)) return null;
+  if (!isNumeroValido(raw.tempoMedioRispostaSec, 0, 3600)) return null;
+  if (!isNumeroValido(raw.erroriOrtograficiRilevati, 0, 1000)) return null;
+  if (!isNumeroValido(raw.risposteCorrette, 0, 100)) return null;
+  if (!isNumeroValido(raw.totaleDomande, 1, 100)) return null;
+
+  const supportiSuggeriti = Array.isArray(raw.supportiSuggeriti)
+    ? raw.supportiSuggeriti.filter((voce): voce is string => typeof voce === 'string')
+    : [];
+
+  const motivazioni = Array.isArray(raw.motivazioni)
+    ? raw.motivazioni.filter((voce): voce is string => typeof voce === 'string')
+    : undefined;
+
+  let risposte: Record<string, string | number> | undefined;
+  if (isRecord(raw.risposte)) {
+    const mappaPulita: Record<string, string | number> = {};
+    for (const [chiave, valore] of Object.entries(raw.risposte)) {
+      if (
+        typeof valore === 'string' ||
+        (typeof valore === 'number' && Number.isFinite(valore))
+      ) {
+        mappaPulita[chiave] = valore;
+      }
+    }
+    risposte = mappaPulita;
+  }
+
+  const configurazioneConsigliata = isRecord(raw.configurazioneConsigliata)
+    ? pulisciOverride(raw.configurazioneConsigliata as OverrideDsaQuizLocale) ?? undefined
+    : undefined;
+
+  return {
+    completatoIl: raw.completatoIl,
+    punteggioLettura: raw.punteggioLettura,
+    punteggioCalcolo: raw.punteggioCalcolo,
+    tempoMedioRispostaSec: raw.tempoMedioRispostaSec,
+    erroriOrtograficiRilevati: Math.floor(raw.erroriOrtograficiRilevati),
+    risposteCorrette: Math.floor(raw.risposteCorrette),
+    totaleDomande: Math.floor(raw.totaleDomande),
+    supportiSuggeriti,
+    ...(risposte ? { risposte } : {}),
+    ...(motivazioni ? { motivazioni } : {}),
+    ...(typeof raw.suggerisciDettatura === 'boolean'
+      ? { suggerisciDettatura: raw.suggerisciDettatura }
+      : {}),
+    ...(configurazioneConsigliata ? { configurazioneConsigliata } : {}),
+  };
 }
 
 function applicaOverrideSuConfig(
@@ -214,6 +282,7 @@ function applicaOverrideSuConfig(
   return {
     ...base,
     tema: override.tema ?? base.tema,
+    tipoFont: override.tipoFont ?? base.tipoFont,
     dimensioneTesto: override.dimensioneTesto ?? base.dimensioneTesto,
     spaziaturaLettere: override.spaziaturaLettere ?? base.spaziaturaLettere,
     spaziaturaParole: override.spaziaturaParole ?? base.spaziaturaParole,
@@ -226,6 +295,7 @@ function applicaOverrideSuConfig(
       override.tolleranzaOrtografica ?? base.tolleranzaOrtografica,
     sintesiVocaleAutomatica:
       override.sintesiVocaleAutomatica ?? base.sintesiVocaleAutomatica,
+    dettaturaAttiva: override.dettaturaAttiva ?? base.dettaturaAttiva,
   };
 }
 
@@ -248,55 +318,68 @@ function differenzaGiorniCalendario(dataInizio: string, dataFine: string): numbe
   return Math.round((utcFine - utcInizio) / 86_400_000);
 }
 
-function caricaConfigIniziale(): ConfigDsaSalvata {
-  if (typeof window === 'undefined') return CONFIG_DEFAULT;
+function caricaConfigIniziale(
+  chiaveStorage: string = CHIAVE_CONFIG_DSA,
+  onboardingFallback?: boolean
+): ConfigDsaSalvata {
+  const baseDefault: ConfigDsaSalvata =
+    typeof onboardingFallback === 'boolean'
+      ? { ...CONFIG_DEFAULT, onboardingCompletato: onboardingFallback }
+      : CONFIG_DEFAULT;
+
+  if (typeof window === 'undefined') return baseDefault;
 
   try {
-    const salvate = window.localStorage.getItem(CHIAVE_CONFIG_DSA);
-    if (!salvate) return CONFIG_DEFAULT;
+    const salvate = window.localStorage.getItem(chiaveStorage);
+    if (!salvate) return baseDefault;
 
     const parsed: unknown = JSON.parse(salvate);
-    if (!isRecord(parsed)) return CONFIG_DEFAULT;
+    if (!isRecord(parsed)) return baseDefault;
 
     const utilizziRaw = isRecord(parsed.utilizziStrumenti) ? parsed.utilizziStrumenti : {};
 
     return {
-      tema: isTemaValido(parsed.tema) ? parsed.tema : CONFIG_DEFAULT.tema,
+      tema: isTemaValido(parsed.tema) ? parsed.tema : baseDefault.tema,
+      tipoFont: isTipoFontValido(parsed.tipoFont) ? parsed.tipoFont : baseDefault.tipoFont,
       dimensioneTesto: isNumeroValido(parsed.dimensioneTesto, 15, 24)
         ? parsed.dimensioneTesto
-        : CONFIG_DEFAULT.dimensioneTesto,
+        : baseDefault.dimensioneTesto,
       spaziaturaLettere: isNumeroValido(parsed.spaziaturaLettere, 0, 0.4)
         ? parsed.spaziaturaLettere
-        : CONFIG_DEFAULT.spaziaturaLettere,
+        : baseDefault.spaziaturaLettere,
       spaziaturaParole: isNumeroValido(parsed.spaziaturaParole, 0, 0.8)
         ? parsed.spaziaturaParole
-        : CONFIG_DEFAULT.spaziaturaParole,
+        : baseDefault.spaziaturaParole,
       interlinea: isNumeroValido(parsed.interlinea, 1.0, 3.0)
         ? parsed.interlinea
-        : CONFIG_DEFAULT.interlinea,
+        : baseDefault.interlinea,
       righelloAttivo:
         typeof parsed.righelloAttivo === 'boolean'
           ? parsed.righelloAttivo
-          : CONFIG_DEFAULT.righelloAttivo,
+          : baseDefault.righelloAttivo,
       bordiAltoContrasto:
         typeof parsed.bordiAltoContrasto === 'boolean'
           ? parsed.bordiAltoContrasto
-          : CONFIG_DEFAULT.bordiAltoContrasto,
+          : baseDefault.bordiAltoContrasto,
       supportoNumericoAttivo:
         typeof parsed.supportoNumericoAttivo === 'boolean'
           ? parsed.supportoNumericoAttivo
-          : CONFIG_DEFAULT.supportoNumericoAttivo,
+          : baseDefault.supportoNumericoAttivo,
       tolleranzaOrtografica:
         typeof parsed.tolleranzaOrtografica === 'boolean'
           ? parsed.tolleranzaOrtografica
-          : CONFIG_DEFAULT.tolleranzaOrtografica,
+          : baseDefault.tolleranzaOrtografica,
       sintesiVocaleAutomatica:
         typeof parsed.sintesiVocaleAutomatica === 'boolean'
           ? parsed.sintesiVocaleAutomatica
-          : CONFIG_DEFAULT.sintesiVocaleAutomatica,
+          : baseDefault.sintesiVocaleAutomatica,
+      dettaturaAttiva:
+        typeof parsed.dettaturaAttiva === 'boolean'
+          ? parsed.dettaturaAttiva
+          : baseDefault.dettaturaAttiva,
       sessioniConsecutiveDsa: isNumeroValido(parsed.sessioniConsecutiveDsa, 0, 10000)
         ? Math.floor(parsed.sessioniConsecutiveDsa)
-        : CONFIG_DEFAULT.sessioniConsecutiveDsa,
+        : baseDefault.sessioniConsecutiveDsa,
       ultimaDataSessione:
         typeof parsed.ultimaDataSessione === 'string' &&
         /^\d{4}-\d{2}-\d{2}$/.test(parsed.ultimaDataSessione)
@@ -316,11 +399,11 @@ function caricaConfigIniziale(): ConfigDsaSalvata {
       onboardingCompletato:
         typeof parsed.onboardingCompletato === 'boolean'
           ? parsed.onboardingCompletato
-          : CONFIG_DEFAULT.onboardingCompletato,
+          : baseDefault.onboardingCompletato,
       esitoOnboarding: parseEsitoOnboarding(parsed.esitoOnboarding),
     };
   } catch {
-    return CONFIG_DEFAULT;
+    return baseDefault;
   }
 }
 
@@ -387,13 +470,19 @@ function selezionaVoceItaliana(voci: SpeechSynthesisVoice[]): SpeechSynthesisVoi
 }
 
 export function DsaProvider({ children }: { children: ReactNode }) {
-  const [config, setConfig] = useState<ConfigDsaSalvata>(caricaConfigIniziale);
+  const [utenteDsaAttivoId, setUtenteDsaAttivoId] = useState<string | null>(null);
+  const [config, setConfig] = useState<ConfigDsaSalvata>(() =>
+    caricaConfigIniziale(CHIAVE_CONFIG_DSA)
+  );
   const [overrideLocale, setOverrideLocale] = useState<OverrideDsaQuizLocale | null>(null);
   const [testoInLetturaId, setTestoInLetturaId] = useState<string | null>(null);
   const [indiceParolaAttiva, setIndiceParolaAttiva] = useState<number>(-1);
 
+  const utenteDsaAttivoIdRef = useRef<string | null>(null);
   const vociRef = useRef<SpeechSynthesisVoice[]>([]);
   const letturaTokenRef = useRef(0);
+
+  const chiaveStorage = calcolaChiaveStorage(utenteDsaAttivoId);
 
   const configEffettiva = useMemo(
     () => applicaOverrideSuConfig(config, overrideLocale),
@@ -403,6 +492,7 @@ export function DsaProvider({ children }: { children: ReactNode }) {
   const configGlobale = useMemo<ImpostazioniDsaVisive>(
     () => ({
       tema: config.tema,
+      tipoFont: config.tipoFont,
       dimensioneTesto: config.dimensioneTesto,
       spaziaturaLettere: config.spaziaturaLettere,
       spaziaturaParole: config.spaziaturaParole,
@@ -412,9 +502,11 @@ export function DsaProvider({ children }: { children: ReactNode }) {
       supportoNumericoAttivo: config.supportoNumericoAttivo,
       tolleranzaOrtografica: config.tolleranzaOrtografica,
       sintesiVocaleAutomatica: config.sintesiVocaleAutomatica,
+      dettaturaAttiva: config.dettaturaAttiva,
     }),
     [
       config.tema,
+      config.tipoFont,
       config.dimensioneTesto,
       config.spaziaturaLettere,
       config.spaziaturaParole,
@@ -424,12 +516,23 @@ export function DsaProvider({ children }: { children: ReactNode }) {
       config.supportoNumericoAttivo,
       config.tolleranzaOrtografica,
       config.sintesiVocaleAutomatica,
+      config.dettaturaAttiva,
     ]
   );
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', configEffettiva.tema);
   }, [configEffettiva.tema]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-font', configEffettiva.tipoFont);
+    document.documentElement.style.setProperty(
+      '--dsa-font-family',
+      configEffettiva.tipoFont === 'mono'
+        ? '"Courier New", Consolas, monospace'
+        : 'Verdana, Arial, Helvetica, sans-serif'
+    );
+  }, [configEffettiva.tipoFont]);
 
   useEffect(() => {
     if (configEffettiva.bordiAltoContrasto) {
@@ -467,14 +570,14 @@ export function DsaProvider({ children }: { children: ReactNode }) {
     );
   }, [configEffettiva.interlinea]);
 
-  // Persiste solo la configurazione globale, mai gli override locali del singolo quiz
+  // Persiste solo la configurazione globale dell'utente attivo, mai gli override locali del quiz
   useEffect(() => {
     try {
-      window.localStorage.setItem(CHIAVE_CONFIG_DSA, JSON.stringify(config));
+      window.localStorage.setItem(chiaveStorage, JSON.stringify(config));
     } catch {
       // Ignora eventuali limiti di quota dello storage locale
     }
-  }, [config]);
+  }, [chiaveStorage, config]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -493,8 +596,38 @@ export function DsaProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const fermaLettura = useCallback(() => {
+    letturaTokenRef.current += 1;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setTestoInLetturaId(null);
+    setIndiceParolaAttiva(-1);
+  }, []);
+
+  const impostaUtenteDsaAttivo = useCallback(
+    (utenteId: string | null, onboardingFallback?: boolean) => {
+      const idNormalizzato = utenteId && utenteId.trim() ? utenteId.trim() : null;
+      if (utenteDsaAttivoIdRef.current === idNormalizzato) return;
+
+      utenteDsaAttivoIdRef.current = idNormalizzato;
+      fermaLettura();
+      setOverrideLocale(null);
+      setUtenteDsaAttivoId(idNormalizzato);
+
+      const nuovaChiave = calcolaChiaveStorage(idNormalizzato);
+      setConfig(caricaConfigIniziale(nuovaChiave, onboardingFallback));
+    },
+    [fermaLettura]
+  );
+
   const setTema = (tema: TemaDsa) => {
     setConfig((prev) => ({ ...prev, tema }));
+  };
+
+  const setTipoFont = (tipoFont: TipoFontDsa) => {
+    if (!isTipoFontValido(tipoFont)) return;
+    setConfig((prev) => ({ ...prev, tipoFont }));
   };
 
   const setDimensioneTesto = (dimensioneTesto: number) => {
@@ -545,25 +678,54 @@ export function DsaProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const setDettaturaAttiva = (attiva: boolean) => {
+    setConfig((prev) => {
+      if (prev.dettaturaAttiva === attiva) return prev;
+      if (!attiva) return { ...prev, dettaturaAttiva: false };
+      return aggiornaStatoUsoStrumento({ ...prev, dettaturaAttiva: true }, 'dettatura');
+    });
+  };
+
+  const registraStrumentiAttivati = (strumenti: Array<'righello' | 'dettatura'>) => {
+    if (strumenti.length === 0) return;
+    setConfig((prev) =>
+      strumenti.reduce(
+        (acc, strumento) => aggiornaStatoUsoStrumento(acc, strumento),
+        prev
+      )
+    );
+  };
+
   const impostaOverrideLocale = (override: OverrideDsaQuizLocale | null) => {
     const pulito = pulisciOverride(override);
     const eraRighelloAttivo = overrideLocale?.righelloAttivo ?? config.righelloAttivo;
+    const eraDettaturaAttiva = overrideLocale?.dettaturaAttiva ?? config.dettaturaAttiva;
     setOverrideLocale(pulito);
 
+    const nuoviStrumenti: Array<'righello' | 'dettatura'> = [];
     if (pulito?.righelloAttivo === true && !eraRighelloAttivo) {
-      setConfig((prev) => aggiornaStatoUsoStrumento(prev, 'righello'));
+      nuoviStrumenti.push('righello');
     }
+    if (pulito?.dettaturaAttiva === true && !eraDettaturaAttiva) {
+      nuoviStrumenti.push('dettatura');
+    }
+    registraStrumentiAttivati(nuoviStrumenti);
   };
 
   const aggiornaOverrideLocale = (parziale: OverrideDsaQuizLocale) => {
     const eraRighelloAttivo = overrideLocale?.righelloAttivo ?? config.righelloAttivo;
-    const staAttivandoRighello = parziale.righelloAttivo === true;
+    const eraDettaturaAttiva = overrideLocale?.dettaturaAttiva ?? config.dettaturaAttiva;
 
     setOverrideLocale((prev) => pulisciOverride({ ...(prev ?? {}), ...parziale }));
 
-    if (staAttivandoRighello && !eraRighelloAttivo) {
-      setConfig((prev) => aggiornaStatoUsoStrumento(prev, 'righello'));
+    const nuoviStrumenti: Array<'righello' | 'dettatura'> = [];
+    if (parziale.righelloAttivo === true && !eraRighelloAttivo) {
+      nuoviStrumenti.push('righello');
     }
+    if (parziale.dettaturaAttiva === true && !eraDettaturaAttiva) {
+      nuoviStrumenti.push('dettatura');
+    }
+    registraStrumentiAttivati(nuoviStrumenti);
   };
 
   const azzeraOverrideLocale = () => {
@@ -581,6 +743,7 @@ export function DsaProvider({ children }: { children: ReactNode }) {
     setConfig((prev) => ({
       ...prev,
       tema: CONFIG_DEFAULT.tema,
+      tipoFont: CONFIG_DEFAULT.tipoFont,
       dimensioneTesto: CONFIG_DEFAULT.dimensioneTesto,
       spaziaturaLettere: CONFIG_DEFAULT.spaziaturaLettere,
       spaziaturaParole: CONFIG_DEFAULT.spaziaturaParole,
@@ -590,6 +753,7 @@ export function DsaProvider({ children }: { children: ReactNode }) {
       supportoNumericoAttivo: CONFIG_DEFAULT.supportoNumericoAttivo,
       tolleranzaOrtografica: CONFIG_DEFAULT.tolleranzaOrtografica,
       sintesiVocaleAutomatica: CONFIG_DEFAULT.sintesiVocaleAutomatica,
+      dettaturaAttiva: CONFIG_DEFAULT.dettaturaAttiva,
     }));
   };
 
@@ -641,15 +805,6 @@ export function DsaProvider({ children }: { children: ReactNode }) {
     window.speechSynthesis.speak(utterance);
   };
 
-  const fermaLettura = () => {
-    letturaTokenRef.current += 1;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    setTestoInLetturaId(null);
-    setIndiceParolaAttiva(-1);
-  };
-
   const applicaConfigurazioneIniziale = (preferenze: PreferenzeInizialiDsa) => {
     setOverrideLocale(null);
     setConfig((prev) => {
@@ -665,12 +820,19 @@ export function DsaProvider({ children }: { children: ReactNode }) {
         tema: isTemaValido(preferenze.temaPreferito)
           ? preferenze.temaPreferito
           : prev.tema,
+        tipoFont: isTipoFontValido(preferenze.tipoFont)
+          ? preferenze.tipoFont
+          : prev.tipoFont,
         righelloAttivo: preferenze.attivaRighello,
         supportoNumericoAttivo: preferenze.difficoltaCalcolo,
         bordiAltoContrasto: preferenze.bordiAltoContrasto ?? prev.bordiAltoContrasto,
         tolleranzaOrtografica: tolleranzaFinale,
         sintesiVocaleAutomatica:
           preferenze.preferenzaAudio ?? prev.sintesiVocaleAutomatica,
+        dettaturaAttiva:
+          typeof preferenze.dettaturaAttiva === 'boolean'
+            ? preferenze.dettaturaAttiva
+            : preferenze.esitoQuiz?.suggerisciDettatura ?? prev.dettaturaAttiva,
         dimensioneTesto: isNumeroValido(preferenze.dimensioneTesto, 15, 24)
           ? preferenze.dimensioneTesto
           : preferenze.difficoltaLettura
@@ -700,6 +862,7 @@ export function DsaProvider({ children }: { children: ReactNode }) {
   };
 
   const ripristinaOnboarding = () => {
+    setOverrideLocale(null);
     setConfig((prev) => ({
       ...prev,
       onboardingCompletato: false,
@@ -712,6 +875,8 @@ export function DsaProvider({ children }: { children: ReactNode }) {
       value={{
         tema: configEffettiva.tema,
         setTema,
+        tipoFont: configEffettiva.tipoFont,
+        setTipoFont,
         dimensioneTesto: configEffettiva.dimensioneTesto,
         setDimensioneTesto,
         spaziaturaLettere: configEffettiva.spaziaturaLettere,
@@ -730,6 +895,8 @@ export function DsaProvider({ children }: { children: ReactNode }) {
         setTolleranzaOrtografica,
         sintesiVocaleAutomatica: configEffettiva.sintesiVocaleAutomatica,
         setSintesiVocaleAutomatica,
+        dettaturaAttiva: configEffettiva.dettaturaAttiva,
+        setDettaturaAttiva,
         configGlobale,
         overrideLocale,
         haOverrideLocale: overrideLocale !== null,
@@ -749,6 +916,8 @@ export function DsaProvider({ children }: { children: ReactNode }) {
         esitoOnboarding: config.esitoOnboarding,
         applicaConfigurazioneIniziale,
         ripristinaOnboarding,
+        utenteDsaAttivoId,
+        impostaUtenteDsaAttivo,
       }}
     >
       {children}
