@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   AccountUtente,
+  CadenzaRiepilogo,
   EsitoOnboardingDsa,
   Istituto,
   ProfiloStudente,
@@ -78,9 +79,10 @@ const TOKEN_INIZIALI: RecordTokenFamiglia[] = [
   },
 ];
 
+// LumEdu è riservata esclusivamente agli studenti con DSA
 const ANAGRAFICA_STUDENTI_DEMO: Record<
   string,
-  { id: string; nome: string; classe: string; isDsa: boolean }
+  { id: string; nome: string; classe: string; isDsa: true }
 > = {
   'marco.rossi@salvemini.edu.it': {
     id: 'stu-marco',
@@ -98,7 +100,7 @@ const ANAGRAFICA_STUDENTI_DEMO: Record<
     id: 'stu-luca',
     nome: 'Luca Verdi',
     classe: '2A',
-    isDsa: false,
+    isDsa: true,
   },
   'giulia.rossi@panettipitagora.edu.it': {
     id: 'stu-giulia',
@@ -122,6 +124,14 @@ function isEmailValida(email: string): boolean {
 
 function isRecord(valore: unknown): valore is Record<string, unknown> {
   return typeof valore === 'object' && valore !== null && !Array.isArray(valore);
+}
+
+function isCadenzaValida(valore: unknown): valore is CadenzaRiepilogo {
+  return (
+    valore === 'settimanale' ||
+    valore === 'bisettimanale' ||
+    valore === 'mensile'
+  );
 }
 
 function isIstitutoValido(valore: unknown): valore is Istituto {
@@ -148,6 +158,8 @@ function isAccountUtenteValido(valore: unknown): valore is AccountUtente {
     ruoloValido &&
     (valore.classe === undefined || typeof valore.classe === 'string') &&
     (valore.isDsa === undefined || typeof valore.isDsa === 'boolean') &&
+    (valore.cadenzaRiepilogo === undefined ||
+      isCadenzaValida(valore.cadenzaRiepilogo)) &&
     Array.isArray(valore.istitutiCollegati) &&
     valore.istitutiCollegati.every(isIstitutoValido) &&
     typeof valore.istitutoAttivoId === 'string' &&
@@ -171,10 +183,17 @@ function isRecordTokenValido(valore: unknown): valore is RecordTokenFamiglia {
 }
 
 function normalizzaAccountUtente(account: AccountUtente): AccountUtente {
-  if (account.ruolo !== 'studente') return account;
+  if (account.ruolo !== 'studente') {
+    if (!account.figliAssociati) return account;
+    return {
+      ...account,
+      figliAssociati: account.figliAssociati.map((figlio) => ({
+        ...figlio,
+        isDsa: true as const,
+      })),
+    };
+  }
 
-  const emailNorm = account.email.trim().toLowerCase();
-  const anagrafica = ANAGRAFICA_STUDENTI_DEMO[emailNorm];
   const profiloAttivo = account.figliAssociati?.find(
     (f) => f.id === account.figlioAttivoId
   );
@@ -184,30 +203,24 @@ function normalizzaAccountUtente(account: AccountUtente): AccountUtente {
     profiloAttivo?.classe?.trim().toUpperCase() ||
     undefined;
 
-  const isDsaNormalizzato =
-    typeof account.isDsa === 'boolean'
-      ? account.isDsa
-      : (anagrafica?.isDsa ?? true);
+  const cadenzaNormalizzata: CadenzaRiepilogo = isCadenzaValida(
+    account.cadenzaRiepilogo
+  )
+    ? account.cadenzaRiepilogo
+    : 'settimanale';
 
   return {
     ...account,
     classe: classeNormalizzata,
-    isDsa: isDsaNormalizzato,
-    figliAssociati: account.figliAssociati?.map((figlio) => {
-      const emailFiglio = figlio.email.trim().toLowerCase();
-      const isDsaFiglio =
-        typeof figlio.isDsa === 'boolean'
-          ? figlio.isDsa
-          : (ANAGRAFICA_STUDENTI_DEMO[emailFiglio]?.isDsa ?? isDsaNormalizzato);
-
-      return {
-        ...figlio,
-        isDsa: isDsaFiglio,
-        ...(figlio.id === account.figlioAttivoId && classeNormalizzata
-          ? { classe: classeNormalizzata }
-          : {}),
-      };
-    }),
+    isDsa: true as const,
+    cadenzaRiepilogo: cadenzaNormalizzata,
+    figliAssociati: account.figliAssociati?.map((figlio) => ({
+      ...figlio,
+      isDsa: true as const,
+      ...(figlio.id === account.figlioAttivoId && classeNormalizzata
+        ? { classe: classeNormalizzata }
+        : {}),
+    })),
   };
 }
 
@@ -227,6 +240,28 @@ function creaAccountIstituzionaliIniziali(): Record<string, AccountUtente> {
         [salvemini.id]: ['Scienze', 'Matematica'],
       },
     },
+    'lorenzo.conti@salvemini.edu.it': {
+      id: 'doc-2',
+      nome: 'Prof. Lorenzo Conti',
+      email: 'lorenzo.conti@salvemini.edu.it',
+      ruolo: 'docente',
+      istitutiCollegati: [salvemini],
+      istitutoAttivoId: salvemini.id,
+      materiePerIstituto: {
+        [salvemini.id]: ['Italiano'],
+      },
+    },
+    'giulia.ferri@salvemini.edu.it': {
+      id: 'doc-3',
+      nome: 'Prof.ssa Giulia Ferri',
+      email: 'giulia.ferri@salvemini.edu.it',
+      ruolo: 'docente',
+      istitutiCollegati: [salvemini],
+      istitutoAttivoId: salvemini.id,
+      materiePerIstituto: {
+        [salvemini.id]: ['Inglese'],
+      },
+    },
     'marco.rossi@salvemini.edu.it': {
       id: profiloMarco.id,
       nome: profiloMarco.nome,
@@ -234,6 +269,7 @@ function creaAccountIstituzionaliIniziali(): Record<string, AccountUtente> {
       ruolo: 'studente',
       classe: profiloMarco.classe,
       isDsa: true,
+      cadenzaRiepilogo: 'settimanale',
       istitutiCollegati: [salvemini],
       istitutoAttivoId: salvemini.id,
       materiePerIstituto: {
@@ -282,7 +318,10 @@ interface AuthContextType {
   classeAttiva: string | null;
   materieAttive: string[];
   figlioAttivo: ProfiloStudente | null;
+  cadenzaRiepilogo: CadenzaRiepilogo;
+  setCadenzaRiepilogo: (cadenza: CadenzaRiepilogo) => void;
   ottieniClassiIstituto: (istitutoId: string) => string[];
+  ottieniStudentiClasse: (istitutoId: string, classe: string) => ProfiloStudente[];
   accediIstituzionale: (
     email: string,
     ruoloScelto: 'studente' | 'docente',
@@ -332,20 +371,13 @@ function caricaRegistroToken(): RecordTokenFamiglia[] {
     if (!dati) return TOKEN_INIZIALI;
     const parsed: unknown = JSON.parse(dati);
     if (!Array.isArray(parsed)) return TOKEN_INIZIALI;
-    const validi = parsed.filter(isRecordTokenValido).map((record) => {
-      const emailNorm = record.studente.email.trim().toLowerCase();
-      const isDsaDefault = ANAGRAFICA_STUDENTI_DEMO[emailNorm]?.isDsa ?? true;
-      return {
-        ...record,
-        studente: {
-          ...record.studente,
-          isDsa:
-            typeof record.studente.isDsa === 'boolean'
-              ? record.studente.isDsa
-              : isDsaDefault,
-        },
-      };
-    });
+    const validi = parsed.filter(isRecordTokenValido).map((record) => ({
+      ...record,
+      studente: {
+        ...record.studente,
+        isDsa: true as const,
+      },
+    }));
     return validi.length > 0 ? validi : TOKEN_INIZIALI;
   } catch {
     return TOKEN_INIZIALI;
@@ -483,6 +515,74 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return CLASSI_PER_ISTITUTO[istitutoId] ?? ['1A', '2A'];
   };
 
+  const ottieniStudentiClasse = (
+    istitutoId: string,
+    classe: string
+  ): ProfiloStudente[] => {
+    const classeNorm = classe.trim().toUpperCase();
+    const istituto = ISTITUTI_REGISTRATI.find((i) => i.id === istitutoId);
+    const mappa = new Map<string, ProfiloStudente>();
+
+    if (istituto) {
+      for (const [email, info] of Object.entries(ANAGRAFICA_STUDENTI_DEMO)) {
+        if (!email.endsWith(`@${istituto.dominio}`)) continue;
+        if (info.classe.trim().toUpperCase() !== classeNorm) continue;
+
+        const salvato = accountIstituzionali[email];
+        const profiloSalvato = salvato?.figliAssociati?.find(
+          (f) => f.id === info.id
+        );
+        const tokenMatch = TOKEN_INIZIALI.find(
+          (t) => t.studente.id === info.id
+        );
+
+        mappa.set(info.id, {
+          id: info.id,
+          nome: salvato?.nome ?? info.nome,
+          email,
+          istitutoId,
+          classe: classeNorm,
+          isDsa: true,
+          onboardingCompletato:
+            profiloSalvato?.onboardingCompletato ??
+            tokenMatch?.studente.onboardingCompletato ??
+            false,
+          ...(profiloSalvato?.risultatoOnboarding
+            ? { risultatoOnboarding: profiloSalvato.risultatoOnboarding }
+            : {}),
+        });
+      }
+    }
+
+    for (const account of Object.values(accountIstituzionali)) {
+      if (account.ruolo !== 'studente') continue;
+      if (account.istitutoAttivoId !== istitutoId) continue;
+
+      const profilo = account.figliAssociati?.find(
+        (f) => f.id === account.figlioAttivoId
+      );
+      const classeAccount = (account.classe ?? profilo?.classe ?? '')
+        .trim()
+        .toUpperCase();
+      if (classeAccount !== classeNorm) continue;
+
+      mappa.set(account.id, {
+        id: account.id,
+        nome: account.nome,
+        email: account.email,
+        istitutoId,
+        classe: classeNorm,
+        isDsa: true,
+        onboardingCompletato: profilo?.onboardingCompletato ?? false,
+        ...(profilo?.risultatoOnboarding
+          ? { risultatoOnboarding: profilo.risultatoOnboarding }
+          : {}),
+      });
+    }
+
+    return Array.from(mappa.values());
+  };
+
   const recuperaMaterieDocente = (istitutoId: string): string[] => {
     if (istitutoId === 'ist-salvemini') return ['Scienze', 'Matematica'];
     if (istitutoId === 'ist-panetti') return ['Informatica', 'Matematica'];
@@ -566,10 +666,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           aggiornato = {
             ...salvato,
             classe: classeDaUsare,
+            isDsa: true,
             figliAssociati: salvato.figliAssociati?.map((figlio) =>
               figlio.id === salvato.figlioAttivoId
-                ? { ...figlio, classe: classeDaUsare }
-                : figlio
+                ? { ...figlio, classe: classeDaUsare, isDsa: true }
+                : { ...figlio, isDsa: true }
             ),
           };
         }
@@ -608,7 +709,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       classeScelta && classeScelta.trim().length > 0
         ? classeScelta.trim().toUpperCase()
         : (anagraficaStudente?.classe ?? classiIstituto[0]);
-    const isDsaFinale = anagraficaStudente?.isDsa ?? true;
 
     const profiloStudente: ProfiloStudente = {
       id: anagraficaStudente?.id ?? `stu-${Date.now()}`,
@@ -617,7 +717,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       istitutoId: istituto.id,
       classe: classeFinale,
       onboardingCompletato: false,
-      isDsa: isDsaFinale,
+      isDsa: true,
     };
 
     const accountStudente: AccountUtente = {
@@ -626,7 +726,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email: emailPulita,
       ruolo: 'studente',
       classe: classeFinale,
-      isDsa: isDsaFinale,
+      isDsa: true,
+      cadenzaRiepilogo: 'settimanale',
       istitutiCollegati: [istituto],
       istitutoAttivoId: istituto.id,
       materiePerIstituto: {
@@ -638,6 +739,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     aggiornaAccountPersistito(accountStudente);
     return { ok: true };
+  };
+
+  const setCadenzaRiepilogo = (cadenza: CadenzaRiepilogo) => {
+    if (!utente || !isCadenzaValida(cadenza)) return;
+    aggiornaAccountPersistito({
+      ...utente,
+      cadenzaRiepilogo: cadenza,
+    });
   };
 
   const cambiaIstitutoAttivo = (istitutoId: string) => {
@@ -707,7 +816,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    return { ok: true, codice, studente: { ...record.studente } };
+    return {
+      ok: true,
+      codice,
+      studente: { ...record.studente, isDsa: true },
+    };
   };
 
   const consumaToken = (codice: string) => {
@@ -856,6 +969,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ? {
             ...f,
             onboardingCompletato: true,
+            isDsa: true as const,
             ...(risultato ? { risultatoOnboarding: risultato } : {}),
           }
         : f
@@ -923,6 +1037,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ? (figlioAttivo?.classe ?? null)
         : null;
 
+  const cadenzaRiepilogo: CadenzaRiepilogo = isCadenzaValida(
+    utente?.cadenzaRiepilogo
+  )
+    ? utente.cadenzaRiepilogo
+    : 'settimanale';
+
   return (
     <AuthContext.Provider
       value={{
@@ -934,7 +1054,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         classeAttiva,
         materieAttive,
         figlioAttivo,
+        cadenzaRiepilogo,
+        setCadenzaRiepilogo,
         ottieniClassiIstituto,
+        ottieniStudentiClasse,
         accediIstituzionale,
         cambiaIstitutoAttivo,
         collegaNuovoIstituto,
