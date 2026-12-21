@@ -1,12 +1,17 @@
+import base64
 import hashlib
 import hmac
+import json
+import os
 import secrets
 import string
+import time
+
+# In produzione imposta la variabile d'ambiente SECRET_KEY con una chiave lunga e casuale
+SECRET_KEY = os.getenv("SECRET_KEY", "lumedu-dev-secret-solo-locale-cambiami")
 
 
 def crea_hash_password(password: str) -> str:
-    # Aggiunge un "sale" casuale unico per ogni utente, così due password uguali
-    # producono impronte diverse nel database
     salt = secrets.token_hex(16)
     digest = hashlib.pbkdf2_hmac(
         "sha256",
@@ -37,3 +42,60 @@ def genera_codice_token(lunghezza: int = 10) -> str:
         raise ValueError("Il token famiglia deve avere almeno 8 caratteri.")
     alfabeto = string.ascii_uppercase + string.digits
     return "".join(secrets.choice(alfabeto) for _ in range(lunghezza))
+
+
+def _b64url_encode(dati: bytes) -> str:
+    return base64.urlsafe_b64encode(dati).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(testo: str) -> bytes:
+    padding = "=" * (-len(testo) % 4)
+    return base64.urlsafe_b64decode(testo + padding)
+
+
+def crea_token_jwt(dati_payload: dict, durata_minuti: int = 60) -> str:
+    header = {"alg": "HS256", "typ": "JWT"}
+    payload = {
+        **dati_payload,
+        "exp": int(time.time()) + (durata_minuti * 60),
+    }
+
+    header_b64 = _b64url_encode(
+        json.dumps(header, separators=(",", ":")).encode("utf-8")
+    )
+    payload_b64 = _b64url_encode(
+        json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    )
+
+    messaggio = f"{header_b64}.{payload_b64}".encode("ascii")
+    firma = hmac.new(SECRET_KEY.encode("utf-8"), messaggio, hashlib.sha256).digest()
+    return f"{header_b64}.{payload_b64}.{_b64url_encode(firma)}"
+
+
+def verifica_token_jwt(token: str) -> dict | None:
+    parti = token.split(".")
+    if len(parti) != 3:
+        return None
+
+    header_b64, payload_b64, firma_ricevuta = parti
+
+    try:
+        header = json.loads(_b64url_decode(header_b64).decode("utf-8"))
+        if header.get("alg") != "HS256":
+            return None
+
+        messaggio = f"{header_b64}.{payload_b64}".encode("ascii")
+        firma_attesa = _b64url_encode(
+            hmac.new(SECRET_KEY.encode("utf-8"), messaggio, hashlib.sha256).digest()
+        )
+        if not hmac.compare_digest(firma_attesa, firma_ricevuta):
+            return None
+
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+        exp = payload.get("exp")
+        if not isinstance(exp, int) or isinstance(exp, bool) or time.time() >= exp:
+            return None
+
+        return payload
+    except (ValueError, TypeError, json.JSONDecodeError, UnicodeDecodeError):
+        return None
