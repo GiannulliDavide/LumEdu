@@ -10,6 +10,11 @@ interface TopbarProps {
   sidebarAperta: boolean;
   onToggleSidebar: () => void;
   onApriImpostazioni: () => void;
+  materiaAttiva?: string | null;
+  profiloStudenteAttivo?: boolean;
+  onApriProfiloStudente?: () => void;
+  avvisiDocenteAttivi?: boolean;
+  onApriAvvisiDocente?: () => void;
 }
 
 function normalizzaNome(valore: string): string {
@@ -48,8 +53,13 @@ export function Topbar({
   sidebarAperta,
   onToggleSidebar,
   onApriImpostazioni,
+  materiaAttiva,
+  profiloStudenteAttivo = false,
+  onApriProfiloStudente,
+  avvisiDocenteAttivi = false,
+  onApriAvvisiDocente,
 }: TopbarProps) {
-  const { ruolo, nomeUtente, istitutoAttivo, figlioAttivo } = useAuth();
+  const { utente, ruolo, nomeUtente, istitutoAttivo, figlioAttivo } = useAuth();
 
   const {
     ottieniXpStudente,
@@ -69,9 +79,12 @@ export function Topbar({
   useEffect(() => {
     if (ruolo === 'studente' && xpStudente !== prevXpRef.current) {
       prevXpRef.current = xpStudente;
-      setXpBump(true);
-      const timer = window.setTimeout(() => setXpBump(false), 260);
-      return () => window.clearTimeout(timer);
+      const startTimer = window.setTimeout(() => setXpBump(true), 0);
+      const endTimer = window.setTimeout(() => setXpBump(false), 260);
+      return () => {
+        window.clearTimeout(startTimer);
+        window.clearTimeout(endTimer);
+      };
     }
     prevXpRef.current = xpStudente;
   }, [ruolo, xpStudente]);
@@ -102,7 +115,7 @@ export function Topbar({
     };
   }, [pannelloNotificheAperto]);
 
-  const titoloSezione =
+  const etichettaSezioneBase =
     sezioneAttiva === 'lezioni'
       ? ruolo === 'famiglia'
         ? 'Progressi'
@@ -111,11 +124,22 @@ export function Topbar({
         ? 'Quiz'
         : 'Chat';
 
+  const titoloSezione =
+    ruolo === 'studente' && profiloStudenteAttivo
+      ? 'Il mio profilo'
+      : ruolo === 'docente' && avvisiDocenteAttivi
+        ? 'Avvisi'
+        : ruolo === 'studente' && materiaAttiva
+          ? `${materiaAttiva} · ${etichettaSezioneBase}`
+          : etichettaSezioneBase;
+
+  const classeStudente = utente?.classe || figlioAttivo?.classe;
+
   const sottotitoloContesto =
     ruolo === 'famiglia' && figlioAttivo
       ? `${figlioAttivo.nome} · Classe ${figlioAttivo.classe}`
-      : ruolo === 'studente' && istitutoAttivo && figlioAttivo?.classe
-        ? `${istitutoAttivo.nome} · Classe ${figlioAttivo.classe}`
+      : ruolo === 'studente' && istitutoAttivo && classeStudente
+        ? `${istitutoAttivo.nome} · Classe ${classeStudente}`
         : (istitutoAttivo?.nome ?? 'LumEdu');
 
   const nomeFiglioNorm = figlioAttivo ? normalizzaNome(figlioAttivo.nome) : '';
@@ -188,27 +212,52 @@ export function Topbar({
       </div>
 
       <div className="topbar-right">
-        {ruolo === 'studente' && (
-          <span
-            className={`xp-pill ${xpBump ? 'bump' : ''}`}
-            aria-label={`Punti esperienza: ${xpStudente} XP`}
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+        {ruolo === 'studente' &&
+          (onApriProfiloStudente ? (
+            <button
+              type="button"
+              className={`xp-pill ${xpBump ? 'bump' : ''}`}
+              aria-label={`Punti esperienza: ${xpStudente} XP. Apri il tuo profilo e badge`}
+              title="Vedi percorso, badge e riepilogo"
+              onClick={onApriProfiloStudente}
+              style={{ cursor: 'pointer', border: 'none' }}
             >
-              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-            </svg>
-            <span className="mono-num">{xpStudente}</span> XP
-          </span>
-        )}
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+              </svg>
+              <span className="mono-num">{xpStudente}</span> XP
+            </button>
+          ) : (
+            <span
+              className={`xp-pill ${xpBump ? 'bump' : ''}`}
+              aria-label={`Punti esperienza: ${xpStudente} XP`}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+              </svg>
+              <span className="mono-num">{xpStudente}</span> XP
+            </span>
+          ))}
 
         {(ruolo === 'docente' || ruolo === 'famiglia') && (
           <div className="topbar-notif-wrap" ref={notificheWrapRef}>
@@ -273,12 +322,31 @@ export function Topbar({
                     type="button"
                     className="icon-btn"
                     aria-label="Chiudi notifiche"
-                    style={{ width: '36px', height: '36px', minWidth: '36px', minHeight: '36px' }}
+                    style={{
+                      width: '36px',
+                      height: '36px',
+                      minWidth: '36px',
+                      minHeight: '36px',
+                    }}
                     onClick={() => setPannelloNotificheAperto(false)}
                   >
                     ✕
                   </button>
                 </div>
+
+                {ruolo === 'docente' && onApriAvvisiDocente && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    style={{ width: '100%', minHeight: '38px', fontSize: '0.8em' }}
+                    onClick={() => {
+                      setPannelloNotificheAperto(false);
+                      onApriAvvisiDocente();
+                    }}
+                  >
+                    Apri sezione Avvisi completa
+                  </button>
+                )}
 
                 {nonLette > 0 && (
                   <button
