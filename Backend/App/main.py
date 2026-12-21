@@ -1,13 +1,18 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import models  # registra le 9 tabelle prima di crearle
+from .database import Base, engine
+
+# Crea il file lumedu.db e le tabelle se non esistono ancora
+Base.metadata.create_all(bind=engine)
+
 app = FastAPI(
     title="LumEdu API",
     description="Backend Python per la piattaforma inclusiva LumEdu",
     version="0.1.0",
 )
 
-# Permette al Frontend React (di solito su porta 5173) di chiamare questo Backend
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
