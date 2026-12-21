@@ -14,7 +14,7 @@ class LoginRequest(BaseModel):
     password: str
 
 
-class LoginResponse(BaseModel):
+class ProfiloUtenteResponse(BaseModel):
     id: int
     nome: str
     email: str
@@ -23,3 +23,8 @@ class LoginResponse(BaseModel):
     materie_attive: list[str] = []
     classe: str | None = None
     profilo_dsa: bool = False
+
+
+class LoginResponse(ProfiloUtenteResponse):
+    access_token: str
+    token_type: str = "bearer"
