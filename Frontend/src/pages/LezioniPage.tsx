@@ -60,6 +60,12 @@ function materialeVisibileAStudente(
   nomeStudente: string
 ): boolean {
   if (mat.isBozza) return false;
+
+  const origine = mat.origine ?? 'docente';
+  if (origine === 'archivio_pubblico') {
+    return mat.consigliatoDalDocente;
+  }
+
   if (mat.istitutoId !== istitutoId) return false;
 
   const nomeNorm = normalizzaNome(nomeStudente);
@@ -1550,7 +1556,7 @@ export function LezioniPage() {
                   strokeLinejoin="round"
                   aria-hidden="true"
                 >
-                  <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
+                  <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275 1.275L21 12l-5.813-1.912a2 2 0 0 1 1.275-1.275L12 3Z" />
                 </svg>
                 <span>Genera testo semplificato e parole chiave con IA</span>
               </button>
@@ -2069,7 +2075,9 @@ export function LezioniPage() {
                       <button
                         type="button"
                         className="btn btn-sm btn-outline"
-                        onClick={() => attivaConsigliatoDocente(mat.id)}
+                        onClick={() =>
+                          attivaConsigliatoDocente(mat.id, autoreCorrenteId, nomeUtente)
+                        }
                       >
                         {mat.consigliatoDalDocente
                           ? 'Rimuovi Consigliato'
