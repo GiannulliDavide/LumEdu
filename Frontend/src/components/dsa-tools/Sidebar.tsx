@@ -11,6 +11,13 @@ interface SidebarProps {
   sezioneAttiva: SezioneAttiva;
   onCambiaSezione: (sezione: SezioneAttiva) => void;
   focusProfiloTrigger: number;
+  materiaAttiva?: string | null;
+  onSelezionaMateria?: (materia: string) => void;
+  profiloStudenteAttivo?: boolean;
+  onApriProfiloStudente?: () => void;
+  avvisiDocenteAttivi?: boolean;
+  onApriAvvisiDocente?: () => void;
+  onRiapriOnboarding?: () => void;
 }
 
 const OPZIONI_RUOLO = [
@@ -43,7 +50,9 @@ const OPZIONI_TEMA = [
   },
 ] as const;
 
-function normalizzaNome(valore: string): string {
+const MATERIE_FALLBACK = ['Italiano', 'Matematica', 'Scienze', 'Informatica'];
+
+function normalizzaTesto(valore: string): string {
   return valore
     .trim()
     .toLowerCase()
@@ -59,6 +68,175 @@ function ottieniIniziali(nome: string): string {
   return `${parti[0][0]}${parti[parti.length - 1][0]}`.toUpperCase();
 }
 
+function idSlugMateria(materia: string): string {
+  return normalizzaTesto(materia).replace(/[^a-z0-9]+/g, '-');
+}
+
+function renderIconaMateria(materia: string) {
+  const norm = normalizzaTesto(materia);
+
+  if (
+    norm.includes('matemat') ||
+    norm.includes('geometr') ||
+    norm.includes('aritm') ||
+    norm.includes('algebr')
+  ) {
+    return (
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="4" y="2" width="16" height="20" rx="2" />
+        <line x1="8" y1="6" x2="16" y2="6" />
+        <line x1="8" y1="11" x2="11" y2="11" />
+        <line x1="13" y1="11" x2="16" y2="11" />
+        <line x1="8" y1="15" x2="11" y2="15" />
+        <line x1="13" y1="15" x2="16" y2="18" />
+      </svg>
+    );
+  }
+
+  if (
+    norm.includes('scienz') ||
+    norm.includes('biolog') ||
+    norm.includes('chimic') ||
+    norm.includes('fisic')
+  ) {
+    return (
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M9 3h6" />
+        <path d="M10 3v6.5L4.5 19A1.5 1.5 0 0 0 5.8 21h12.4a1.5 1.5 0 0 0 1.3-2L14 9.5V3" />
+        <path d="M7.5 15h9" />
+      </svg>
+    );
+  }
+
+  if (norm.includes('inform') || norm.includes('tecnolog') || norm.includes('coding')) {
+    return (
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <polyline points="16 18 22 12 16 6" />
+        <polyline points="8 6 2 12 8 18" />
+      </svg>
+    );
+  }
+
+  if (norm.includes('stori') || norm.includes('filosof') || norm.includes('diritt')) {
+    return (
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <polyline points="12 7 12 12 15.5 14" />
+      </svg>
+    );
+  }
+
+  if (
+    norm.includes('geograf') ||
+    norm.includes('ingles') ||
+    norm.includes('lingu') ||
+    norm.includes('frances') ||
+    norm.includes('spagnol') ||
+    norm.includes('tedesc')
+  ) {
+    return (
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18" />
+        <path d="M12 3a14 14 0 0 1 0 18" />
+        <path d="M12 3a14 14 0 0 0 0 18" />
+      </svg>
+    );
+  }
+
+  if (
+    norm.includes('italian') ||
+    norm.includes('letter') ||
+    norm.includes('grammat') ||
+    norm.includes('latin')
+  ) {
+    return (
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <polygon points="12 2 2 7 12 12 22 7 12 2" />
+      <polyline points="2 12 12 17 22 12" />
+      <polyline points="2 17 12 22 22 17" />
+    </svg>
+  );
+}
+
 export function Sidebar({
   aperta,
   onEspandi,
@@ -66,12 +244,20 @@ export function Sidebar({
   sezioneAttiva,
   onCambiaSezione,
   focusProfiloTrigger,
+  materiaAttiva,
+  onSelezionaMateria,
+  profiloStudenteAttivo = false,
+  onApriProfiloStudente,
+  avvisiDocenteAttivi = false,
+  onApriAvvisiDocente,
+  onRiapriOnboarding,
 }: SidebarProps) {
   const {
     utente,
     ruolo,
     nomeUtente,
     istitutoAttivo,
+    materieAttive,
     figlioAttivo,
     cambiaIstitutoAttivo,
     cambiaFiglioAttivo,
@@ -82,36 +268,55 @@ export function Sidebar({
   const { notifiche } = useDidattica();
 
   const {
-    tema,
+    configGlobale,
+    haOverrideLocale,
+    azzeraOverrideLocale,
+    salvaOverrideComeGlobale,
     setTema,
-    dimensioneTesto,
     setDimensioneTesto,
-    spaziaturaLettere,
     setSpaziaturaLettere,
-    spaziaturaParole,
     setSpaziaturaParole,
-    interlinea,
     setInterlinea,
-    righelloAttivo,
     setRighelloAttivo,
-    bordiAltoContrasto,
     setBordiAltoContrasto,
-    supportoNumericoAttivo,
     setSupportoNumericoAttivo,
-    tolleranzaOrtografica,
     setTolleranzaOrtografica,
-    sintesiVocaleAutomatica,
     setSintesiVocaleAutomatica,
     ripristinaPredefinitiDsa,
     testoInLetturaId,
     fermaLettura,
   } = useDsa();
 
+  const materieStudente = materieAttive.length > 0 ? materieAttive : MATERIE_FALLBACK;
+
   const [mostraImpostazioni, setMostraImpostazioni] = useState(false);
+  const [materiaSelezionataInterna, setMateriaSelezionataInterna] = useState<string>(
+    materieStudente[0]
+  );
+  const [materiaEspansa, setMateriaEspansa] = useState<string | null>(materieStudente[0]);
+  const [ultimoFocusTrigger, setUltimoFocusTrigger] = useState(focusProfiloTrigger);
+
   const impostazioniHeadRef = useRef<HTMLButtonElement>(null);
   const letturaAttiva = Boolean(testoInLetturaId);
 
   const pannelloImpostazioniVisibile = aperta && mostraImpostazioni;
+
+  if (focusProfiloTrigger !== ultimoFocusTrigger) {
+    setUltimoFocusTrigger(focusProfiloTrigger);
+    if (focusProfiloTrigger) {
+      setMostraImpostazioni(true);
+    }
+  }
+
+  const materiaCorrente =
+    materiaAttiva && materieStudente.includes(materiaAttiva)
+      ? materiaAttiva
+      : materieStudente.includes(materiaSelezionataInterna)
+        ? materiaSelezionataInterna
+        : materieStudente[0];
+
+  const materiaEspansaEffettiva =
+    materiaEspansa && materieStudente.includes(materiaEspansa) ? materiaEspansa : null;
 
   useEffect(() => {
     const gestisciKeyDown = (evento: KeyboardEvent) => {
@@ -129,8 +334,6 @@ export function Sidebar({
 
   useEffect(() => {
     if (!focusProfiloTrigger) return;
-    setMostraImpostazioni(true);
-
     const timer = window.setTimeout(() => {
       impostazioniHeadRef.current?.focus({ preventScroll: true });
     }, 60);
@@ -141,7 +344,7 @@ export function Sidebar({
   const etichettaRuolo =
     ruolo === 'docente' ? 'Docente' : ruolo === 'famiglia' ? 'Famiglia' : 'Studente';
 
-  const nomeFiglioNorm = figlioAttivo ? normalizzaNome(figlioAttivo.nome) : '';
+  const nomeFiglioNorm = figlioAttivo ? normalizzaTesto(figlioAttivo.nome) : '';
 
   const comunicazioniNonLette = notifiche.some((n) => {
     if (n.letta || n.tipo !== 'comunicazione') return false;
@@ -151,16 +354,32 @@ export function Sidebar({
       return n.istitutoId === istitutoAttivo.id;
     }
     if (ruolo === 'famiglia' && n.studenteRiferimento && nomeFiglioNorm) {
-      return normalizzaNome(n.studenteRiferimento) === nomeFiglioNorm;
+      return normalizzaTesto(n.studenteRiferimento) === nomeFiglioNorm;
     }
     return true;
   });
 
+  const allerteNonLetteDocente =
+    ruolo === 'docente'
+      ? notifiche.filter((n) => {
+          if (n.letta || n.tipo === 'comunicazione') return false;
+          if (n.destinatarioRuolo !== 'docente' && n.destinatarioRuolo !== 'tutti') {
+            return false;
+          }
+          if (n.istitutoId && istitutoAttivo?.id) {
+            return n.istitutoId === istitutoAttivo.id;
+          }
+          return true;
+        }).length
+      : 0;
+
+  const classeStudente = utente?.classe || figlioAttivo?.classe;
+
   const sottotitoloCompatto =
     ruolo === 'famiglia' && figlioAttivo
       ? `${etichettaRuolo} · ${figlioAttivo.nome} (${figlioAttivo.classe})`
-      : ruolo === 'studente' && figlioAttivo?.classe
-        ? `${etichettaRuolo} · Classe ${figlioAttivo.classe}`
+      : ruolo === 'studente' && classeStudente
+        ? `${etichettaRuolo} · Classe ${classeStudente}`
         : istitutoAttivo
           ? `${etichettaRuolo} · ${istitutoAttivo.nome}`
           : etichettaRuolo;
@@ -189,9 +408,65 @@ export function Sidebar({
     onCambiaSezione(sezione);
   };
 
-  const etichettaDimensione = Number.isInteger(dimensioneTesto)
-    ? `${dimensioneTesto}px`
-    : `${dimensioneTesto.toFixed(1)}px`;
+  const gestisciClickMateria = (materia: string) => {
+    setMateriaSelezionataInterna(materia);
+    onSelezionaMateria?.(materia);
+
+    if (!aperta) {
+      setMateriaEspansa(materia);
+      onEspandi();
+      onCambiaSezione('lezioni');
+      return;
+    }
+
+    if (materiaEspansaEffettiva === materia && !profiloStudenteAttivo) {
+      setMateriaEspansa(null);
+      return;
+    }
+
+    setMateriaEspansa(materia);
+    if (profiloStudenteAttivo || materiaCorrente !== materia) {
+      onCambiaSezione('lezioni');
+    }
+  };
+
+  const gestisciNavSezioneMateria = (materia: string, sezione: SezioneAttiva) => {
+    setMateriaSelezionataInterna(materia);
+    setMateriaEspansa(materia);
+    onSelezionaMateria?.(materia);
+    gestisciNav(sezione);
+  };
+
+  const gestisciClickProfiloStudente = () => {
+    if (onApriProfiloStudente) {
+      if (window.innerWidth <= 960) {
+        setMostraImpostazioni(false);
+      }
+      onApriProfiloStudente();
+      return;
+    }
+    apriImpostazioni();
+  };
+
+  const gestisciClickAvvisiDocente = () => {
+    if (onApriAvvisiDocente) {
+      if (window.innerWidth <= 960) {
+        setMostraImpostazioni(false);
+      }
+      onApriAvvisiDocente();
+      return;
+    }
+    gestisciNav('quiz');
+  };
+
+  const gestisciRiapriOnboarding = () => {
+    setMostraImpostazioni(false);
+    onRiapriOnboarding?.();
+  };
+
+  const etichettaDimensione = Number.isInteger(configGlobale.dimensioneTesto)
+    ? `${configGlobale.dimensioneTesto}px`
+    : `${configGlobale.dimensioneTesto.toFixed(1)}px`;
 
   return (
     <>
@@ -220,7 +495,11 @@ export function Sidebar({
                   aria-label="LumEdu Home"
                   onClick={(e) => {
                     e.preventDefault();
-                    gestisciNav('lezioni');
+                    if (ruolo === 'studente') {
+                      gestisciNavSezioneMateria(materiaCorrente, 'lezioni');
+                    } else {
+                      gestisciNav('lezioni');
+                    }
                   }}
                 >
                   <span className="brand-logo" aria-hidden="true">
@@ -266,96 +545,381 @@ export function Sidebar({
                 </button>
               </div>
 
-              <nav className="sidebar-nav" aria-label="Sezioni piattaforma">
-                <button
-                  type="button"
-                  className={`nav-item ${sezioneAttiva === 'lezioni' ? 'active' : ''}`}
-                  aria-current={sezioneAttiva === 'lezioni' ? 'page' : undefined}
-                  aria-label={ruolo === 'famiglia' ? 'Progressi' : 'Lezioni'}
-                  title={ruolo === 'famiglia' ? 'Progressi' : 'Lezioni'}
-                  onClick={() => gestisciNav('lezioni')}
-                >
-                  <span className="nav-item-left">
-                    <svg
-                      width="20"
-                      height="20"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.1"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
+              {ruolo === 'studente' ? (
+                <>
+                  <p className="sidebar-section-label hide-on-collapse">Le tue materie</p>
+                  <nav className="sidebar-nav" aria-label="Materie e sezioni studente">
+                    {materieStudente.map((materia) => {
+                      const selezionata = !profiloStudenteAttivo && materiaCorrente === materia;
+                      const espansa = aperta && materiaEspansaEffettiva === materia;
+                      const idSottomenu = `sottomenu-materia-${idSlugMateria(materia)}`;
+
+                      return (
+                        <div key={materia} style={{ display: 'grid', gap: '2px' }}>
+                          <button
+                            type="button"
+                            className={`nav-item ${selezionata ? 'active' : ''}`}
+                            aria-expanded={espansa}
+                            aria-controls={idSottomenu}
+                            aria-label={materia}
+                            title={materia}
+                            onClick={() => gestisciClickMateria(materia)}
+                          >
+                            <span className="nav-item-left" style={{ minWidth: 0 }}>
+                              {renderIconaMateria(materia)}
+                              <span
+                                className="hide-on-collapse"
+                                style={{
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {materia}
+                              </span>
+                            </span>
+                            <svg
+                              className="hide-on-collapse"
+                              width="15"
+                              height="15"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                              style={{
+                                flexShrink: 0,
+                                transform: espansa ? 'rotate(180deg)' : 'rotate(0deg)',
+                                transition: 'transform 0.16s ease',
+                              }}
+                            >
+                              <polyline points="6 9 12 15 18 9" />
+                            </svg>
+                          </button>
+
+                          {espansa && (
+                            <div
+                              id={idSottomenu}
+                              role="group"
+                              aria-label={`Sezioni di ${materia}`}
+                              style={{
+                                display: 'grid',
+                                gap: '2px',
+                                marginLeft: '18px',
+                                paddingLeft: '10px',
+                                borderLeft: '2px solid var(--border-color)',
+                              }}
+                            >
+                              <button
+                                type="button"
+                                className={`nav-item ${
+                                  selezionata && sezioneAttiva === 'lezioni' ? 'active' : ''
+                                }`}
+                                aria-current={
+                                  selezionata && sezioneAttiva === 'lezioni'
+                                    ? 'page'
+                                    : undefined
+                                }
+                                onClick={() => gestisciNavSezioneMateria(materia, 'lezioni')}
+                                style={{
+                                  minHeight: '36px',
+                                  padding: '6px 10px',
+                                  fontSize: '0.88em',
+                                }}
+                              >
+                                <span className="nav-item-left">
+                                  <svg
+                                    width="16"
+                                    height="16"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.1"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                                  </svg>
+                                  <span>Lezioni</span>
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                className={`nav-item ${
+                                  selezionata && sezioneAttiva === 'quiz' ? 'active' : ''
+                                }`}
+                                aria-current={
+                                  selezionata && sezioneAttiva === 'quiz' ? 'page' : undefined
+                                }
+                                onClick={() => gestisciNavSezioneMateria(materia, 'quiz')}
+                                style={{
+                                  minHeight: '36px',
+                                  padding: '6px 10px',
+                                  fontSize: '0.88em',
+                                }}
+                              >
+                                <span className="nav-item-left">
+                                  <svg
+                                    width="16"
+                                    height="16"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.1"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <circle cx="12" cy="12" r="10" />
+                                    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                                    <line x1="12" y1="17" x2="12.01" y2="17" />
+                                  </svg>
+                                  <span>Quiz</span>
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                className={`nav-item ${
+                                  selezionata && sezioneAttiva === 'chat' ? 'active' : ''
+                                }`}
+                                aria-current={
+                                  selezionata && sezioneAttiva === 'chat' ? 'page' : undefined
+                                }
+                                onClick={() => gestisciNavSezioneMateria(materia, 'chat')}
+                                style={{
+                                  minHeight: '36px',
+                                  padding: '6px 10px',
+                                  fontSize: '0.88em',
+                                }}
+                              >
+                                <span className="nav-item-left">
+                                  <svg
+                                    width="16"
+                                    height="16"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.1"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                                  </svg>
+                                  <span>Chat</span>
+                                </span>
+                                {comunicazioniNonLette && selezionata && (
+                                  <span
+                                    className="dot-unread"
+                                    aria-label="Messaggi non letti"
+                                  />
+                                )}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    <p
+                      className="sidebar-section-label hide-on-collapse"
+                      style={{ marginTop: '8px' }}
                     >
-                      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                    </svg>
-                    <span className="hide-on-collapse">
-                      {ruolo === 'famiglia' ? 'Progressi' : 'Lezioni'}
+                      Percorso
+                    </p>
+                    <button
+                      type="button"
+                      className={`nav-item ${profiloStudenteAttivo ? 'active' : ''}`}
+                      aria-current={profiloStudenteAttivo ? 'page' : undefined}
+                      aria-label="Il mio profilo e progressi"
+                      title="Il mio profilo e progressi"
+                      onClick={gestisciClickProfiloStudente}
+                    >
+                      <span className="nav-item-left">
+                        <svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="12" cy="8" r="4" />
+                          <path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6" />
+                        </svg>
+                        <span className="hide-on-collapse">Il mio profilo</span>
+                      </span>
+                    </button>
+                  </nav>
+                </>
+              ) : (
+                <nav className="sidebar-nav" aria-label="Sezioni piattaforma">
+                  <button
+                    type="button"
+                    className={`nav-item ${
+                      !avvisiDocenteAttivi && sezioneAttiva === 'lezioni' ? 'active' : ''
+                    }`}
+                    aria-current={
+                      !avvisiDocenteAttivi && sezioneAttiva === 'lezioni' ? 'page' : undefined
+                    }
+                    aria-label={ruolo === 'famiglia' ? 'Progressi' : 'Lezioni'}
+                    title={ruolo === 'famiglia' ? 'Progressi' : 'Lezioni'}
+                    onClick={() => gestisciNav('lezioni')}
+                  >
+                    <span className="nav-item-left">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.1"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                      </svg>
+                      <span className="hide-on-collapse">
+                        {ruolo === 'famiglia' ? 'Progressi' : 'Lezioni'}
+                      </span>
                     </span>
-                  </span>
-                </button>
+                  </button>
 
-                <button
-                  type="button"
-                  className={`nav-item ${sezioneAttiva === 'quiz' ? 'active' : ''}`}
-                  aria-current={sezioneAttiva === 'quiz' ? 'page' : undefined}
-                  aria-label="Quiz"
-                  title="Quiz"
-                  onClick={() => gestisciNav('quiz')}
-                >
-                  <span className="nav-item-left">
-                    <svg
-                      width="20"
-                      height="20"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.1"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <circle cx="12" cy="12" r="10" />
-                      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                      <line x1="12" y1="17" x2="12.01" y2="17" />
-                    </svg>
-                    <span className="hide-on-collapse">Quiz</span>
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    className={`nav-item ${
+                      !avvisiDocenteAttivi && sezioneAttiva === 'quiz' ? 'active' : ''
+                    }`}
+                    aria-current={
+                      !avvisiDocenteAttivi && sezioneAttiva === 'quiz' ? 'page' : undefined
+                    }
+                    aria-label="Quiz"
+                    title="Quiz"
+                    onClick={() => gestisciNav('quiz')}
+                  >
+                    <span className="nav-item-left">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.1"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="12" r="10" />
+                        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                        <line x1="12" y1="17" x2="12.01" y2="17" />
+                      </svg>
+                      <span className="hide-on-collapse">Quiz</span>
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  className={`nav-item ${sezioneAttiva === 'chat' ? 'active' : ''}`}
-                  aria-current={sezioneAttiva === 'chat' ? 'page' : undefined}
-                  aria-label="Chat"
-                  title="Chat"
-                  onClick={() => gestisciNav('chat')}
-                >
-                  <span className="nav-item-left">
-                    <svg
-                      width="20"
-                      height="20"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.1"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
+                  <button
+                    type="button"
+                    className={`nav-item ${
+                      !avvisiDocenteAttivi && sezioneAttiva === 'chat' ? 'active' : ''
+                    }`}
+                    aria-current={
+                      !avvisiDocenteAttivi && sezioneAttiva === 'chat' ? 'page' : undefined
+                    }
+                    aria-label="Chat"
+                    title="Chat"
+                    onClick={() => gestisciNav('chat')}
+                  >
+                    <span className="nav-item-left">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.1"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                      </svg>
+                      <span className="hide-on-collapse">Chat</span>
+                    </span>
+                    {comunicazioniNonLette && (
+                      <span
+                        className="dot-unread hide-on-collapse"
+                        aria-label="Messaggi non letti"
+                      />
+                    )}
+                  </button>
+
+                  {ruolo === 'docente' && (
+                    <button
+                      type="button"
+                      className={`nav-item ${avvisiDocenteAttivi ? 'active' : ''}`}
+                      aria-current={avvisiDocenteAttivi ? 'page' : undefined}
+                      aria-label={
+                        allerteNonLetteDocente > 0
+                          ? `Avvisi (${allerteNonLetteDocente} non letti)`
+                          : 'Avvisi'
+                      }
+                      title="Avvisi e allerte studenti"
+                      onClick={gestisciClickAvvisiDocente}
                     >
-                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                    </svg>
-                    <span className="hide-on-collapse">Chat</span>
-                  </span>
-                  {comunicazioniNonLette && (
-                    <span
-                      className="dot-unread hide-on-collapse"
-                      aria-label="Messaggi non letti"
-                    />
+                      <span className="nav-item-left">
+                        <svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+                          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                        </svg>
+                        <span className="hide-on-collapse">Avvisi</span>
+                      </span>
+                      {allerteNonLetteDocente > 0 && (
+                        <span
+                          className="hide-on-collapse mono-num"
+                          aria-label={`${allerteNonLetteDocente} avvisi non letti`}
+                          style={{
+                            minWidth: '20px',
+                            height: '20px',
+                            padding: '0 6px',
+                            borderRadius: '999px',
+                            backgroundColor: 'var(--accent-warning-soft)',
+                            border: '1px solid var(--accent-warning-border)',
+                            color: 'var(--accent-warning-text)',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          {allerteNonLetteDocente}
+                        </span>
+                      )}
+                    </button>
                   )}
-                </button>
-              </nav>
+                </nav>
+              )}
 
               <p className="sidebar-section-label hide-on-collapse">Tema rapido</p>
               <div className="quick-theme-row hide-on-collapse">
@@ -373,9 +937,9 @@ export function Sidebar({
                     <button
                       key={opzione.id}
                       type="button"
-                      className={`theme-swatch-btn ${tema === opzione.id ? 'active' : ''}`}
-                      aria-label={`Tema ${opzione.etichetta}`}
-                      aria-pressed={tema === opzione.id}
+                      className={`theme-swatch-btn ${configGlobale.tema === opzione.id ? 'active' : ''}`}
+                      aria-label={`Tema globale ${opzione.etichetta}`}
+                      aria-pressed={configGlobale.tema === opzione.id}
                       style={{ backgroundColor: opzione.bg }}
                       onClick={() => setTema(opzione.id)}
                     />
@@ -420,11 +984,11 @@ export function Sidebar({
               </div>
             </div>
 
-            {/* PANNELLO 2: PROFILO & IMPOSTAZIONI */}
+            {/* PANNELLO 2: PROFILO & IMPOSTAZIONI GLOBALI */}
             <div
               id="profilo-impostazioni-sidebar"
               className="sidebar-pane sidebar-pane--settings"
-              aria-label="Profilo e impostazioni"
+              aria-label="Profilo e impostazioni globali"
               aria-hidden={!pannelloImpostazioniVisibile}
             >
               <div className="settings-pane-head">
@@ -486,6 +1050,47 @@ export function Sidebar({
                     </span>
                   </div>
                 </div>
+
+                {haOverrideLocale && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: 'var(--accent-warning-soft)',
+                      border: '1px solid var(--accent-warning-border)',
+                      color: 'var(--accent-warning-text)',
+                      display: 'grid',
+                      gap: '8px',
+                      fontSize: '0.8em',
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    <span>
+                      Nel quiz aperto sono attive modifiche locali temporanee. I controlli qui
+                      sotto aggiornano il profilo <strong>globale</strong>.
+                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        style={{ fontSize: '0.78em' }}
+                        onClick={azzeraOverrideLocale}
+                      >
+                        Ripristina globale
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        style={{ fontSize: '0.78em' }}
+                        onClick={salvaOverrideComeGlobale}
+                      >
+                        Salva locali come globali
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="settings-group" role="group" aria-label="Cambio ruolo demo">
                   <p className="settings-group-title">Cambio Ruolo Demo</p>
@@ -561,8 +1166,8 @@ export function Sidebar({
                       <button
                         key={opzione.id}
                         type="button"
-                        className={`theme-card ${tema === opzione.id ? 'active' : ''}`}
-                        aria-pressed={tema === opzione.id}
+                        className={`theme-card ${configGlobale.tema === opzione.id ? 'active' : ''}`}
+                        aria-pressed={configGlobale.tema === opzione.id}
                         onClick={() => setTema(opzione.id)}
                       >
                         <span
@@ -580,7 +1185,7 @@ export function Sidebar({
                 </div>
 
                 <div className="settings-group">
-                  <p className="settings-group-title">Tipografia &amp; Lettura DSA</p>
+                  <p className="settings-group-title">Tipografia &amp; Lettura DSA (Globale)</p>
 
                   <div className="slider-row">
                     <label className="slider-label" htmlFor="slider-dimensione-testo">
@@ -593,7 +1198,7 @@ export function Sidebar({
                       min="15"
                       max="24"
                       step="0.5"
-                      value={dimensioneTesto}
+                      value={configGlobale.dimensioneTesto}
                       aria-valuetext={etichettaDimensione}
                       onChange={(e) => setDimensioneTesto(Number(e.target.value))}
                     />
@@ -602,16 +1207,18 @@ export function Sidebar({
                   <div className="slider-row">
                     <label className="slider-label" htmlFor="slider-spaziatura-lettere">
                       <span>Spaziatura lettere</span>
-                      <span className="mono-num">{spaziaturaLettere.toFixed(2)}em</span>
+                      <span className="mono-num">
+                        {configGlobale.spaziaturaLettere.toFixed(2)}em
+                      </span>
                     </label>
                     <input
                       id="slider-spaziatura-lettere"
                       type="range"
                       min="0"
-                      max="0.12"
+                      max="0.4"
                       step="0.01"
-                      value={spaziaturaLettere}
-                      aria-valuetext={`${spaziaturaLettere.toFixed(2)} em`}
+                      value={configGlobale.spaziaturaLettere}
+                      aria-valuetext={`${configGlobale.spaziaturaLettere.toFixed(2)} em`}
                       onChange={(e) => setSpaziaturaLettere(Number(e.target.value))}
                     />
                   </div>
@@ -619,16 +1226,18 @@ export function Sidebar({
                   <div className="slider-row">
                     <label className="slider-label" htmlFor="slider-spaziatura-parole">
                       <span>Spaziatura parole</span>
-                      <span className="mono-num">{spaziaturaParole.toFixed(2)}em</span>
+                      <span className="mono-num">
+                        {configGlobale.spaziaturaParole.toFixed(2)}em
+                      </span>
                     </label>
                     <input
                       id="slider-spaziatura-parole"
                       type="range"
                       min="0"
-                      max="0.24"
+                      max="0.8"
                       step="0.02"
-                      value={spaziaturaParole}
-                      aria-valuetext={`${spaziaturaParole.toFixed(2)} em`}
+                      value={configGlobale.spaziaturaParole}
+                      aria-valuetext={`${configGlobale.spaziaturaParole.toFixed(2)} em`}
                       onChange={(e) => setSpaziaturaParole(Number(e.target.value))}
                     />
                   </div>
@@ -636,16 +1245,16 @@ export function Sidebar({
                   <div className="slider-row">
                     <label className="slider-label" htmlFor="slider-interlinea">
                       <span>Interlinea</span>
-                      <span className="mono-num">{interlinea.toFixed(2)}</span>
+                      <span className="mono-num">{configGlobale.interlinea.toFixed(2)}</span>
                     </label>
                     <input
                       id="slider-interlinea"
                       type="range"
-                      min="1.3"
-                      max="2.1"
+                      min="1.0"
+                      max="3.0"
                       step="0.05"
-                      value={interlinea}
-                      aria-valuetext={interlinea.toFixed(2)}
+                      value={configGlobale.interlinea}
+                      aria-valuetext={configGlobale.interlinea.toFixed(2)}
                       onChange={(e) => setInterlinea(Number(e.target.value))}
                     />
                   </div>
@@ -655,7 +1264,7 @@ export function Sidebar({
                     <span className="switch">
                       <input
                         type="checkbox"
-                        checked={righelloAttivo}
+                        checked={configGlobale.righelloAttivo}
                         onChange={(e) => setRighelloAttivo(e.target.checked)}
                       />
                       <span className="switch-slider" />
@@ -667,7 +1276,7 @@ export function Sidebar({
                     <span className="switch">
                       <input
                         type="checkbox"
-                        checked={bordiAltoContrasto}
+                        checked={configGlobale.bordiAltoContrasto}
                         onChange={(e) => setBordiAltoContrasto(e.target.checked)}
                       />
                       <span className="switch-slider" />
@@ -679,7 +1288,7 @@ export function Sidebar({
                     <span className="switch">
                       <input
                         type="checkbox"
-                        checked={supportoNumericoAttivo}
+                        checked={configGlobale.supportoNumericoAttivo}
                         onChange={(e) => setSupportoNumericoAttivo(e.target.checked)}
                       />
                       <span className="switch-slider" />
@@ -691,7 +1300,7 @@ export function Sidebar({
                     <span className="switch">
                       <input
                         type="checkbox"
-                        checked={tolleranzaOrtografica}
+                        checked={configGlobale.tolleranzaOrtografica}
                         onChange={(e) => setTolleranzaOrtografica(e.target.checked)}
                       />
                       <span className="switch-slider" />
@@ -703,12 +1312,23 @@ export function Sidebar({
                     <span className="switch">
                       <input
                         type="checkbox"
-                        checked={sintesiVocaleAutomatica}
+                        checked={configGlobale.sintesiVocaleAutomatica}
                         onChange={(e) => setSintesiVocaleAutomatica(e.target.checked)}
                       />
                       <span className="switch-slider" />
                     </span>
                   </label>
+
+                  {ruolo === 'studente' && onRiapriOnboarding && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      style={{ width: '100%', fontSize: '0.84em' }}
+                      onClick={gestisciRiapriOnboarding}
+                    >
+                      Rifai mini quiz iniziale
+                    </button>
+                  )}
 
                   <button
                     type="button"
