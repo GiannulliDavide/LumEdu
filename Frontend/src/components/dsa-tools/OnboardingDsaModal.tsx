@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { CSSProperties, FormEvent, ReactNode } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useDsa } from '../../context/DsaContext';
 import type { EsitoOnboardingQuiz } from '../../context/DsaContext';
@@ -601,7 +601,7 @@ function ToggleSupportoCard({
   );
 }
 
-const stilePulsanteSecondario: React.CSSProperties = {
+const stilePulsanteSecondario: CSSProperties = {
   minHeight: '44px',
   padding: '10px 16px',
   borderRadius: 'var(--radius-md)',
@@ -653,11 +653,14 @@ export function OnboardingDsaModal() {
     configGlobale.bordiAltoContrasto
   );
 
-  const inizioDomandaRef = useRef<number>(Date.now());
+  const inizioDomandaRef = useRef<number>(0);
   const fermaLetturaRef = useRef(fermaLettura);
   const azzeraOverrideRef = useRef(azzeraOverrideLocale);
-  fermaLetturaRef.current = fermaLettura;
-  azzeraOverrideRef.current = azzeraOverrideLocale;
+
+  useEffect(() => {
+    fermaLetturaRef.current = fermaLettura;
+    azzeraOverrideRef.current = azzeraOverrideLocale;
+  }, [fermaLettura, azzeraOverrideLocale]);
 
   useEffect(() => {
     return () => {
@@ -759,9 +762,10 @@ export function OnboardingDsaModal() {
 
   const registraEAvanza = (saltata: boolean) => {
     const precedente = risposte[domandaCorrente.id];
+    const inizio = inizioDomandaRef.current || Date.now();
     const secondiPassati = Math.min(
       180,
-      Math.max(1, Math.round((Date.now() - inizioDomandaRef.current) / 1000))
+      Math.max(1, Math.round((Date.now() - inizio) / 1000))
     );
     const tempoSec = Math.min(180, (precedente?.tempoSec ?? 0) + secondiPassati);
 
@@ -958,7 +962,8 @@ export function OnboardingDsaModal() {
               <strong>6 domande</strong> (circa 1–2 minuti): ci aiuta a suggerirti
               spaziatura, aiuti visivi e lettura vocale più comodi per te. Non è un
               test con voto e non è una diagnosi: potrai cambiare ogni impostazione
-              in qualsiasi momento.
+              in qualsiasi momento, sia dalle impostazioni del profilo sia localmente
+              mentre svolgi un singolo quiz.
             </p>
           </div>
 
@@ -1413,8 +1418,8 @@ export function OnboardingDsaModal() {
               }}
             >
               {analisi
-                ? 'In base alle tue risposte abbiamo preselezionato gli strumenti più comodi per il tuo stile di studio. Non è una diagnosi: puoi attivare o disattivare ogni voce prima di salvare e modificarla in seguito.'
-                : 'Scegli gli strumenti con cui ti senti più a tuo agio per iniziare subito. Potrai aggiornarli in ogni momento dalle impostazioni.'}
+                ? 'In base alle tue risposte abbiamo preselezionato gli strumenti più comodi per il tuo stile di studio. Non è una diagnosi: puoi attivare o disattivare ogni voce prima di salvare e modificarla in seguito, sia a livello globale sia localmente durante un quiz.'
+                : 'Scegli gli strumenti con cui ti senti più a tuo agio per iniziare subito. Potrai aggiornarli in ogni momento dalle impostazioni globali o localmente durante un quiz.'}
             </p>
           </div>
 
