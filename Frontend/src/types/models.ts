@@ -2,10 +2,24 @@ export type RuoloUtente = 'studente' | 'docente' | 'famiglia';
 
 export type TemaDsa = 'crema' | 'azzurro' | 'grigio';
 
+export type TipoFontDsa = 'sans' | 'mono';
+
+/** Sezioni interne alla singola materia nella sidebar studente. */
 export type SezioneMateria = 'lezioni' | 'quiz' | 'chat';
+
+/** Tutte le viste principali dell'applicazione (materie + voci allo stesso livello). */
+export type SezioneApplicazione =
+  | SezioneMateria
+  | 'badge'
+  | 'profilo'
+  | 'avvisi';
+
+/** Alias retrocompatibile usato da Topbar e componenti esistenti. */
+export type SezioneAttiva = SezioneApplicazione;
 
 export interface ConfigurazioneDsaBase {
   tema: TemaDsa;
+  tipoFont?: TipoFontDsa;
   dimensioneTesto: number;
   spaziaturaLettere: number;
   spaziaturaParole: number;
@@ -24,6 +38,12 @@ export interface EsitoOnboardingDsa {
   completatoAt: string;
   motivazioni: string[];
   suggerisciDettatura: boolean;
+  /** Risposte al quiz iniziale di cultura generale usate per auto-configurare gli strumenti. */
+  risposte?: Record<string, string | number>;
+  /** Elenco leggibile degli strumenti abilitati automaticamente. */
+  strumentiAttivati?: string[];
+  /** Snapshot della configurazione iniziale proposta. */
+  configurazioneConsigliata?: Partial<ConfigurazioneDsaBase>;
 }
 
 export interface Istituto {
@@ -40,7 +60,8 @@ export interface ProfiloStudente {
   istitutoId: string;
   classe: string;
   onboardingCompletato: boolean;
-  isDsa?: boolean;
+  /** LumEdu è esclusivamente per studenti con DSA. */
+  isDsa?: true;
   risultatoOnboarding?: EsitoOnboardingDsa;
 }
 
@@ -50,7 +71,8 @@ export interface AccountUtente {
   email: string;
   ruolo: RuoloUtente;
   classe?: string;
-  isDsa?: boolean;
+  /** Per gli account studente, tutti gli utenti della piattaforma sono DSA. */
+  isDsa?: true;
   istitutiCollegati: Istituto[];
   istitutoAttivoId: string;
   materiePerIstituto: Record<string, string[]>;
@@ -67,8 +89,16 @@ export interface GruppoClasse {
   isLinguistica?: boolean;
   docenteId?: string;
   docenteNome?: string;
+  /**
+   * Elenco degli studenti iscritti al gruppo classe.
+   * Poiché LumEdu è esclusivamente per studenti DSA, ogni ID qui presente è uno studente DSA.
+   * Chat di gruppo e percorso cooperativo si attivano quando `studentiAbilitati.length >= 2`.
+   */
   studentiAbilitati: string[];
+  /** @deprecated Usare `studentiAbilitati`: tutti gli studenti LumEdu sono DSA. */
   studentiDsa?: string[];
+  /** Soglia cumulativa di punti del percorso cooperativo (se >= 2 studenti). */
+  sogliaPuntiCooperativa?: number;
 }
 
 export type LivelloVisibilitaMateriale =
@@ -99,6 +129,8 @@ export interface MaterialeDidattico {
   consigliatoDalDocente: boolean;
   consigliatoDaDocenteId?: string;
   consigliatoDaDocenteNome?: string;
+  /** Consente a più docenti della stessa materia di consigliare la stessa risorsa pubblica. */
+  consigliatoDaDocentiIds?: string[];
   likes: number;
   piaciutoDaMe: boolean;
   piaciutiDaUtenti?: string[];
@@ -106,10 +138,18 @@ export interface MaterialeDidattico {
 
 export type TipoDomanda = 'chiusa' | 'aperta' | 'numerica';
 
+export type SottotipoDomandaChiusa = 'scelta_multipla' | 'risposta_breve';
+
 export interface DomandaQuiz {
   id: string;
   materia: string;
   tipo: TipoDomanda;
+  /**
+   * Per `tipo === 'chiusa'`:
+   * - `scelta_multipla`: usa `opzioni` + `indiceCorretto`
+   * - `risposta_breve`: usa `rispostaAttesa` (con eventuale tolleranza ortografica su materie non linguistiche)
+   */
+  sottotipoChiusa?: SottotipoDomandaChiusa;
   testo: string;
   opzioni?: string[];
   indiceCorretto?: number;
@@ -133,9 +173,14 @@ export interface QuizDidattico {
   isMateriaLinguistica?: boolean;
   titolo: string;
   argomento?: string;
+  /** Condivisione nell'archivio pubblico della piattaforma. */
   pubblico: boolean;
+  /** Flag pubblicazione visibilità agli studenti (distinto da `pubblico`). */
+  pubblicato?: boolean;
   isCompitoInClasse: boolean;
+  /** False = punti solo al 1° completamento; True = punti accumulabili anche sui Ripassa. */
   accumuloPuntiRipetizione: boolean;
+  /** Soglia errori consecutivi per inviare notifica di allerta al docente (default: 3). */
   sogliaErroriAllerta?: number;
   dataPubblicazione?: string;
   domande: DomandaQuiz[];
@@ -146,6 +191,11 @@ export type StatoValutazioneRisposta =
   | 'in_attesa_docente'
   | 'confermata_docente'
   | 'revisionata_docente';
+
+export type TipoErroreOrtograficoMinore =
+  | 'omissione_doppia'
+  | 'inversione_adiacente'
+  | 'grafema_omofono';
 
 export interface RispostaDataStudente {
   domandaId: string;
@@ -158,6 +208,7 @@ export interface RispostaDataStudente {
   punteggioAutomatico?: number;
   punteggioFinale?: number;
   statoValutazione: StatoValutazioneRisposta;
+  tipoErroreOrtografico?: TipoErroreOrtograficoMinore;
   avvisoOrtografico?: string;
   grafiaCorrettaSuggerita?: string;
   feedbackDocente?: string;
@@ -178,6 +229,8 @@ export interface TentativoQuiz {
   studenteNome: string;
   numeroTentativo: number;
   isRipasso: boolean;
+  /** Indica esplicitamente se questo tentativo contribuisce al punteggio del percorso. */
+  conteggiaNelPercorso?: boolean;
   inviatoAlDocente: boolean;
   dataInvio: string;
   stato: StatoTentativoQuiz;
@@ -195,6 +248,7 @@ export interface TracciamentoErroriEsercizio {
   studenteNome: string;
   quizId: string;
   quizTitolo: string;
+  quizArgomento?: string;
   domandaId: string;
   numeroDomanda: number;
   materia: string;
@@ -267,6 +321,7 @@ export interface BadgeTraguardo {
   ambito: AmbitoBadge;
   sogliaPunti: number;
   materia?: string;
+  materiaId?: string;
   classeId?: string;
   sbloccato: boolean;
   sbloccatoAt?: string;
