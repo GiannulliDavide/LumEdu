@@ -5,80 +5,57 @@ import type {
   RuoloUtente,
 } from '../types/models';
 
+const ISTITUTO_SALVEMINI = {
+  id: 'ist-salvemini',
+  nome: 'Liceo Scientifico G. Salvemini',
+  citta: 'Bari',
+  dominio: 'salvemini.edu.it',
+} as const;
+
+const STUDENTE_MARCO = {
+  id: 'stu-marco',
+  nome: 'Marco Rossi',
+  email: 'marco.rossi@salvemini.edu.it',
+  istitutoId: ISTITUTO_SALVEMINI.id,
+  classe: '2A',
+  onboardingCompletato: true,
+} as const;
+
 export const MOCK_UTENTI: Record<RuoloUtente, AccountUtente> = {
   docente: {
     id: 'doc-1',
     nome: 'Prof.ssa Elena Bianchi',
-    email: 'elena.bianchi@salvemini.edu.it',
+    email: `elena.bianchi@${ISTITUTO_SALVEMINI.dominio}`,
     ruolo: 'docente',
-    istitutiCollegati: [
-      {
-        id: 'ist-salvemini',
-        nome: 'Liceo Scientifico G. Salvemini',
-        citta: 'Bari',
-        dominio: 'salvemini.edu.it',
-      },
-    ],
-    istitutoAttivoId: 'ist-salvemini',
+    istitutiCollegati: [{ ...ISTITUTO_SALVEMINI }],
+    istitutoAttivoId: ISTITUTO_SALVEMINI.id,
     materiePerIstituto: {
-      'ist-salvemini': ['Scienze', 'Matematica'],
+      [ISTITUTO_SALVEMINI.id]: ['Scienze', 'Matematica'],
     },
   },
   studente: {
-    id: 'stu-marco',
-    nome: 'Marco Rossi',
-    email: 'marco.rossi@salvemini.edu.it',
+    id: STUDENTE_MARCO.id,
+    nome: STUDENTE_MARCO.nome,
+    email: STUDENTE_MARCO.email,
     ruolo: 'studente',
-    istitutiCollegati: [
-      {
-        id: 'ist-salvemini',
-        nome: 'Liceo Scientifico G. Salvemini',
-        citta: 'Bari',
-        dominio: 'salvemini.edu.it',
-      },
-    ],
-    istitutoAttivoId: 'ist-salvemini',
+    istitutiCollegati: [{ ...ISTITUTO_SALVEMINI }],
+    istitutoAttivoId: ISTITUTO_SALVEMINI.id,
     materiePerIstituto: {
-      'ist-salvemini': ['Scienze', 'Matematica', 'Italiano', 'Inglese'],
+      [ISTITUTO_SALVEMINI.id]: ['Scienze', 'Matematica', 'Italiano', 'Inglese'],
     },
-    figliAssociati: [
-      {
-        id: 'stu-marco',
-        nome: 'Marco Rossi',
-        email: 'marco.rossi@salvemini.edu.it',
-        istitutoId: 'ist-salvemini',
-        classe: '2A',
-        onboardingCompletato: true,
-      },
-    ],
-    figlioAttivoId: 'stu-marco',
+    figliAssociati: [{ ...STUDENTE_MARCO }],
+    figlioAttivoId: STUDENTE_MARCO.id,
   },
   famiglia: {
     id: 'fam-1',
     nome: 'Laura Rossi (Genitore di Marco)',
     email: 'famiglia.rossi@gmail.com',
     ruolo: 'famiglia',
-    istitutiCollegati: [
-      {
-        id: 'ist-salvemini',
-        nome: 'Liceo Scientifico G. Salvemini',
-        citta: 'Bari',
-        dominio: 'salvemini.edu.it',
-      },
-    ],
-    istitutoAttivoId: 'ist-salvemini',
+    istitutiCollegati: [{ ...ISTITUTO_SALVEMINI }],
+    istitutoAttivoId: ISTITUTO_SALVEMINI.id,
     materiePerIstituto: {},
-    figliAssociati: [
-      {
-        id: 'stu-marco',
-        nome: 'Marco Rossi',
-        email: 'marco.rossi@salvemini.edu.it',
-        istitutoId: 'ist-salvemini',
-        classe: '2A',
-        onboardingCompletato: true,
-      },
-    ],
-    figlioAttivoId: 'stu-marco',
+    figliAssociati: [{ ...STUDENTE_MARCO }],
+    figlioAttivoId: STUDENTE_MARCO.id,
   },
 };
 
