@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   AccountUtente,
+  EsitoOnboardingDsa,
   Istituto,
   ProfiloStudente,
   RuoloUtente,
@@ -56,6 +57,7 @@ const TOKEN_INIZIALI: RecordTokenFamiglia[] = [
       istitutoId: 'ist-salvemini',
       classe: '2A',
       onboardingCompletato: true,
+      isDsa: true,
     },
     utilizziEffettuati: 0,
     maxUtilizzi: 2,
@@ -69,25 +71,46 @@ const TOKEN_INIZIALI: RecordTokenFamiglia[] = [
       istitutoId: 'ist-panetti',
       classe: '1B',
       onboardingCompletato: true,
+      isDsa: true,
     },
     utilizziEffettuati: 0,
     maxUtilizzi: 2,
   },
 ];
 
-const ANAGRAFICA_STUDENTI_DEMO: Record<string, { id: string; nome: string; classe: string }> = {
-  'marco.rossi@salvemini.edu.it': { id: 'stu-marco', nome: 'Marco Rossi', classe: '2A' },
-  'sara.neri@salvemini.edu.it': { id: 'stu-sara', nome: 'Sara Neri', classe: '2A' },
-  'luca.verdi@salvemini.edu.it': { id: 'stu-luca', nome: 'Luca Verdi', classe: '2A' },
+const ANAGRAFICA_STUDENTI_DEMO: Record<
+  string,
+  { id: string; nome: string; classe: string; isDsa: boolean }
+> = {
+  'marco.rossi@salvemini.edu.it': {
+    id: 'stu-marco',
+    nome: 'Marco Rossi',
+    classe: '2A',
+    isDsa: true,
+  },
+  'sara.neri@salvemini.edu.it': {
+    id: 'stu-sara',
+    nome: 'Sara Neri',
+    classe: '2A',
+    isDsa: true,
+  },
+  'luca.verdi@salvemini.edu.it': {
+    id: 'stu-luca',
+    nome: 'Luca Verdi',
+    classe: '2A',
+    isDsa: false,
+  },
   'giulia.rossi@panettipitagora.edu.it': {
     id: 'stu-giulia',
     nome: 'Giulia Rossi',
     classe: '1B',
+    isDsa: true,
   },
   'davide.blu@panettipitagora.edu.it': {
     id: 'stu-davide',
     nome: 'Davide Blu',
     classe: '1B',
+    isDsa: true,
   },
 };
 
@@ -124,6 +147,7 @@ function isAccountUtenteValido(valore: unknown): valore is AccountUtente {
     typeof valore.email === 'string' &&
     ruoloValido &&
     (valore.classe === undefined || typeof valore.classe === 'string') &&
+    (valore.isDsa === undefined || typeof valore.isDsa === 'boolean') &&
     Array.isArray(valore.istitutiCollegati) &&
     valore.istitutiCollegati.every(isIstitutoValido) &&
     typeof valore.istitutoAttivoId === 'string' &&
@@ -141,6 +165,7 @@ function isRecordTokenValido(valore: unknown): valore is RecordTokenFamiglia {
     typeof valore.maxUtilizzi === 'number' &&
     typeof valore.studente.id === 'string' &&
     typeof valore.studente.nome === 'string' &&
+    typeof valore.studente.email === 'string' &&
     typeof valore.studente.istitutoId === 'string'
   );
 }
@@ -148,24 +173,41 @@ function isRecordTokenValido(valore: unknown): valore is RecordTokenFamiglia {
 function normalizzaAccountUtente(account: AccountUtente): AccountUtente {
   if (account.ruolo !== 'studente') return account;
 
+  const emailNorm = account.email.trim().toLowerCase();
+  const anagrafica = ANAGRAFICA_STUDENTI_DEMO[emailNorm];
   const profiloAttivo = account.figliAssociati?.find(
     (f) => f.id === account.figlioAttivoId
   );
+
   const classeNormalizzata =
     account.classe?.trim().toUpperCase() ||
     profiloAttivo?.classe?.trim().toUpperCase() ||
     undefined;
 
-  if (!classeNormalizzata) return account;
+  const isDsaNormalizzato =
+    typeof account.isDsa === 'boolean'
+      ? account.isDsa
+      : (anagrafica?.isDsa ?? true);
 
   return {
     ...account,
     classe: classeNormalizzata,
-    figliAssociati: account.figliAssociati?.map((figlio) =>
-      figlio.id === account.figlioAttivoId
-        ? { ...figlio, classe: classeNormalizzata }
-        : figlio
-    ),
+    isDsa: isDsaNormalizzato,
+    figliAssociati: account.figliAssociati?.map((figlio) => {
+      const emailFiglio = figlio.email.trim().toLowerCase();
+      const isDsaFiglio =
+        typeof figlio.isDsa === 'boolean'
+          ? figlio.isDsa
+          : (ANAGRAFICA_STUDENTI_DEMO[emailFiglio]?.isDsa ?? isDsaNormalizzato);
+
+      return {
+        ...figlio,
+        isDsa: isDsaFiglio,
+        ...(figlio.id === account.figlioAttivoId && classeNormalizzata
+          ? { classe: classeNormalizzata }
+          : {}),
+      };
+    }),
   };
 }
 
@@ -191,6 +233,7 @@ function creaAccountIstituzionaliIniziali(): Record<string, AccountUtente> {
       email: profiloMarco.email,
       ruolo: 'studente',
       classe: profiloMarco.classe,
+      isDsa: true,
       istitutiCollegati: [salvemini],
       istitutoAttivoId: salvemini.id,
       materiePerIstituto: {
@@ -236,6 +279,7 @@ interface AuthContextType {
   ruolo: RuoloUtente;
   nomeUtente: string;
   istitutoAttivo: Istituto | null;
+  classeAttiva: string | null;
   materieAttive: string[];
   figlioAttivo: ProfiloStudente | null;
   ottieniClassiIstituto: (istitutoId: string) => string[];
@@ -256,7 +300,7 @@ interface AuthContextType {
   accediFamiglia: (email: string, password: string) => EsitoOperazione;
   collegaFiglioConToken: (codiceToken: string) => EsitoOperazione;
   cambiaFiglioAttivo: (figlioId: string) => void;
-  completaOnboardingStudente: () => void;
+  completaOnboardingStudente: (risultato?: EsitoOnboardingDsa) => void;
   cambiaRuolo: (nuovoRuolo: RuoloUtente) => void;
   esci: () => void;
 }
@@ -287,7 +331,20 @@ function caricaRegistroToken(): RecordTokenFamiglia[] {
     if (!dati) return TOKEN_INIZIALI;
     const parsed: unknown = JSON.parse(dati);
     if (!Array.isArray(parsed)) return TOKEN_INIZIALI;
-    const validi = parsed.filter(isRecordTokenValido);
+    const validi = parsed.filter(isRecordTokenValido).map((record) => {
+      const emailNorm = record.studente.email.trim().toLowerCase();
+      const isDsaDefault = ANAGRAFICA_STUDENTI_DEMO[emailNorm]?.isDsa ?? true;
+      return {
+        ...record,
+        studente: {
+          ...record.studente,
+          isDsa:
+            typeof record.studente.isDsa === 'boolean'
+              ? record.studente.isDsa
+              : isDsaDefault,
+        },
+      };
+    });
     return validi.length > 0 ? validi : TOKEN_INIZIALI;
   } catch {
     return TOKEN_INIZIALI;
@@ -354,13 +411,14 @@ function salvaInStorage(chiave: string, valore: unknown) {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [utente, setUtente] = useState<AccountUtente | null>(caricaSessioneIniziale);
-  const [registroToken, setRegistroToken] = useState<RecordTokenFamiglia[]>(caricaRegistroToken);
-  const [accountGenitori, setAccountGenitori] = useState<Record<string, AccountGenitoreSalvato>>(
-    caricaAccountGenitori
-  );
-  const [accountIstituzionali, setAccountIstituzionali] = useState<Record<string, AccountUtente>>(
-    caricaAccountIstituzionali
-  );
+  const [registroToken, setRegistroToken] =
+    useState<RecordTokenFamiglia[]>(caricaRegistroToken);
+  const [accountGenitori, setAccountGenitori] = useState<
+    Record<string, AccountGenitoreSalvato>
+  >(caricaAccountGenitori);
+  const [accountIstituzionali, setAccountIstituzionali] = useState<
+    Record<string, AccountUtente>
+  >(caricaAccountIstituzionali);
 
   useEffect(() => {
     salvaInStorage(CHIAVE_TOKEN, registroToken);
@@ -389,8 +447,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const aggiornaAccountPersistito = (accountAggiornato: AccountUtente) => {
-    const emailNorm = accountAggiornato.email.trim().toLowerCase();
-    if (accountAggiornato.ruolo === 'famiglia') {
+    const finale = normalizzaAccountUtente(accountAggiornato);
+    const emailNorm = finale.email.trim().toLowerCase();
+
+    if (finale.ruolo === 'famiglia') {
       setAccountGenitori((prev) => {
         const esistente = prev[emailNorm];
         if (!esistente) return prev;
@@ -398,17 +458,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ...prev,
           [emailNorm]: {
             ...esistente,
-            account: accountAggiornato,
+            account: finale,
           },
         };
       });
     } else {
       setAccountIstituzionali((prev) => ({
         ...prev,
-        [emailNorm]: accountAggiornato,
+        [emailNorm]: finale,
       }));
     }
-    salvaSessione(accountAggiornato);
+    salvaSessione(finale);
   };
 
   const trovaIstitutoDaEmail = (email: string): Istituto | undefined => {
@@ -438,7 +498,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return ['Scienze', 'Matematica', 'Italiano', 'Inglese'];
   };
 
-  const formattaNomeDaEmail = (email: string, ruoloScelto: 'studente' | 'docente'): string => {
+  const formattaNomeDaEmail = (
+    email: string,
+    ruoloScelto: 'studente' | 'docente'
+  ): string => {
     const prefisso = email.split('@')[0] || '';
     const parole = prefisso
       .split(/[._-]+/)
@@ -544,6 +607,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       classeScelta && classeScelta.trim().length > 0
         ? classeScelta.trim().toUpperCase()
         : (anagraficaStudente?.classe ?? classiIstituto[0]);
+    const isDsaFinale = anagraficaStudente?.isDsa ?? true;
 
     const profiloStudente: ProfiloStudente = {
       id: anagraficaStudente?.id ?? `stu-${Date.now()}`,
@@ -552,6 +616,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       istitutoId: istituto.id,
       classe: classeFinale,
       onboardingCompletato: false,
+      isDsa: isDsaFinale,
     };
 
     const accountStudente: AccountUtente = {
@@ -560,6 +625,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email: emailPulita,
       ruolo: 'studente',
       classe: classeFinale,
+      isDsa: isDsaFinale,
       istitutiCollegati: [istituto],
       istitutoAttivoId: istituto.id,
       materiePerIstituto: {
@@ -782,10 +848,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const completaOnboardingStudente = () => {
+  const completaOnboardingStudente = (risultato?: EsitoOnboardingDsa) => {
     if (!utente || !utente.figliAssociati) return;
     const aggiornati = utente.figliAssociati.map((f) =>
-      f.id === utente.figlioAttivoId ? { ...f, onboardingCompletato: true } : f
+      f.id === utente.figlioAttivoId
+        ? {
+            ...f,
+            onboardingCompletato: true,
+            ...(risultato ? { risultatoOnboarding: risultato } : {}),
+          }
+        : f
     );
     aggiornaAccountPersistito({
       ...utente,
@@ -799,7 +871,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const cambiaRuolo = (nuovoRuolo: RuoloUtente) => {
     if (nuovoRuolo === 'docente') {
-      accediIstituzionale('elena.bianchi@salvemini.edu.it', 'docente', 'Prof.ssa Elena Bianchi');
+      accediIstituzionale(
+        'elena.bianchi@salvemini.edu.it',
+        'docente',
+        'Prof.ssa Elena Bianchi'
+      );
       return;
     }
     if (nuovoRuolo === 'studente') {
@@ -808,6 +884,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     accediFamiglia('famiglia.rossi@gmail.com', '123456');
   };
+
+  const ruolo = utente?.ruolo ?? 'studente';
 
   const istitutoAttivo =
     utente?.istitutiCollegati.find((i) => i.id === utente.istitutoAttivoId) ??
@@ -821,14 +899,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const figlioAttivo =
     utente?.figliAssociati?.find((f) => f.id === utente.figlioAttivoId) ?? null;
 
+  const classeAttiva =
+    ruolo === 'studente'
+      ? (utente?.classe ?? figlioAttivo?.classe ?? null)
+      : ruolo === 'famiglia'
+        ? (figlioAttivo?.classe ?? null)
+        : null;
+
   return (
     <AuthContext.Provider
       value={{
         utente,
         isAutenticato: utente !== null,
-        ruolo: utente?.ruolo ?? 'studente',
+        ruolo,
         nomeUtente: utente?.nome ?? 'Marco Rossi',
         istitutoAttivo,
+        classeAttiva,
         materieAttive,
         figlioAttivo,
         ottieniClassiIstituto,
