@@ -17,6 +17,22 @@ export type SezioneApplicazione =
 /** Alias retrocompatibile usato da Topbar e componenti esistenti. */
 export type SezioneAttiva = SezioneApplicazione;
 
+/** Strumenti compensativi gestiti da onboarding, profilo globale e override del singolo quiz. */
+export interface ConfigurazioneStrumentiDsa {
+  fontAltaLeggibilita: boolean;
+  spaziaturaAumentata: boolean;
+  sintesiVocaleAttiva: boolean;
+  dettaturaVocaleAttiva: boolean;
+  evidenziazioneRigaAttiva: boolean;
+  mappaConcettualeRapida: boolean;
+  lineaDeiNumeriAttiva: boolean;
+  calcolatriceSupporto: boolean;
+  tolleranzaOrtograficaAttiva: boolean;
+  modalitaTestoSemplificato: boolean;
+}
+
+export type OverrideLocaleStrumentiQuiz = Partial<ConfigurazioneStrumentiDsa>;
+
 export interface ConfigurazioneDsaBase {
   tema: TemaDsa;
   tipoFont?: TipoFontDsa;
@@ -30,6 +46,11 @@ export interface ConfigurazioneDsaBase {
   tolleranzaOrtografica: boolean;
   sintesiVocaleAutomatica: boolean;
   dettaturaAttiva?: boolean;
+  fontAltaLeggibilita?: boolean;
+  spaziaturaAumentata?: boolean;
+  mappaConcettualeRapida?: boolean;
+  calcolatriceSupporto?: boolean;
+  modalitaTestoSemplificato?: boolean;
 }
 
 export type OverrideDsaLocale = Partial<ConfigurazioneDsaBase>;
@@ -38,12 +59,17 @@ export interface EsitoOnboardingDsa {
   completatoAt: string;
   motivazioni: string[];
   suggerisciDettatura: boolean;
+  /** Punteggio del quiz iniziale di cultura generale. */
+  punteggioCorrette?: number;
+  totaleDomande?: number;
   /** Risposte al quiz iniziale di cultura generale usate per auto-configurare gli strumenti. */
   risposte?: Record<string, string | number>;
   /** Elenco leggibile degli strumenti abilitati automaticamente. */
   strumentiAttivati?: string[];
-  /** Snapshot della configurazione iniziale proposta. */
+  /** Snapshot della configurazione visiva proposta. */
   configurazioneConsigliata?: Partial<ConfigurazioneDsaBase>;
+  /** Snapshot strutturato degli strumenti abilitati dall'onboarding. */
+  configurazioneStrumentiConsigliata?: ConfigurazioneStrumentiDsa;
 }
 
 export interface Istituto {
@@ -63,6 +89,8 @@ export interface ProfiloStudente {
   /** LumEdu è esclusivamente per studenti con DSA. */
   isDsa?: true;
   risultatoOnboarding?: EsitoOnboardingDsa;
+  configurazioneDsa?: ConfigurazioneDsaBase;
+  configurazioneStrumenti?: ConfigurazioneStrumentiDsa;
 }
 
 export interface AccountUtente {
@@ -73,6 +101,11 @@ export interface AccountUtente {
   classe?: string;
   /** Per gli account studente, tutti gli utenti della piattaforma sono DSA. */
   isDsa?: true;
+  /** Stato del quiz iniziale di cultura generale per account studente. */
+  onboardingCompletato?: boolean;
+  risultatoOnboarding?: EsitoOnboardingDsa;
+  configurazioneDsa?: ConfigurazioneDsaBase;
+  configurazioneStrumenti?: ConfigurazioneStrumentiDsa;
   /** Cadenza del riepilogo periodico nel profilo studente (default: 'settimanale'). */
   cadenzaRiepilogo?: CadenzaRiepilogo;
   istitutiCollegati: Istituto[];
@@ -93,7 +126,7 @@ export interface GruppoClasse {
   docenteNome?: string;
   /**
    * Elenco degli studenti iscritti al gruppo classe.
-   * Poiché LumEdu è esclusivamente per studenti DSA, ogni ID qui presente è uno studente DSA.
+   * Poiché LumEdu è esclusivamente per studenti DSA, ogni elemento qui presente è uno studente DSA.
    * Chat di gruppo e percorso cooperativo si attivano quando `studentiAbilitati.length >= 2`.
    */
   studentiAbilitati: string[];
@@ -148,8 +181,8 @@ export interface DomandaQuiz {
   tipo: TipoDomanda;
   /**
    * Per `tipo === 'chiusa'`:
-   * - `scelta_multipla`: usa `opzioni` + `indiceCorretto`
-   * - `risposta_breve`: usa `rispostaAttesa` (con tolleranza ortografica su materie non linguistiche)
+   * - `scelta_multipla` (default): usa `opzioni` + `indiceCorretto`
+   * - `risposta_breve`: usa `rispostaAttesa` (con tolleranza ortografica non punitiva su materie non linguistiche)
    * Per `tipo === 'aperta'`: valutata esclusivamente dal docente.
    * Per `tipo === 'numerica'`: usa `valoreNumerico`.
    */
@@ -177,12 +210,12 @@ export interface QuizDidattico {
   isMateriaLinguistica?: boolean;
   titolo: string;
   argomento?: string;
-  /** Condivisione nell'archivio pubblico della piattaforma. */
+  /** Condivisione nell'archivio pubblico della piattaforma (non controlla la visibilità in classe). */
   pubblico: boolean;
-  /** Flag pubblicazione visibilità agli studenti (distinto da `pubblico`). */
+  /** Flag pubblicazione visibilità agli studenti della classe (default: true). */
   pubblicato?: boolean;
   isCompitoInClasse: boolean;
-  /** False = punti solo al 1° completamento; True = punti accumulabili anche sui Ripassa. */
+  /** False = punti solo al 1° completamento; True = punti accumulabili anche sui tentativi Ripassa. */
   accumuloPuntiRipetizione: boolean;
   /** Soglia errori consecutivi per inviare notifica di allerta al docente (default: 3). */
   sogliaErroriAllerta?: number;
@@ -213,6 +246,7 @@ export interface RispostaDataStudente {
   punteggioFinale?: number;
   statoValutazione: StatoValutazioneRisposta;
   tipoErroreOrtografico?: TipoErroreOrtograficoMinore;
+  tipiErroreOrtografico?: TipoErroreOrtograficoMinore[];
   avvisoOrtografico?: string;
   grafiaCorrettaSuggerita?: string;
   feedbackDocente?: string;
@@ -247,6 +281,7 @@ export interface TentativoQuiz {
   dataRevisioneDocente?: string;
   docenteRevisoreNome?: string;
   overrideDsaUsati?: OverrideDsaLocale;
+  overrideStrumentiUsati?: OverrideLocaleStrumentiQuiz;
 }
 
 export interface TracciamentoErroriEsercizio {
@@ -272,6 +307,7 @@ export type TipoCanaleChat = 'classe' | 'privato';
 export interface MessaggioChat {
   id: string;
   stanzaId: string;
+  istitutoId?: string;
   tipoCanale?: TipoCanaleChat;
   classeId?: string;
   materiaId?: string;
