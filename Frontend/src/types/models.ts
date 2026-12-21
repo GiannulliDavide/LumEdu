@@ -73,6 +73,8 @@ export interface AccountUtente {
   classe?: string;
   /** Per gli account studente, tutti gli utenti della piattaforma sono DSA. */
   isDsa?: true;
+  /** Cadenza del riepilogo periodico nel profilo studente (default: 'settimanale'). */
+  cadenzaRiepilogo?: CadenzaRiepilogo;
   istitutiCollegati: Istituto[];
   istitutoAttivoId: string;
   materiePerIstituto: Record<string, string[]>;
@@ -147,7 +149,9 @@ export interface DomandaQuiz {
   /**
    * Per `tipo === 'chiusa'`:
    * - `scelta_multipla`: usa `opzioni` + `indiceCorretto`
-   * - `risposta_breve`: usa `rispostaAttesa` (con eventuale tolleranza ortografica su materie non linguistiche)
+   * - `risposta_breve`: usa `rispostaAttesa` (con tolleranza ortografica su materie non linguistiche)
+   * Per `tipo === 'aperta'`: valutata esclusivamente dal docente.
+   * Per `tipo === 'numerica'`: usa `valoreNumerico`.
    */
   sottotipoChiusa?: SottotipoDomandaChiusa;
   testo: string;
@@ -232,6 +236,7 @@ export interface TentativoQuiz {
   /** Indica esplicitamente se questo tentativo contribuisce al punteggio del percorso. */
   conteggiaNelPercorso?: boolean;
   inviatoAlDocente: boolean;
+  /** Data e ora in formato ISO 8601 per il confronto affidabile nel riepilogo periodico. */
   dataInvio: string;
   stato: StatoTentativoQuiz;
   risposte: RispostaDataStudente[];
@@ -239,6 +244,8 @@ export interface TentativoQuiz {
   punteggioDocenteTotale?: number;
   punteggioMassimoTotale: number;
   puntiAssegnati: number;
+  dataRevisioneDocente?: string;
+  docenteRevisoreNome?: string;
   overrideDsaUsati?: OverrideDsaLocale;
 }
 
