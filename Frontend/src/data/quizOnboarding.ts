@@ -1,262 +1,279 @@
 import { valutaRispostaTestuale } from '../utils/ortografia';
-import type { EsitoValutazioneTestuale } from '../utils/ortografia';
 
-export type TemaDsaLocale = 'crema' | 'azzurro' | 'grigio';
-
-export type StrumentoTargetOnboarding =
-  | 'lettura'
-  | 'righello'
-  | 'calcolo'
-  | 'ortografia';
-
-export type TipoDomandaOnboarding = 'scelta_multipla' | 'testo_breve';
-
-export interface OpzioneDomandaOnboarding {
-  id: string;
-  testo: string;
+export interface ConfigurazioneStrumentiDsa {
+  fontAltaLeggibilita: boolean;
+  spaziaturaAumentata: boolean;
+  sintesiVocaleAttiva: boolean;
+  dettaturaVocaleAttiva: boolean;
+  evidenziazioneRigaAttiva: boolean;
+  mappaConcettualeRapida: boolean;
+  lineaDeiNumeriAttiva: boolean;
+  calcolatriceSupporto: boolean;
+  tolleranzaOrtograficaAttiva: boolean;
+  modalitaTestoSemplificato: boolean;
 }
+
+export type OverrideLocaleStrumentiQuiz = Partial<ConfigurazioneStrumentiDsa>;
+
+export type AreaOnboarding =
+  | 'lettura'
+  | 'ortografia'
+  | 'calcolo'
+  | 'organizzazione'
+  | 'comprensione'
+  | 'scrittura_aperta';
 
 export interface DomandaOnboarding {
   id: string;
-  target: StrumentoTargetOnboarding;
-  tipo: TipoDomandaOnboarding;
-  titoloBreve: string;
-  brano?: string;
-  prompt: string;
-  etichettaAiuto: string;
-  opzioni?: OpzioneDomandaOnboarding[];
-  rispostaCorretta: string;
+  area: AreaOnboarding;
+  tipo: 'chiusa' | 'aperta';
+  testo: string;
+  branoSupporto?: string;
+  opzioni?: string[];
+  indiceCorretto?: number;
+  rispostaAttesa?: string;
   sinonimiAccettati?: string[];
-  placeholderInput?: string;
 }
 
-export interface RispostaOnboardingUtente {
-  risposta: string;
-  usatoTts?: boolean;
-  usataDettatura?: boolean;
-  segnalataDifficolta?: boolean;
-}
-
-export interface EsitoSingolaDomandaOnboarding {
+export interface RispostaOnboarding {
   domandaId: string;
-  target: StrumentoTargetOnboarding;
-  esito: EsitoValutazioneTestuale;
-  attivaStrumento: boolean;
-  nota?: string;
+  indiceSelezionato?: number;
+  testoRisposta?: string;
+  usataSintesiVocale?: boolean;
+  usataDettatura?: boolean;
 }
 
-export interface PresetDsaCalcolato {
-  tema: TemaDsaLocale;
-  dimensioneTesto: number;
-  spaziaturaLettere: number;
-  spaziaturaParole: number;
-  interlinea: number;
-  righelloAttivo: boolean;
-  bordiAltoContrasto: boolean;
-  supportoNumericoAttivo: boolean;
-  tolleranzaOrtografica: boolean;
-  sintesiVocaleAutomatica: boolean;
-  suggerisciDettatura: boolean;
+export interface EsitoConfigurazioneOnboarding {
+  configurazione: ConfigurazioneStrumentiDsa;
+  punteggioCorrette: number;
+  totaleDomande: number;
   motivazioni: string[];
-  dettaglio: EsitoSingolaDomandaOnboarding[];
+  dataCompletamento: string;
 }
 
-export const DOMANDE_ONBOARDING_DSA: DomandaOnboarding[] = [
+export const CONFIGURAZIONE_STRUMENTI_DEFAULT: ConfigurazioneStrumentiDsa = {
+  fontAltaLeggibilita: true,
+  spaziaturaAumentata: false,
+  sintesiVocaleAttiva: false,
+  dettaturaVocaleAttiva: false,
+  evidenziazioneRigaAttiva: false,
+  mappaConcettualeRapida: false,
+  lineaDeiNumeriAttiva: false,
+  calcolatriceSupporto: false,
+  tolleranzaOrtograficaAttiva: true,
+  modalitaTestoSemplificato: false,
+};
+
+export const DOMANDE_ONBOARDING_CULTURA_GENERALE: DomandaOnboarding[] = [
   {
-    id: 'ob-lettura',
-    target: 'lettura',
-    tipo: 'scelta_multipla',
-    titoloBreve: 'Comprensione di lettura',
-    brano:
-      'Gli antichi Romani costruivano lunghi acquedotti in pietra per portare l’acqua pulita dalle sorgenti fino alle città. Non usavano pompe elettriche: sfruttavano con precisione una leggera pendenza del terreno lungo tutto il percorso.',
-    prompt:
-      'In base al testo, come facevano gli acquedotti romani a far scorrere l’acqua fino alle città?',
-    etichettaAiuto: 'Ho faticato a leggere questo testo',
+    id: 'onb-lettura-1',
+    area: 'lettura',
+    tipo: 'chiusa',
+    branoSupporto:
+      'Il Mediterraneo è un mare quasi completamente chiuso che collega Europa, Africa e Asia. Nel corso dei secoli ha favorito scambi commerciali, incontri tra popoli e la diffusione della scrittura.',
+    testo: 'Secondo il breve brano, cosa ha favorito il Mar Mediterraneo?',
     opzioni: [
-      { id: 'pompe', testo: 'Con grandi pompe a vapore' },
-      { id: 'pendenza', testo: 'Sfruttando la leggera pendenza del terreno' },
-      { id: 'venti', testo: 'Spingendo l’acqua con la forza del vento' },
+      'Scambi commerciali e incontri tra popoli',
+      'La chiusura totale dei confini tra continenti',
+      'La formazione di oceani glaciali',
     ],
-    rispostaCorretta: 'pendenza',
+    indiceCorretto: 0,
   },
   {
-    id: 'ob-righello',
-    target: 'righello',
-    tipo: 'scelta_multipla',
-    titoloBreve: 'Seguire le righe di testo',
-    brano:
-      '1° pianeta dal Sole: Mercurio (piccolo e roccioso). 2° pianeta dal Sole: Venere (molto caldo e nuvoloso). 3° pianeta dal Sole: Terra (ricca di acqua liquida). 4° pianeta dal Sole: Marte (detto il pianeta rosso).',
-    prompt:
-      'Controllando le righe sopra, quale pianeta è indicato come il quarto dal Sole?',
-    etichettaAiuto: 'Ho perso il segno tra le righe',
-    opzioni: [
-      { id: 'venere', testo: 'Venere' },
-      { id: 'terra', testo: 'Terra' },
-      { id: 'marte', testo: 'Marte' },
-    ],
-    rispostaCorretta: 'marte',
+    id: 'onb-ortografia-2',
+    area: 'ortografia',
+    tipo: 'chiusa',
+    testo: 'Quale tra queste parole di uso quotidiano è scritta correttamente?',
+    opzioni: ['Scienza', 'Scenza', 'Scenzza'],
+    indiceCorretto: 0,
   },
   {
-    id: 'ob-calcolo',
-    target: 'calcolo',
-    tipo: 'scelta_multipla',
-    titoloBreve: 'Ragionamento numerico',
-    prompt:
-      'Un quaderno costa 3 euro. Se ne compri 4 e paghi con una banconota da 20 euro, quanto resto ricevi?',
-    etichettaAiuto: 'Preferisco avere aiuti visivi per il calcolo',
-    opzioni: [
-      { id: '6', testo: '6 euro' },
-      { id: '8', testo: '8 euro' },
-      { id: '12', testo: '12 euro' },
-    ],
-    rispostaCorretta: '8',
+    id: 'onb-calcolo-3',
+    area: 'calcolo',
+    tipo: 'chiusa',
+    testo: 'Se acquisti 3 quaderni da 2 euro ciascuno e paghi con una banconota da 10 euro, quanto resto ricevi?',
+    opzioni: ['4 euro', '5 euro', '6 euro'],
+    indiceCorretto: 0,
   },
   {
-    id: 'ob-ortografia',
-    target: 'ortografia',
-    tipo: 'testo_breve',
-    titoloBreve: 'Scrittura rapida',
-    prompt:
-      'Scrivi una sola parola: come si chiama il liquido trasparente che beviamo ogni giorno e che cade quando piove?',
-    etichettaAiuto: 'Preferisco usare il microfono o essere aiutato con la grafia',
-    placeholderInput: 'Scrivi la risposta...',
-    rispostaCorretta: 'acqua',
+    id: 'onb-organizzazione-4',
+    area: 'organizzazione',
+    tipo: 'chiusa',
+    testo: 'Qual è l’ordine cronologico corretto delle stagioni partendo dall’estate?',
+    opzioni: [
+      'Estate, autunno, inverno, primavera',
+      'Estate, inverno, autunno, primavera',
+      'Estate, primavera, autunno, inverno',
+    ],
+    indiceCorretto: 0,
+  },
+  {
+    id: 'onb-comprensione-5',
+    area: 'comprensione',
+    tipo: 'chiusa',
+    testo: 'Qual è il pianeta del sistema solare più vicino al Sole?',
+    opzioni: ['Mercurio', 'Marte', 'Saturno'],
+    indiceCorretto: 0,
+  },
+  {
+    id: 'onb-scrittura-6',
+    area: 'scrittura_aperta',
+    tipo: 'aperta',
+    testo: 'Scrivi il nome del gas fondamentale che respiriamo dall’aria per vivere.',
+    rispostaAttesa: 'Ossigeno',
+    sinonimiAccettati: ['ossigeno', 'l ossigeno'],
   },
 ];
 
-export function ottieniDomandeOnboarding(): DomandaOnboarding[] {
-  return DOMANDE_ONBOARDING_DSA;
-}
+export function calcolaConfigurazioneDaOnboarding(
+  risposte: RispostaOnboarding[]
+): EsitoConfigurazioneOnboarding {
+  const config: ConfigurazioneStrumentiDsa = { ...CONFIGURAZIONE_STRUMENTI_DEFAULT };
+  const motivazioni = new Set<string>();
+  let punteggioCorrette = 0;
 
-export function calcolaPresetDaOnboardingQuiz(params: {
-  risposte: Record<string, RispostaOnboardingUtente>;
-  temaScelto?: TemaDsaLocale;
-  bordiAltoContrastoScelti?: boolean;
-}): PresetDsaCalcolato {
-  const {
-    risposte,
-    temaScelto = 'crema',
-    bordiAltoContrastoScelti = false,
-  } = params;
+  const trovaRisposta = (id: string) => risposte.find((r) => r.domandaId === id);
 
-  const dettaglio: EsitoSingolaDomandaOnboarding[] = [];
-  const motivazioni: string[] = [];
+  let haUsatoSintesi = false;
+  let haUsatoDettatura = false;
+  for (const risp of risposte) {
+    if (risp.usataSintesiVocale) haUsatoSintesi = true;
+    if (risp.usataDettatura) haUsatoDettatura = true;
+  }
 
-  let letturaFacilitata = false;
-  let righelloAttivo = false;
-  let supportoNumericoAttivo = false;
-  let tolleranzaOrtografica = false;
-  let sintesiVocaleAutomatica = false;
-  let suggerisciDettatura = false;
+  for (const domanda of DOMANDE_ONBOARDING_CULTURA_GENERALE) {
+    const risp = trovaRisposta(domanda.id);
 
-  for (const domanda of DOMANDE_ONBOARDING_DSA) {
-    const dato = risposte[domanda.id] ?? { risposta: '' };
+    if (domanda.tipo === 'chiusa') {
+      const corretta =
+        typeof risp?.indiceSelezionato === 'number' &&
+        risp.indiceSelezionato === domanda.indiceCorretto;
 
-    if (domanda.target === 'lettura') {
-      const esatta = dato.risposta === domanda.rispostaCorretta;
-      const attiva =
-        !esatta || Boolean(dato.usatoTts) || Boolean(dato.segnalataDifficolta);
+      if (corretta) {
+        punteggioCorrette += 1;
+        continue;
+      }
 
-      if (attiva) {
-        letturaFacilitata = true;
-        sintesiVocaleAutomatica = true;
-        motivazioni.push(
-          'Lettura facilitata (spaziatura ampliata, testo 18px) e sintesi vocale automatica attivate.'
+      if (domanda.area === 'lettura') {
+        config.fontAltaLeggibilita = true;
+        config.spaziaturaAumentata = true;
+        config.evidenziazioneRigaAttiva = true;
+        config.modalitaTestoSemplificato = true;
+        config.sintesiVocaleAttiva = true;
+        motivazioni.add(
+          'Attivati lettura guidata, spaziatura aumentata, testo semplificato e sintesi vocale per alleggerire la lettura dei brani.'
         );
       }
 
-      dettaglio.push({
-        domandaId: domanda.id,
-        target: domanda.target,
-        esito: esatta ? 'esatta' : 'errata',
-        attivaStrumento: attiva,
-      });
-      continue;
-    }
-
-    if (domanda.target === 'righello') {
-      const esatta = dato.risposta === domanda.rispostaCorretta;
-      const attiva = !esatta || Boolean(dato.segnalataDifficolta);
-
-      if (attiva) {
-        righelloAttivo = true;
-        motivazioni.push(
-          'Righello guida di lettura attivato per aiutarti a mantenere il segno.'
+      if (domanda.area === 'ortografia') {
+        config.tolleranzaOrtograficaAttiva = true;
+        config.dettaturaVocaleAttiva = true;
+        config.sintesiVocaleAttiva = true;
+        motivazioni.add(
+          'Attivati tolleranza ortografica non punitiva, sintesi vocale e dettatura per concentrarti sui concetti invece che sulla grafia.'
         );
       }
 
-      dettaglio.push({
-        domandaId: domanda.id,
-        target: domanda.target,
-        esito: esatta ? 'esatta' : 'errata',
-        attivaStrumento: attiva,
-      });
-      continue;
-    }
-
-    if (domanda.target === 'calcolo') {
-      const esatta = dato.risposta === domanda.rispostaCorretta;
-      const attiva = !esatta || Boolean(dato.segnalataDifficolta);
-
-      if (attiva) {
-        supportoNumericoAttivo = true;
-        motivazioni.push(
-          'Aiuti visivi per il calcolo attivati (linea dei numeri e blocchi).'
+      if (domanda.area === 'calcolo') {
+        config.lineaDeiNumeriAttiva = true;
+        config.calcolatriceSupporto = true;
+        motivazioni.add(
+          'Attivati linea dei numeri e calcolatrice di supporto per velocizzare i passaggi aritmetici.'
         );
       }
 
-      dettaglio.push({
-        domandaId: domanda.id,
-        target: domanda.target,
-        esito: esatta ? 'esatta' : 'errata',
-        attivaStrumento: attiva,
-      });
+      if (domanda.area === 'organizzazione') {
+        config.mappaConcettualeRapida = true;
+        config.evidenziazioneRigaAttiva = true;
+        motivazioni.add(
+          'Attivate mappa concettuale rapida e guida di riga per visualizzare subito ordine e sequenze.'
+        );
+      }
+
+      if (domanda.area === 'comprensione') {
+        config.mappaConcettualeRapida = true;
+        config.modalitaTestoSemplificato = true;
+        motivazioni.add(
+          'Attivate mappe rapide e schede semplificate per fissare meglio i concetti chiave.'
+        );
+      }
+
       continue;
     }
 
-    const valutazione = valutaRispostaTestuale({
-      rispostaStudente: dato.risposta,
-      soluzioneAttesa: domanda.rispostaCorretta,
+    // Domanda aperta: sfrutta direttamente il motore ortografico
+    const testo = (risp?.testoRisposta ?? '').trim();
+    if (!testo) {
+      config.dettaturaVocaleAttiva = true;
+      config.tolleranzaOrtograficaAttiva = true;
+      motivazioni.add(
+        'Attivata dettatura vocale per rispondere a voce nelle domande aperte.'
+      );
+      continue;
+    }
+
+    const esitoTesto = valutaRispostaTestuale({
+      rispostaStudente: testo,
+      soluzioneAttesa: domanda.rispostaAttesa ?? '',
       isMateriaLinguistica: false,
       tolleranzaAttiva: true,
       sinonimiAccettati: domanda.sinonimiAccettati,
     });
 
-    const attiva =
-      valutazione.esito !== 'esatta' ||
-      Boolean(dato.usataDettatura) ||
-      Boolean(dato.segnalataDifficolta);
-
-    if (attiva) {
-      tolleranzaOrtografica = true;
-      suggerisciDettatura = true;
-      motivazioni.push(
-        'Tolleranza ortografica attivata nei quiz non linguistici (con supporto alla dettatura vocale).'
+    if (esitoTesto.esito === 'esatta') {
+      punteggioCorrette += 1;
+    } else if (esitoTesto.esito === 'esatta_con_avviso') {
+      punteggioCorrette += 1;
+      config.tolleranzaOrtograficaAttiva = true;
+      config.dettaturaVocaleAttiva = true;
+      motivazioni.add(
+        'Attivati tolleranza ortografica non punitiva e dettatura vocale in base al tuo stile di scrittura.'
+      );
+    } else {
+      config.mappaConcettualeRapida = true;
+      config.dettaturaVocaleAttiva = true;
+      motivazioni.add(
+        'Attivati mappa concettuale e dettatura vocale per aiutarti a formulare le risposte aperte.'
       );
     }
+  }
 
-    dettaglio.push({
-      domandaId: domanda.id,
-      target: domanda.target,
-      esito: valutazione.esito,
-      attivaStrumento: attiva,
-      nota: valutazione.avvisoNonPunitivo,
-    });
+  if (haUsatoSintesi) {
+    config.sintesiVocaleAttiva = true;
+    motivazioni.add('Sintesi vocale mantenuta attiva perché l’hai usata durante il quiz.');
+  }
+
+  if (haUsatoDettatura) {
+    config.dettaturaVocaleAttiva = true;
+    motivazioni.add('Dettatura vocale mantenuta attiva perché l’hai usata durante il quiz.');
+  }
+
+  if (motivazioni.size === 0) {
+    motivazioni.add(
+      'Profilo base attivato con font ad alta leggibilità e tolleranza ortografica nelle materie non linguistiche. Puoi personalizzare ogni strumento dalle Impostazioni o dentro ogni quiz.'
+    );
   }
 
   return {
-    tema: temaScelto,
-    dimensioneTesto: letturaFacilitata ? 18 : 16.5,
-    spaziaturaLettere: letturaFacilitata ? 0.08 : 0.03,
-    spaziaturaParole: letturaFacilitata ? 0.16 : 0.08,
-    interlinea: letturaFacilitata ? 1.8 : 1.58,
-    righelloAttivo,
-    bordiAltoContrasto: bordiAltoContrastoScelti,
-    supportoNumericoAttivo,
-    tolleranzaOrtografica,
-    sintesiVocaleAutomatica,
-    suggerisciDettatura,
-    motivazioni,
-    dettaglio,
+    configurazione: config,
+    punteggioCorrette,
+    totaleDomande: DOMANDE_ONBOARDING_CULTURA_GENERALE.length,
+    motivazioni: Array.from(motivazioni),
+    dataCompletamento: new Date().toISOString(),
+  };
+}
+
+/**
+ * Unisce le impostazioni globali del profilo studente con gli eventuali
+ * override attivati localmente mentre svolge un singolo quiz.
+ */
+export function risolviStrumentiEffettivi(
+  configurazioneGlobale: ConfigurazioneStrumentiDsa,
+  overrideLocale?: OverrideLocaleStrumentiQuiz
+): ConfigurazioneStrumentiDsa {
+  if (!overrideLocale) return configurazioneGlobale;
+  return {
+    ...configurazioneGlobale,
+    ...overrideLocale,
   };
 }
