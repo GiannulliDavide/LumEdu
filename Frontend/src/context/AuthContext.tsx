@@ -301,6 +301,7 @@ interface AuthContextType {
   collegaFiglioConToken: (codiceToken: string) => EsitoOperazione;
   cambiaFiglioAttivo: (figlioId: string) => void;
   completaOnboardingStudente: (risultato?: EsitoOnboardingDsa) => void;
+  riapriOnboardingStudente: () => void;
   cambiaRuolo: (nuovoRuolo: RuoloUtente) => void;
   esci: () => void;
 }
@@ -369,7 +370,7 @@ function caricaAccountGenitori(): Record<string, AccountGenitoreSalvato> {
       ) {
         risultato[chiave] = {
           password: valore.password,
-          account: valore.account,
+          account: normalizzaAccountUtente(valore.account),
         };
       }
     }
@@ -865,6 +866,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const riapriOnboardingStudente = () => {
+    if (!utente || utente.ruolo !== 'studente' || !utente.figliAssociati) return;
+    const aggiornati = utente.figliAssociati.map((f) =>
+      f.id === utente.figlioAttivoId
+        ? {
+            ...f,
+            onboardingCompletato: false,
+          }
+        : f
+    );
+    aggiornaAccountPersistito({
+      ...utente,
+      figliAssociati: aggiornati,
+    });
+  };
+
   const esci = () => {
     salvaSessione(null);
   };
@@ -926,6 +943,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         collegaFiglioConToken,
         cambiaFiglioAttivo,
         completaOnboardingStudente,
+        riapriOnboardingStudente,
         cambiaRuolo,
         esci,
       }}
