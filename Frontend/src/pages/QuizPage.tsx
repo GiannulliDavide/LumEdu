@@ -69,7 +69,10 @@ function estraiNumeroDaVoce(testoVocale: string): string {
     return String(isNegativo ? -valore : valore);
   }
 
-  const soloNumero = pulito.replace(/\s+/g, '').replace(/[^\d.,-]/g, '');
+  const soloNumero = pulito
+    .replace(/\s+/g, '')
+    .replace(/\./g, ',')
+    .replace(/[^\d,-]/g, '');
   return soloNumero || testoVocale.trim();
 }
 
@@ -593,6 +596,7 @@ export function QuizPage() {
 
     const resetFormDomanda = () => {
       setIdDomandaInModifica(null);
+      setDomandaInConfermaElimina(null);
       setNuovaMateria(materieDocenteDisponibili[0]);
       setNuovoTipo('chiusa');
       setNuovoTesto('');
@@ -607,6 +611,7 @@ export function QuizPage() {
 
     const avviaModificaDomanda = (dom: DomandaQuiz) => {
       setIdDomandaInModifica(dom.id);
+      setDomandaInConfermaElimina(null);
       setNuovaMateria(dom.materia);
       setNuovoTipo(dom.tipo);
       setNuovoTesto(dom.testo);
@@ -1470,12 +1475,13 @@ export function QuizPage() {
 
   const gestisciFrecceModalita = (
     evento: KeyboardEvent<HTMLButtonElement>,
-    prossimaModalita: ModalitaQuiz
+    modalitaCorrente: ModalitaQuiz
   ) => {
     if (evento.key === 'ArrowLeft' || evento.key === 'ArrowRight') {
       evento.preventDefault();
-      cambiaModalitaQuiz(prossimaModalita);
-      if (prossimaModalita === 'verifica') {
+      const prossima: ModalitaQuiz = modalitaCorrente === 'verifica' ? 'ripasso' : 'verifica';
+      cambiaModalitaQuiz(prossima);
+      if (prossima === 'verifica') {
         tabVerificaRef.current?.focus();
       } else {
         tabRipassoRef.current?.focus();
@@ -1637,7 +1643,7 @@ export function QuizPage() {
               tabIndex={modalitaQuiz === 'verifica' ? 0 : -1}
               className={`role-pill ${modalitaQuiz === 'verifica' ? 'active' : ''}`}
               onClick={() => cambiaModalitaQuiz('verifica')}
-              onKeyDown={(e) => gestisciFrecceModalita(e, 'ripasso')}
+              onKeyDown={(e) => gestisciFrecceModalita(e, 'verifica')}
               style={{ fontSize: '0.84rem', padding: '8px 10px' }}
             >
               Verifica (+20 XP)
@@ -1651,7 +1657,7 @@ export function QuizPage() {
               tabIndex={modalitaQuiz === 'ripasso' ? 0 : -1}
               className={`role-pill ${modalitaQuiz === 'ripasso' ? 'active' : ''}`}
               onClick={() => cambiaModalitaQuiz('ripasso')}
-              onKeyDown={(e) => gestisciFrecceModalita(e, 'verifica')}
+              onKeyDown={(e) => gestisciFrecceModalita(e, 'ripasso')}
               style={{ fontSize: '0.84rem', padding: '8px 10px' }}
             >
               Ripasso Libero (+10 XP)
