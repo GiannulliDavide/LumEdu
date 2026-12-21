@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { FormEvent } from 'react';
+import { useRef, useState } from 'react';
+import type { FormEvent, KeyboardEvent } from 'react';
 import { ISTITUTI_REGISTRATI, useAuth } from '../context/AuthContext';
 import { useDsa } from '../context/DsaContext';
 
@@ -47,6 +47,10 @@ export function LoginPage() {
   } = useAuth();
   const { tema, setTema } = useDsa();
 
+  const tabIstRef = useRef<HTMLButtonElement | null>(null);
+  const tabTokenRef = useRef<HTMLButtonElement | null>(null);
+  const tabLoginRef = useRef<HTMLButtonElement | null>(null);
+
   const [modalita, setModalita] = useState<ModalitaAccesso>('istituzionale');
   const [messaggioErrore, setMessaggioErrore] = useState('');
 
@@ -74,6 +78,24 @@ export function LoginPage() {
     setMostraPwdLogin(false);
   };
 
+  const gestisciFrecceModalita = (
+    evento: KeyboardEvent<HTMLButtonElement>,
+    corrente: ModalitaAccesso
+  ) => {
+    if (evento.key !== 'ArrowLeft' && evento.key !== 'ArrowRight') return;
+    evento.preventDefault();
+
+    const ordine: ModalitaAccesso[] = ['istituzionale', 'famiglia_token', 'famiglia_login'];
+    const idx = ordine.indexOf(corrente);
+    const delta = evento.key === 'ArrowRight' ? 1 : -1;
+    const prossima = ordine[(idx + delta + ordine.length) % ordine.length];
+
+    selezionaModalita(prossima);
+    if (prossima === 'istituzionale') tabIstRef.current?.focus();
+    if (prossima === 'famiglia_token') tabTokenRef.current?.focus();
+    if (prossima === 'famiglia_login') tabLoginRef.current?.focus();
+  };
+
   const gestisciSubmitIstituzionale = (evento: FormEvent) => {
     evento.preventDefault();
     setMessaggioErrore('');
@@ -99,7 +121,7 @@ export function LoginPage() {
     }
 
     const esito = attivaTokenFamiglia(
-      codiceToken.trim(),
+      codiceToken.trim().toUpperCase(),
       emailFamigliaToken.trim(),
       passwordFamigliaToken,
       nomeGenitore.trim()
@@ -393,42 +415,51 @@ export function LoginPage() {
             aria-label="Modalità di accesso"
           >
             <button
+              ref={tabIstRef}
               id="tab-istituzionale"
               type="button"
               role="tab"
               aria-selected={modalita === 'istituzionale'}
               aria-controls="panel-istituzionale"
               aria-label="Scuola (Studente / Docente)"
+              tabIndex={modalita === 'istituzionale' ? 0 : -1}
               className={`role-pill ${modalita === 'istituzionale' ? 'active' : ''}`}
               onClick={() => selezionaModalita('istituzionale')}
+              onKeyDown={(e) => gestisciFrecceModalita(e, 'istituzionale')}
               style={{ padding: '8px 6px', fontSize: '0.8rem', lineHeight: 1.25 }}
             >
               Scuola
             </button>
 
             <button
+              ref={tabTokenRef}
               id="tab-famiglia-token"
               type="button"
               role="tab"
               aria-selected={modalita === 'famiglia_token'}
               aria-controls="panel-famiglia-token"
               aria-label="Famiglia (Attiva Token)"
+              tabIndex={modalita === 'famiglia_token' ? 0 : -1}
               className={`role-pill ${modalita === 'famiglia_token' ? 'active' : ''}`}
               onClick={() => selezionaModalita('famiglia_token')}
+              onKeyDown={(e) => gestisciFrecceModalita(e, 'famiglia_token')}
               style={{ padding: '8px 6px', fontSize: '0.8rem', lineHeight: 1.25 }}
             >
               Attiva Token
             </button>
 
             <button
+              ref={tabLoginRef}
               id="tab-famiglia-login"
               type="button"
               role="tab"
               aria-selected={modalita === 'famiglia_login'}
               aria-controls="panel-famiglia-login"
               aria-label="Famiglia (Accedi)"
+              tabIndex={modalita === 'famiglia_login' ? 0 : -1}
               className={`role-pill ${modalita === 'famiglia_login' ? 'active' : ''}`}
               onClick={() => selezionaModalita('famiglia_login')}
+              onKeyDown={(e) => gestisciFrecceModalita(e, 'famiglia_login')}
               style={{ padding: '8px 6px', fontSize: '0.8rem', lineHeight: 1.25 }}
             >
               Accedi Famiglia
@@ -537,13 +568,20 @@ export function LoginPage() {
                       key={ist.id}
                       type="button"
                       className="btn btn-sm btn-outline"
-                      onClick={() =>
+                      onClick={() => {
                         setEmailIstituzionale(
                           ruoloIstituzionale === 'docente'
                             ? `elena.bianchi@${ist.dominio}`
                             : `marco.rossi@${ist.dominio}`
-                        )
-                      }
+                        );
+                        if (!nomeIstituzionale.trim()) {
+                          setNomeIstituzionale(
+                            ruoloIstituzionale === 'docente'
+                              ? 'Prof.ssa Elena Bianchi'
+                              : 'Marco Rossi'
+                          );
+                        }
+                      }}
                     >
                       {ist.nome} (@{ist.dominio})
                     </button>
