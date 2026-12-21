@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { TemaDsa } from '../types/models';
 
@@ -10,14 +10,7 @@ export interface ContatoriStrumentiDsa {
   dettatura: number;
 }
 
-export interface PreferenzeInizialiDsa {
-  difficoltaLettura: boolean;
-  difficoltaCalcolo: boolean;
-  temaPreferito: TemaDsa;
-  attivaRighello: boolean;
-}
-
-interface ConfigDsaSalvata {
+export interface ImpostazioniDsaVisive {
   tema: TemaDsa;
   dimensioneTesto: number;
   spaziaturaLettere: number;
@@ -28,9 +21,43 @@ interface ConfigDsaSalvata {
   supportoNumericoAttivo: boolean;
   tolleranzaOrtografica: boolean;
   sintesiVocaleAutomatica: boolean;
+}
+
+export type OverrideDsaQuizLocale = Partial<ImpostazioniDsaVisive>;
+
+export interface EsitoOnboardingQuiz {
+  completatoIl: string;
+  punteggioLettura: number;
+  punteggioCalcolo: number;
+  tempoMedioRispostaSec: number;
+  erroriOrtograficiRilevati: number;
+  risposteCorrette: number;
+  totaleDomande: number;
+  supportiSuggeriti: string[];
+}
+
+export interface PreferenzeInizialiDsa {
+  difficoltaLettura: boolean;
+  difficoltaCalcolo: boolean;
+  temaPreferito: TemaDsa;
+  attivaRighello: boolean;
+  difficoltaOrtografia?: boolean;
+  tolleranzaOrtografica?: boolean;
+  preferenzaAudio?: boolean;
+  bordiAltoContrasto?: boolean;
+  dimensioneTesto?: number;
+  spaziaturaLettere?: number;
+  spaziaturaParole?: number;
+  interlinea?: number;
+  esitoQuiz?: EsitoOnboardingQuiz;
+}
+
+interface ConfigDsaSalvata extends ImpostazioniDsaVisive {
   sessioniConsecutiveDsa: number;
   ultimaDataSessione: string | null;
   utilizziStrumenti: ContatoriStrumentiDsa;
+  onboardingCompletato: boolean;
+  esitoOnboarding: EsitoOnboardingQuiz | null;
 }
 
 interface DsaContextType {
@@ -54,6 +81,13 @@ interface DsaContextType {
   setTolleranzaOrtografica: (v: boolean) => void;
   sintesiVocaleAutomatica: boolean;
   setSintesiVocaleAutomatica: (v: boolean) => void;
+  configGlobale: ImpostazioniDsaVisive;
+  overrideLocale: OverrideDsaQuizLocale | null;
+  haOverrideLocale: boolean;
+  impostaOverrideLocale: (override: OverrideDsaQuizLocale | null) => void;
+  aggiornaOverrideLocale: (parziale: OverrideDsaQuizLocale) => void;
+  azzeraOverrideLocale: () => void;
+  salvaOverrideComeGlobale: () => void;
   testoInLetturaId: string | null;
   indiceParolaAttiva: number;
   leggiTesto: (testo: string, sorgenteId?: string) => void;
@@ -62,7 +96,10 @@ interface DsaContextType {
   sessioniConsecutiveDsa: number;
   utilizziStrumenti: ContatoriStrumentiDsa;
   registraUsoStrumento: (strumento?: TipoStrumentoDsa) => void;
+  onboardingCompletato: boolean;
+  esitoOnboarding: EsitoOnboardingQuiz | null;
   applicaConfigurazioneIniziale: (preferenze: PreferenzeInizialiDsa) => void;
+  ripristinaOnboarding: () => void;
 }
 
 const CHIAVE_CONFIG_DSA = 'lumedu_config_dsa';
@@ -85,6 +122,8 @@ const CONFIG_DEFAULT: ConfigDsaSalvata = {
     righello: 0,
     dettatura: 0,
   },
+  onboardingCompletato: false,
+  esitoOnboarding: null,
 };
 
 const DsaContext = createContext<DsaContextType | undefined>(undefined);
@@ -99,6 +138,95 @@ function isNumeroValido(valore: unknown, min: number, max: number): valore is nu
 
 function isRecord(valore: unknown): valore is Record<string, unknown> {
   return typeof valore === 'object' && valore !== null && !Array.isArray(valore);
+}
+
+function parseEsitoOnboarding(raw: unknown): EsitoOnboardingQuiz | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.completatoIl !== 'string') return null;
+  if (!isNumeroValido(raw.punteggioLettura, 0, 100)) return null;
+  if (!isNumeroValido(raw.punteggioCalcolo, 0, 100)) return null;
+  if (!isNumeroValido(raw.tempoMedioRispostaSec, 0, 3600)) return null;
+  if (!isNumeroValido(raw.erroriOrtograficiRilevati, 0, 1000)) return null;
+  if (!isNumeroValido(raw.risposteCorrette, 0, 100)) return null;
+  if (!isNumeroValido(raw.totaleDomande, 1, 100)) return null;
+
+  const supportiSuggeriti = Array.isArray(raw.supportiSuggeriti)
+    ? raw.supportiSuggeriti.filter((voce): voce is string => typeof voce === 'string')
+    : [];
+
+  return {
+    completatoIl: raw.completatoIl,
+    punteggioLettura: raw.punteggioLettura,
+    punteggioCalcolo: raw.punteggioCalcolo,
+    tempoMedioRispostaSec: raw.tempoMedioRispostaSec,
+    erroriOrtograficiRilevati: Math.floor(raw.erroriOrtograficiRilevati),
+    risposteCorrette: Math.floor(raw.risposteCorrette),
+    totaleDomande: Math.floor(raw.totaleDomande),
+    supportiSuggeriti,
+  };
+}
+
+function pulisciOverride(
+  override: OverrideDsaQuizLocale | null
+): OverrideDsaQuizLocale | null {
+  if (!override) return null;
+  const pulito: OverrideDsaQuizLocale = {};
+
+  if (isTemaValido(override.tema)) {
+    pulito.tema = override.tema;
+  }
+  if (isNumeroValido(override.dimensioneTesto, 15, 24)) {
+    pulito.dimensioneTesto = override.dimensioneTesto;
+  }
+  if (isNumeroValido(override.spaziaturaLettere, 0, 0.4)) {
+    pulito.spaziaturaLettere = override.spaziaturaLettere;
+  }
+  if (isNumeroValido(override.spaziaturaParole, 0, 0.8)) {
+    pulito.spaziaturaParole = override.spaziaturaParole;
+  }
+  if (isNumeroValido(override.interlinea, 1.0, 3.0)) {
+    pulito.interlinea = override.interlinea;
+  }
+  if (typeof override.righelloAttivo === 'boolean') {
+    pulito.righelloAttivo = override.righelloAttivo;
+  }
+  if (typeof override.bordiAltoContrasto === 'boolean') {
+    pulito.bordiAltoContrasto = override.bordiAltoContrasto;
+  }
+  if (typeof override.supportoNumericoAttivo === 'boolean') {
+    pulito.supportoNumericoAttivo = override.supportoNumericoAttivo;
+  }
+  if (typeof override.tolleranzaOrtografica === 'boolean') {
+    pulito.tolleranzaOrtografica = override.tolleranzaOrtografica;
+  }
+  if (typeof override.sintesiVocaleAutomatica === 'boolean') {
+    pulito.sintesiVocaleAutomatica = override.sintesiVocaleAutomatica;
+  }
+
+  return Object.keys(pulito).length > 0 ? pulito : null;
+}
+
+function applicaOverrideSuConfig(
+  base: ConfigDsaSalvata,
+  override: OverrideDsaQuizLocale | null
+): ConfigDsaSalvata {
+  if (!override) return base;
+  return {
+    ...base,
+    tema: override.tema ?? base.tema,
+    dimensioneTesto: override.dimensioneTesto ?? base.dimensioneTesto,
+    spaziaturaLettere: override.spaziaturaLettere ?? base.spaziaturaLettere,
+    spaziaturaParole: override.spaziaturaParole ?? base.spaziaturaParole,
+    interlinea: override.interlinea ?? base.interlinea,
+    righelloAttivo: override.righelloAttivo ?? base.righelloAttivo,
+    bordiAltoContrasto: override.bordiAltoContrasto ?? base.bordiAltoContrasto,
+    supportoNumericoAttivo:
+      override.supportoNumericoAttivo ?? base.supportoNumericoAttivo,
+    tolleranzaOrtografica:
+      override.tolleranzaOrtografica ?? base.tolleranzaOrtografica,
+    sintesiVocaleAutomatica:
+      override.sintesiVocaleAutomatica ?? base.sintesiVocaleAutomatica,
+  };
 }
 
 function ottieniDataLocaleOggi(): string {
@@ -185,6 +313,11 @@ function caricaConfigIniziale(): ConfigDsaSalvata {
           ? Math.floor(utilizziRaw.dettatura)
           : 0,
       },
+      onboardingCompletato:
+        typeof parsed.onboardingCompletato === 'boolean'
+          ? parsed.onboardingCompletato
+          : CONFIG_DEFAULT.onboardingCompletato,
+      esitoOnboarding: parseEsitoOnboarding(parsed.esitoOnboarding),
     };
   } catch {
     return CONFIG_DEFAULT;
@@ -255,49 +388,86 @@ function selezionaVoceItaliana(voci: SpeechSynthesisVoice[]): SpeechSynthesisVoi
 
 export function DsaProvider({ children }: { children: ReactNode }) {
   const [config, setConfig] = useState<ConfigDsaSalvata>(caricaConfigIniziale);
+  const [overrideLocale, setOverrideLocale] = useState<OverrideDsaQuizLocale | null>(null);
   const [testoInLetturaId, setTestoInLetturaId] = useState<string | null>(null);
   const [indiceParolaAttiva, setIndiceParolaAttiva] = useState<number>(-1);
 
   const vociRef = useRef<SpeechSynthesisVoice[]>([]);
   const letturaTokenRef = useRef(0);
 
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', config.tema);
-  }, [config.tema]);
+  const configEffettiva = useMemo(
+    () => applicaOverrideSuConfig(config, overrideLocale),
+    [config, overrideLocale]
+  );
+
+  const configGlobale = useMemo<ImpostazioniDsaVisive>(
+    () => ({
+      tema: config.tema,
+      dimensioneTesto: config.dimensioneTesto,
+      spaziaturaLettere: config.spaziaturaLettere,
+      spaziaturaParole: config.spaziaturaParole,
+      interlinea: config.interlinea,
+      righelloAttivo: config.righelloAttivo,
+      bordiAltoContrasto: config.bordiAltoContrasto,
+      supportoNumericoAttivo: config.supportoNumericoAttivo,
+      tolleranzaOrtografica: config.tolleranzaOrtografica,
+      sintesiVocaleAutomatica: config.sintesiVocaleAutomatica,
+    }),
+    [
+      config.tema,
+      config.dimensioneTesto,
+      config.spaziaturaLettere,
+      config.spaziaturaParole,
+      config.interlinea,
+      config.righelloAttivo,
+      config.bordiAltoContrasto,
+      config.supportoNumericoAttivo,
+      config.tolleranzaOrtografica,
+      config.sintesiVocaleAutomatica,
+    ]
+  );
 
   useEffect(() => {
-    if (config.bordiAltoContrasto) {
+    document.documentElement.setAttribute('data-theme', configEffettiva.tema);
+  }, [configEffettiva.tema]);
+
+  useEffect(() => {
+    if (configEffettiva.bordiAltoContrasto) {
       document.documentElement.setAttribute('data-high-contrast', 'true');
     } else {
       document.documentElement.removeAttribute('data-high-contrast');
     }
-  }, [config.bordiAltoContrasto]);
+  }, [configEffettiva.bordiAltoContrasto]);
 
   useEffect(() => {
     document.documentElement.style.setProperty(
       '--dsa-font-size',
-      `${config.dimensioneTesto}px`
+      `${configEffettiva.dimensioneTesto}px`
     );
-  }, [config.dimensioneTesto]);
+  }, [configEffettiva.dimensioneTesto]);
 
   useEffect(() => {
     document.documentElement.style.setProperty(
       '--dsa-letter-spacing',
-      `${config.spaziaturaLettere}em`
+      `${configEffettiva.spaziaturaLettere}em`
     );
-  }, [config.spaziaturaLettere]);
+  }, [configEffettiva.spaziaturaLettere]);
 
   useEffect(() => {
     document.documentElement.style.setProperty(
       '--dsa-word-spacing',
-      `${config.spaziaturaParole}em`
+      `${configEffettiva.spaziaturaParole}em`
     );
-  }, [config.spaziaturaParole]);
+  }, [configEffettiva.spaziaturaParole]);
 
   useEffect(() => {
-    document.documentElement.style.setProperty('--dsa-line-height', `${config.interlinea}`);
-  }, [config.interlinea]);
+    document.documentElement.style.setProperty(
+      '--dsa-line-height',
+      `${configEffettiva.interlinea}`
+    );
+  }, [configEffettiva.interlinea]);
 
+  // Persiste solo la configurazione globale, mai gli override locali del singolo quiz
   useEffect(() => {
     try {
       window.localStorage.setItem(CHIAVE_CONFIG_DSA, JSON.stringify(config));
@@ -328,18 +498,22 @@ export function DsaProvider({ children }: { children: ReactNode }) {
   };
 
   const setDimensioneTesto = (dimensioneTesto: number) => {
+    if (!isNumeroValido(dimensioneTesto, 15, 24)) return;
     setConfig((prev) => ({ ...prev, dimensioneTesto }));
   };
 
   const setSpaziaturaLettere = (spaziaturaLettere: number) => {
+    if (!isNumeroValido(spaziaturaLettere, 0, 0.4)) return;
     setConfig((prev) => ({ ...prev, spaziaturaLettere }));
   };
 
   const setSpaziaturaParole = (spaziaturaParole: number) => {
+    if (!isNumeroValido(spaziaturaParole, 0, 0.8)) return;
     setConfig((prev) => ({ ...prev, spaziaturaParole }));
   };
 
   const setInterlinea = (interlinea: number) => {
+    if (!isNumeroValido(interlinea, 1.0, 3.0)) return;
     setConfig((prev) => ({ ...prev, interlinea }));
   };
 
@@ -371,7 +545,39 @@ export function DsaProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const impostaOverrideLocale = (override: OverrideDsaQuizLocale | null) => {
+    const pulito = pulisciOverride(override);
+    const eraRighelloAttivo = overrideLocale?.righelloAttivo ?? config.righelloAttivo;
+    setOverrideLocale(pulito);
+
+    if (pulito?.righelloAttivo === true && !eraRighelloAttivo) {
+      setConfig((prev) => aggiornaStatoUsoStrumento(prev, 'righello'));
+    }
+  };
+
+  const aggiornaOverrideLocale = (parziale: OverrideDsaQuizLocale) => {
+    const eraRighelloAttivo = overrideLocale?.righelloAttivo ?? config.righelloAttivo;
+    const staAttivandoRighello = parziale.righelloAttivo === true;
+
+    setOverrideLocale((prev) => pulisciOverride({ ...(prev ?? {}), ...parziale }));
+
+    if (staAttivandoRighello && !eraRighelloAttivo) {
+      setConfig((prev) => aggiornaStatoUsoStrumento(prev, 'righello'));
+    }
+  };
+
+  const azzeraOverrideLocale = () => {
+    setOverrideLocale(null);
+  };
+
+  const salvaOverrideComeGlobale = () => {
+    if (!overrideLocale) return;
+    setConfig((prev) => applicaOverrideSuConfig(prev, overrideLocale));
+    setOverrideLocale(null);
+  };
+
   const ripristinaPredefinitiDsa = () => {
+    setOverrideLocale(null);
     setConfig((prev) => ({
       ...prev,
       tema: CONFIG_DEFAULT.tema,
@@ -445,40 +651,92 @@ export function DsaProvider({ children }: { children: ReactNode }) {
   };
 
   const applicaConfigurazioneIniziale = (preferenze: PreferenzeInizialiDsa) => {
+    setOverrideLocale(null);
+    setConfig((prev) => {
+      const tolleranzaFinale =
+        typeof preferenze.tolleranzaOrtografica === 'boolean'
+          ? preferenze.tolleranzaOrtografica
+          : preferenze.difficoltaOrtografia
+            ? true
+            : prev.tolleranzaOrtografica;
+
+      return {
+        ...prev,
+        tema: isTemaValido(preferenze.temaPreferito)
+          ? preferenze.temaPreferito
+          : prev.tema,
+        righelloAttivo: preferenze.attivaRighello,
+        supportoNumericoAttivo: preferenze.difficoltaCalcolo,
+        bordiAltoContrasto: preferenze.bordiAltoContrasto ?? prev.bordiAltoContrasto,
+        tolleranzaOrtografica: tolleranzaFinale,
+        sintesiVocaleAutomatica:
+          preferenze.preferenzaAudio ?? prev.sintesiVocaleAutomatica,
+        dimensioneTesto: isNumeroValido(preferenze.dimensioneTesto, 15, 24)
+          ? preferenze.dimensioneTesto
+          : preferenze.difficoltaLettura
+            ? 18
+            : CONFIG_DEFAULT.dimensioneTesto,
+        spaziaturaLettere: isNumeroValido(preferenze.spaziaturaLettere, 0, 0.4)
+          ? preferenze.spaziaturaLettere
+          : preferenze.difficoltaLettura
+            ? 0.08
+            : CONFIG_DEFAULT.spaziaturaLettere,
+        spaziaturaParole: isNumeroValido(preferenze.spaziaturaParole, 0, 0.8)
+          ? preferenze.spaziaturaParole
+          : preferenze.difficoltaLettura
+            ? 0.16
+            : CONFIG_DEFAULT.spaziaturaParole,
+        interlinea: isNumeroValido(preferenze.interlinea, 1.0, 3.0)
+          ? preferenze.interlinea
+          : preferenze.difficoltaLettura
+            ? 1.8
+            : CONFIG_DEFAULT.interlinea,
+        onboardingCompletato: true,
+        esitoOnboarding: preferenze.esitoQuiz
+          ? parseEsitoOnboarding(preferenze.esitoQuiz) ?? prev.esitoOnboarding
+          : prev.esitoOnboarding,
+      };
+    });
+  };
+
+  const ripristinaOnboarding = () => {
     setConfig((prev) => ({
       ...prev,
-      tema: preferenze.temaPreferito,
-      righelloAttivo: preferenze.attivaRighello,
-      supportoNumericoAttivo: preferenze.difficoltaCalcolo,
-      spaziaturaLettere: preferenze.difficoltaLettura ? 0.08 : CONFIG_DEFAULT.spaziaturaLettere,
-      spaziaturaParole: preferenze.difficoltaLettura ? 0.16 : CONFIG_DEFAULT.spaziaturaParole,
-      interlinea: preferenze.difficoltaLettura ? 1.8 : CONFIG_DEFAULT.interlinea,
+      onboardingCompletato: false,
+      esitoOnboarding: null,
     }));
   };
 
   return (
     <DsaContext.Provider
       value={{
-        tema: config.tema,
+        tema: configEffettiva.tema,
         setTema,
-        dimensioneTesto: config.dimensioneTesto,
+        dimensioneTesto: configEffettiva.dimensioneTesto,
         setDimensioneTesto,
-        spaziaturaLettere: config.spaziaturaLettere,
+        spaziaturaLettere: configEffettiva.spaziaturaLettere,
         setSpaziaturaLettere,
-        spaziaturaParole: config.spaziaturaParole,
+        spaziaturaParole: configEffettiva.spaziaturaParole,
         setSpaziaturaParole,
-        interlinea: config.interlinea,
+        interlinea: configEffettiva.interlinea,
         setInterlinea,
-        righelloAttivo: config.righelloAttivo,
+        righelloAttivo: configEffettiva.righelloAttivo,
         setRighelloAttivo,
-        bordiAltoContrasto: config.bordiAltoContrasto,
+        bordiAltoContrasto: configEffettiva.bordiAltoContrasto,
         setBordiAltoContrasto,
-        supportoNumericoAttivo: config.supportoNumericoAttivo,
+        supportoNumericoAttivo: configEffettiva.supportoNumericoAttivo,
         setSupportoNumericoAttivo,
-        tolleranzaOrtografica: config.tolleranzaOrtografica,
+        tolleranzaOrtografica: configEffettiva.tolleranzaOrtografica,
         setTolleranzaOrtografica,
-        sintesiVocaleAutomatica: config.sintesiVocaleAutomatica,
+        sintesiVocaleAutomatica: configEffettiva.sintesiVocaleAutomatica,
         setSintesiVocaleAutomatica,
+        configGlobale,
+        overrideLocale,
+        haOverrideLocale: overrideLocale !== null,
+        impostaOverrideLocale,
+        aggiornaOverrideLocale,
+        azzeraOverrideLocale,
+        salvaOverrideComeGlobale,
         testoInLetturaId,
         indiceParolaAttiva,
         leggiTesto,
@@ -487,7 +745,10 @@ export function DsaProvider({ children }: { children: ReactNode }) {
         sessioniConsecutiveDsa: config.sessioniConsecutiveDsa,
         utilizziStrumenti: config.utilizziStrumenti,
         registraUsoStrumento,
+        onboardingCompletato: config.onboardingCompletato,
+        esitoOnboarding: config.esitoOnboarding,
         applicaConfigurazioneIniziale,
+        ripristinaOnboarding,
       }}
     >
       {children}
