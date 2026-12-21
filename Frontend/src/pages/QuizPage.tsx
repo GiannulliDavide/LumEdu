@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties, FormEvent, KeyboardEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useDidattica } from '../context/DidatticaContext';
 import type { EsitoValutazioneQuiz, ModalitaQuiz } from '../context/DidatticaContext';
@@ -7,7 +7,18 @@ import { useDsa } from '../context/DsaContext';
 import { TtsTextReader } from '../components/dsa-tools/TtsTextReader';
 import { VoiceDictationButton } from '../components/dsa-tools/VoiceDictationButton';
 import { VisualMathSupport } from '../components/dsa-tools/VisualMathSupport';
-import type { DomandaQuiz, TipoDomanda } from '../types/models';
+import type { DomandaQuiz, TemaDsa, TipoDomanda } from '../types/models';
+
+const OPZIONI_TEMA_QUIZ: {
+  id: TemaDsa;
+  etichetta: string;
+  sfondo: string;
+  accento: string;
+}[] = [
+  { id: 'crema', etichetta: 'Crema Caldo', sfondo: '#f6f1e6', accento: '#2563eb' },
+  { id: 'azzurro', etichetta: 'Azzurro Tenue', sfondo: '#e7f1fb', accento: '#1d4ed8' },
+  { id: 'grigio', etichetta: 'Grigio Neutro', sfondo: '#eaedf2', accento: '#2f4f8f' },
+];
 
 const NUMERI_PARLATI_IT: Record<string, number> = {
   zero: 0,
@@ -88,6 +99,29 @@ function calcolaScalaNumerica(valoreAtteso?: number): {
   return { minimo: 0, massimo: 1000, passo: 100, valoreIniziale: 100 };
 }
 
+function stileToggleOverride(attivo: boolean): CSSProperties {
+  return {
+    width: '100%',
+    minHeight: '48px',
+    padding: '10px 12px',
+    borderRadius: 'var(--radius-md)',
+    border: attivo ? '2px solid var(--accent-primary)' : '1px solid var(--border-strong)',
+    backgroundColor: attivo ? 'var(--accent-primary-soft)' : 'var(--bg-card)',
+    color: attivo ? 'var(--accent-primary-text)' : 'var(--text-primary)',
+    fontFamily: 'inherit',
+    fontSize: '0.88rem',
+    fontWeight: attivo ? 700 : 600,
+    textAlign: 'left',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '10px',
+    cursor: 'pointer',
+    boxShadow: attivo ? 'var(--shadow-xs)' : 'none',
+    transition: 'border-color 0.15s ease, background-color 0.15s ease',
+  };
+}
+
 export function QuizPage() {
   const { utente, ruolo, nomeUtente, istitutoAttivo, materieAttive, figlioAttivo } = useAuth();
 
@@ -109,14 +143,53 @@ export function QuizPage() {
   } = useDidattica();
 
   const {
+    tema,
+    dimensioneTesto,
+    spaziaturaLettere,
+    spaziaturaParole,
+    interlinea,
+    righelloAttivo,
+    bordiAltoContrasto,
     supportoNumericoAttivo,
-    setSupportoNumericoAttivo,
+    sintesiVocaleAutomatica,
+    configGlobale,
+    overrideLocale,
+    haOverrideLocale,
+    aggiornaOverrideLocale,
+    azzeraOverrideLocale,
+    salvaOverrideComeGlobale,
+    leggiTesto,
+    fermaLettura,
     sessioniConsecutiveDsa,
   } = useDsa();
 
   const formDomandaRef = useRef<HTMLElement | null>(null);
   const tabVerificaRef = useRef<HTMLButtonElement | null>(null);
   const tabRipassoRef = useRef<HTMLButtonElement | null>(null);
+
+  const fermaLetturaRef = useRef(fermaLettura);
+  const azzeraOverrideRef = useRef(azzeraOverrideLocale);
+
+  useEffect(() => {
+    fermaLetturaRef.current = fermaLettura;
+    azzeraOverrideRef.current = azzeraOverrideLocale;
+  }, [fermaLettura, azzeraOverrideLocale]);
+
+  // Ripristina automaticamente il profilo globale DSA e ferma il TTS quando si lascia il quiz
+  useEffect(() => {
+    return () => {
+      fermaLetturaRef.current();
+      azzeraOverrideRef.current();
+    };
+  }, []);
+
+  // Evita che eventuali override quiz restino attivi cambiando ruolo
+  useEffect(() => {
+    if (ruolo !== 'studente') {
+      fermaLetturaRef.current();
+      azzeraOverrideRef.current();
+    }
+  }, [ruolo]);
 
   // Stati Studente
   const [modalitaQuiz, setModalitaQuiz] = useState<ModalitaQuiz>('verifica');
@@ -125,6 +198,8 @@ export function QuizPage() {
   const [esitiDomande, setEsitiDomande] = useState<Record<string, EsitoValutazioneQuiz>>({});
   const [xpFeedbackPerDomanda, setXpFeedbackPerDomanda] = useState<Record<string, string>>({});
   const [avvisoSupportoMateria, setAvvisoSupportoMateria] = useState<string | null>(null);
+  const [pannelloOverrideAperto, setPannelloOverrideAperto] = useState<boolean>(false);
+  const [feedbackOverride, setFeedbackOverride] = useState<string>('');
 
   // Stati Docente: creazione / modifica / eliminazione quesiti
   const [idDomandaInModifica, setIdDomandaInModifica] = useState<string | null>(null);
@@ -162,7 +237,11 @@ export function QuizPage() {
     setFeedbackDocente('');
     setErroreDocente('');
     setMateriaFiltro('Tutte');
+    setRisposteInserite({});
+    setEsitiDomande({});
+    setXpFeedbackPerDomanda({});
     setAvvisoSupportoMateria(null);
+    setFeedbackOverride('');
   }
 
   const etichettaTipoDomanda = (tipo: TipoDomanda): string => {
@@ -1303,7 +1382,7 @@ export function QuizPage() {
   }
 
   // =========================================================================
-  // VISTA STUDENTE: QUIZ INCLUSIVI, DETTATURA VOCALE E LINEA DEI NUMERI
+  // VISTA STUDENTE: QUIZ INCLUSIVI, OVERRIDE DSA LOCALI E LINEA DEI NUMERI
   // =========================================================================
   const classeStudente =
     utente?.classe?.trim().toUpperCase() ||
@@ -1325,6 +1404,12 @@ export function QuizPage() {
     (d) => materiaFiltroEffettiva === 'Tutte' || d.materia === materiaFiltroEffettiva
   );
 
+  const domandeSuperateFiltrate = domandeFiltrate.filter((d) =>
+    haSuperatoDomanda(d.id, nomeUtente)
+  ).length;
+
+  const numeroOverrideAttivi = overrideLocale ? Object.keys(overrideLocale).length : 0;
+
   const percentualeObiettivoClasse = obiettivoCooperativo
     ? Math.min(
         100,
@@ -1333,6 +1418,48 @@ export function QuizPage() {
         )
       )
     : 0;
+
+  const impostaTemaLocale = (nuovoTema: TemaDsa) => {
+    aggiornaOverrideLocale({
+      tema: nuovoTema === configGlobale.tema ? undefined : nuovoTema,
+    });
+    setFeedbackOverride('');
+  };
+
+  const impostaBooleanoLocale = (
+    chiave:
+      | 'righelloAttivo'
+      | 'supportoNumericoAttivo'
+      | 'bordiAltoContrasto'
+      | 'sintesiVocaleAutomatica',
+    valore: boolean
+  ) => {
+    aggiornaOverrideLocale({
+      [chiave]: valore === configGlobale[chiave] ? undefined : valore,
+    });
+    setFeedbackOverride('');
+  };
+
+  const impostaNumeroLocale = (
+    chiave: 'dimensioneTesto' | 'spaziaturaLettere' | 'spaziaturaParole' | 'interlinea',
+    valore: number
+  ) => {
+    const coincideConGlobale = Math.abs(valore - configGlobale[chiave]) < 0.001;
+    aggiornaOverrideLocale({
+      [chiave]: coincideConGlobale ? undefined : valore,
+    });
+    setFeedbackOverride('');
+  };
+
+  const gestisciSalvaOverrideGlobale = () => {
+    salvaOverrideComeGlobale();
+    setFeedbackOverride('Preferenze salvate nel profilo globale.');
+  };
+
+  const gestisciRipristinaProfiloGlobale = () => {
+    azzeraOverrideLocale();
+    setFeedbackOverride('Ripristinate le impostazioni globali.');
+  };
 
   const cambiaModalitaQuiz = (nuovaModalita: ModalitaQuiz) => {
     setModalitaQuiz(nuovaModalita);
@@ -1438,6 +1565,30 @@ export function QuizPage() {
         setAvvisoSupportoMateria(domanda.materia);
       }
     }
+
+    if (sintesiVocaleAutomatica) {
+      if (esito.spiegazione) {
+        leggiTesto(esito.spiegazione, `quiz-spiegazione-${domanda.id}`);
+      } else {
+        const messaggioVocale = esito.corretta
+          ? esito.correttaConTolleranza
+            ? 'Risposta corretta! Concetto riconosciuto con tolleranza ortografica.'
+            : 'Risposta corretta! Ottimo lavoro.'
+          : 'Non ancora corretta. Riprova quando vuoi.';
+        leggiTesto(messaggioVocale, `quiz-esito-${domanda.id}`);
+      }
+    }
+  };
+
+  const gestisciInvioDaTastiera = (
+    evento: KeyboardEvent<HTMLInputElement>,
+    domanda: DomandaQuiz,
+    rispostaCorrente: string
+  ) => {
+    if (evento.key === 'Enter' && rispostaCorrente.trim().length > 0) {
+      evento.preventDefault();
+      gestisciVerificaRisposta(domanda);
+    }
   };
 
   const avvisoPertinente =
@@ -1542,6 +1693,9 @@ export function QuizPage() {
               }}
             >
               <span className="score-badge mono-code">I tuoi XP: {xpStudente} XP</span>
+              <span className="value-pill mono-code">
+                Completate: {domandeSuperateFiltrate} / {domandeFiltrate.length}
+              </span>
               {obiettivoCooperativo && (
                 <span style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>
                   <strong>{obiettivoCooperativo.titolo}:</strong>{' '}
@@ -1620,37 +1774,398 @@ export function QuizPage() {
             ))}
           </div>
 
-          <button
-            type="button"
-            className={`btn btn-sm ${supportoNumericoAttivo ? 'btn-audio' : 'btn-outline'}`}
-            aria-pressed={supportoNumericoAttivo}
-            onClick={() => setSupportoNumericoAttivo(!supportoNumericoAttivo)}
-            style={{ borderRadius: '999px', padding: '6px 14px' }}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.1"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${supportoNumericoAttivo ? 'btn-audio' : 'btn-outline'}`}
+              aria-pressed={supportoNumericoAttivo}
+              onClick={() =>
+                impostaBooleanoLocale('supportoNumericoAttivo', !supportoNumericoAttivo)
+              }
+              style={{ borderRadius: '999px', padding: '6px 14px' }}
             >
-              <rect x="2" y="7" width="20" height="10" rx="2" />
-              <line x1="6" y1="7" x2="6" y2="11" />
-              <line x1="10" y1="7" x2="10" y2="13" />
-              <line x1="14" y1="7" x2="14" y2="11" />
-              <line x1="18" y1="7" x2="18" y2="13" />
-            </svg>
-            <span>
-              {supportoNumericoAttivo
-                ? 'Nascondi linea dei numeri'
-                : 'Mostra linea dei numeri'}
-            </span>
-          </button>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="2" y="7" width="20" height="10" rx="2" />
+                <line x1="6" y1="7" x2="6" y2="11" />
+                <line x1="10" y1="7" x2="10" y2="13" />
+                <line x1="14" y1="7" x2="14" y2="11" />
+                <line x1="18" y1="7" x2="18" y2="13" />
+              </svg>
+              <span>
+                {supportoNumericoAttivo
+                  ? 'Nascondi linea dei numeri'
+                  : 'Mostra linea dei numeri'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className={`btn btn-sm ${
+                pannelloOverrideAperto || haOverrideLocale ? 'btn-primary' : 'btn-outline'
+              }`}
+              aria-expanded={pannelloOverrideAperto}
+              aria-controls="pannello-override-dsa-quiz"
+              onClick={() => setPannelloOverrideAperto((prev) => !prev)}
+              style={{ borderRadius: '999px', padding: '6px 14px' }}
+            >
+              <span>
+                {haOverrideLocale
+                  ? `Adatta quiz (${numeroOverrideAttivi})`
+                  : 'Adatta solo questo quiz'}
+              </span>
+            </button>
+          </div>
         </div>
+
+        {(haOverrideLocale || feedbackOverride) && !pannelloOverrideAperto && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              padding: '10px 14px',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: haOverrideLocale
+                ? 'var(--accent-primary-soft)'
+                : 'var(--accent-audio-soft)',
+              border: `1px solid ${
+                haOverrideLocale ? 'var(--accent-primary)' : 'var(--accent-audio)'
+              }`,
+              color: haOverrideLocale
+                ? 'var(--accent-primary-text)'
+                : 'var(--accent-audio-text)',
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '10px',
+              fontSize: '0.88rem',
+            }}
+          >
+            <span>
+              {haOverrideLocale
+                ? `Impostazioni temporanee attive solo per questo quiz (${numeroOverrideAttivi} modifiche rispetto al profilo globale).`
+                : feedbackOverride}
+            </span>
+            {haOverrideLocale && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={gestisciRipristinaProfiloGlobale}
+                >
+                  Ripristina globale
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={gestisciSalvaOverrideGlobale}
+                >
+                  Salva come predefinito
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {pannelloOverrideAperto && (
+          <div
+            id="pannello-override-dsa-quiz"
+            style={{
+              padding: '16px',
+              borderRadius: 'var(--radius-lg)',
+              backgroundColor: 'var(--bg-primary)',
+              border: '1px solid var(--border-strong)',
+              display: 'grid',
+              gap: '16px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: '10px',
+              }}
+            >
+              <div style={{ display: 'grid', gap: '4px' }}>
+                <strong style={{ fontSize: '0.98rem', color: 'var(--text-primary)' }}>
+                  Personalizzazione temporanea DSA per questo quiz
+                </strong>
+                <span style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
+                  Le modifiche valgono solo finché resti in questa pagina e tornano al profilo
+                  globale quando esci, a meno che tu non prema «Salva come predefinito».
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                onClick={() => setPannelloOverrideAperto(false)}
+              >
+                Chiudi pannello
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gap: '8px' }}>
+              <span className="dsa-label" style={{ fontSize: '0.88rem' }}>
+                Sfondo a basso contrasto
+              </span>
+              <div className="form-row-3" role="group" aria-label="Tema temporaneo del quiz">
+                {OPZIONI_TEMA_QUIZ.map((opzione) => {
+                  const attivo = tema === opzione.id;
+                  return (
+                    <button
+                      key={opzione.id}
+                      type="button"
+                      aria-pressed={attivo}
+                      onClick={() => impostaTemaLocale(opzione.id)}
+                      style={stileToggleOverride(attivo)}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: '20px',
+                            height: '20px',
+                            borderRadius: '6px',
+                            backgroundColor: opzione.sfondo,
+                            border: '1px solid rgba(15, 23, 42, 0.22)',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span>{opzione.etichetta}</span>
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: '10px',
+                          height: '10px',
+                          borderRadius: '50%',
+                          backgroundColor: opzione.accento,
+                          flexShrink: 0,
+                        }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gap: '10px',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+              }}
+            >
+              <button
+                type="button"
+                aria-pressed={righelloAttivo}
+                onClick={() => impostaBooleanoLocale('righelloAttivo', !righelloAttivo)}
+                style={stileToggleOverride(righelloAttivo)}
+              >
+                <span>Righello digitale</span>
+                <span className="mono-code">{righelloAttivo ? 'ON' : 'OFF'}</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={supportoNumericoAttivo}
+                onClick={() =>
+                  impostaBooleanoLocale('supportoNumericoAttivo', !supportoNumericoAttivo)
+                }
+                style={stileToggleOverride(supportoNumericoAttivo)}
+              >
+                <span>Linea dei numeri</span>
+                <span className="mono-code">{supportoNumericoAttivo ? 'ON' : 'OFF'}</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={bordiAltoContrasto}
+                onClick={() =>
+                  impostaBooleanoLocale('bordiAltoContrasto', !bordiAltoContrasto)
+                }
+                style={stileToggleOverride(bordiAltoContrasto)}
+              >
+                <span>Bordi alto contrasto</span>
+                <span className="mono-code">{bordiAltoContrasto ? 'ON' : 'OFF'}</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={sintesiVocaleAutomatica}
+                onClick={() =>
+                  impostaBooleanoLocale('sintesiVocaleAutomatica', !sintesiVocaleAutomatica)
+                }
+                style={stileToggleOverride(sintesiVocaleAutomatica)}
+              >
+                <span>Leggi esiti in automatico</span>
+                <span className="mono-code">{sintesiVocaleAutomatica ? 'ON' : 'OFF'}</span>
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gap: '14px',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+              }}
+            >
+              <label style={{ display: 'grid', gap: '6px' }}>
+                <span
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: '0.86rem',
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <span>Dimensione testo</span>
+                  <span className="mono-code">{dimensioneTesto.toFixed(1)}px</span>
+                </span>
+                <input
+                  type="range"
+                  min={15}
+                  max={24}
+                  step={0.5}
+                  value={dimensioneTesto}
+                  onChange={(e) => impostaNumeroLocale('dimensioneTesto', Number(e.target.value))}
+                  style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
+                />
+              </label>
+
+              <label style={{ display: 'grid', gap: '6px' }}>
+                <span
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: '0.86rem',
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <span>Spaziatura lettere</span>
+                  <span className="mono-code">{spaziaturaLettere.toFixed(2)}em</span>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={0.4}
+                  step={0.01}
+                  value={spaziaturaLettere}
+                  onChange={(e) =>
+                    impostaNumeroLocale('spaziaturaLettere', Number(e.target.value))
+                  }
+                  style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
+                />
+              </label>
+
+              <label style={{ display: 'grid', gap: '6px' }}>
+                <span
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: '0.86rem',
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <span>Spaziatura parole</span>
+                  <span className="mono-code">{spaziaturaParole.toFixed(2)}em</span>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={0.8}
+                  step={0.02}
+                  value={spaziaturaParole}
+                  onChange={(e) =>
+                    impostaNumeroLocale('spaziaturaParole', Number(e.target.value))
+                  }
+                  style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
+                />
+              </label>
+
+              <label style={{ display: 'grid', gap: '6px' }}>
+                <span
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: '0.86rem',
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <span>Interlinea</span>
+                  <span className="mono-code">{interlinea.toFixed(2)}</span>
+                </span>
+                <input
+                  type="range"
+                  min={1.0}
+                  max={3.0}
+                  step={0.05}
+                  value={interlinea}
+                  onChange={(e) => impostaNumeroLocale('interlinea', Number(e.target.value))}
+                  style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
+                />
+              </label>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px',
+                paddingTop: '12px',
+                borderTop: '1px solid var(--border-color)',
+              }}
+            >
+              <span
+                role="status"
+                aria-live="polite"
+                style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}
+              >
+                {feedbackOverride ||
+                  (haOverrideLocale
+                    ? `${numeroOverrideAttivi} parametri temporanei diversi dal profilo globale.`
+                    : 'Stai usando il tuo profilo globale.')}
+              </span>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  disabled={!haOverrideLocale}
+                  onClick={gestisciRipristinaProfiloGlobale}
+                >
+                  Ripristina profilo globale
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!haOverrideLocale}
+                  onClick={gestisciSalvaOverrideGlobale}
+                >
+                  Salva come predefinito
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
 
       {mostraBannerSupporto && (
@@ -1867,6 +2382,9 @@ export function QuizPage() {
                         type="text"
                         value={rispostaCorrente}
                         onChange={(e) => aggiornaRisposta(domanda.id, e.target.value)}
+                        onKeyDown={(e) =>
+                          gestisciInvioDaTastiera(e, domanda, rispostaCorrente)
+                        }
                         placeholder="Digita o usa il microfono..."
                         className="form-input"
                         style={{
@@ -1913,6 +2431,9 @@ export function QuizPage() {
                         inputMode="decimal"
                         value={rispostaCorrente}
                         onChange={(e) => aggiornaRisposta(domanda.id, e.target.value)}
+                        onKeyDown={(e) =>
+                          gestisciInvioDaTastiera(e, domanda, rispostaCorrente)
+                        }
                         placeholder="Es. 25"
                         className="form-input mono-code"
                         style={{
