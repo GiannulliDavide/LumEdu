@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ISTITUTI_REGISTRATI, useAuth } from '../context/AuthContext';
 import { useDidattica } from '../context/DidatticaContext';
@@ -22,7 +22,7 @@ function ottieniIniziali(nome: string): string {
 }
 
 export function ChatPage() {
-  const { ruolo, nomeUtente, istitutoAttivo, figlioAttivo } = useAuth();
+  const { ruolo, nomeUtente, istitutoAttivo, classeAttiva, figlioAttivo } = useAuth();
   const {
     gruppiClasse,
     stanzeChat,
@@ -34,6 +34,7 @@ export function ChatPage() {
   const [stanzaSelezionataId, setStanzaSelezionataId] = useState<string>('');
   const [testoMessaggio, setTestoMessaggio] = useState<string>('');
   const [confermaInvio, setConfermaInvio] = useState<string>('');
+  const chatLogRef = useRef<HTMLDivElement>(null);
 
   const istitutoCorrenteId =
     ruolo === 'famiglia' && figlioAttivo
@@ -45,7 +46,7 @@ export function ChatPage() {
     istitutoAttivo?.nome ??
     'LumEdu';
 
-  const classeRiferimento = figlioAttivo?.classe ?? '2A';
+  const classeRiferimento = classeAttiva ?? figlioAttivo?.classe ?? '2A';
   const nomeStudenteRiferimento =
     ruolo === 'famiglia' ? (figlioAttivo?.nome ?? 'Marco Rossi') : nomeUtente;
 
@@ -85,6 +86,12 @@ export function ChatPage() {
     ? messaggiChat.filter((msg) => msg.stanzaId === stanzaAttiva.id)
     : [];
 
+  useEffect(() => {
+    const el = chatLogRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [stanzaAttiva?.id, messaggiStanza.length]);
+
   const etichettaRuolo = (ruoloMsg: RuoloUtente): string => {
     if (ruoloMsg === 'docente') return 'Docente';
     if (ruoloMsg === 'famiglia') return 'Famiglia';
@@ -101,6 +108,7 @@ export function ChatPage() {
     if (ruolo === 'famiglia') {
       inviaNotifica({
         destinatarioRuolo: 'docente',
+        istitutoId: istitutoCorrenteId,
         studenteRiferimento: figlioAttivo?.nome,
         materia: stanzaAttiva.materia,
         tipo: 'comunicazione',
@@ -422,6 +430,7 @@ export function ChatPage() {
             </div>
 
             <div
+              ref={chatLogRef}
               className="chat-log"
               role="log"
               aria-live="polite"
