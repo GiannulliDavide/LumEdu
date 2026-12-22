@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -130,3 +130,32 @@ class StudenteClasseOut(BaseModel):
     classe: str
     profilo_dsa: bool
     onboarding_completato: bool
+
+
+class AggiornaOnboardingRequest(BaseModel):
+    onboarding_completato: bool = True
+    risultato_onboarding: dict[str, Any] | None = None
+
+
+class AggiornaPreferenzeDsaRequest(BaseModel):
+    configurazione_dsa: dict[str, Any] | None = None
+    configurazione_strumenti: dict[str, Any] | None = None
+
+
+class AggiornaCadenzaRequest(BaseModel):
+    cadenza_riepilogo: Literal["settimanale", "bisettimanale", "mensile"]
+
+
+class PreferenzeDsaOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    nome: str
+    classe: str
+    istituto_id: int
+    profilo_dsa: bool
+    onboarding_completato: bool
+    cadenza_riepilogo: str
+    risultato_onboarding: dict[str, Any] | None = None
+    configurazione_dsa: dict[str, Any] | None = None
+    configurazione_strumenti: dict[str, Any] | None = None
