@@ -3,7 +3,28 @@ import type { CSSProperties, FormEvent, ReactNode } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useDsa } from '../../context/DsaContext';
 import type { EsitoOnboardingQuiz } from '../../context/DsaContext';
+import {
+  CONFIGURAZIONE_STRUMENTI_DEFAULT,
+  DOMANDE_ONBOARDING_CULTURA_GENERALE,
+  calcolaConfigurazioneDaOnboarding,
+} from '../../data/quizOnboarding';
+import type {
+  AreaOnboarding,
+  ConfigurazioneStrumentiDsa,
+  DomandaOnboarding,
+  EsitoConfigurazioneOnboarding,
+  RispostaOnboarding,
+} from '../../data/quizOnboarding';
+import { valutaRispostaTestuale } from '../../utils/ortografia';
 import type { TemaDsa } from '../../types/models';
+
+export interface OnboardingDsaModalProps {
+  /** Callback opzionale per persistere l'esito completo e i 10 flag in DidatticaContext. */
+  onSalvaStrumenti?: (
+    esito: EsitoConfigurazioneOnboarding,
+    strumentiFinali: ConfigurazioneStrumentiDsa
+  ) => void;
+}
 
 const OPZIONI_TEMA: {
   id: TemaDsa;
@@ -35,253 +56,230 @@ const OPZIONI_TEMA: {
   },
 ];
 
-type CategoriaDomanda = 'lettura' | 'calcolo' | 'ortografia';
+const ETICHETTA_AREA: Record<AreaOnboarding, string> = {
+  lettura: 'Lettura e Comprensione',
+  ortografia: 'Ortografia',
+  calcolo: 'Calcolo Quotidiano',
+  organizzazione: 'Ordine e Sequenze',
+  comprensione: 'Cultura Generale',
+  scrittura_aperta: 'Scrittura Aperta',
+};
+
 type FaseOnboarding = 'intro' | 'quiz' | 'riepilogo';
 
-interface DomandaBase {
-  id: string;
-  categoria: CategoriaDomanda;
-  etichettaArea: string;
-  domanda: string;
-  brano?: string;
+interface AvvisoOrtograficoOnboarding {
+  domandaId: string;
+  inserita: string;
+  corretta: string;
 }
 
-interface DomandaMultipla extends DomandaBase {
-  tipo: 'multipla';
-  opzioni: string[];
-  rispostaCorretta: string;
+interface AnalisiOnboarding {
+  esitoConfig: EsitoConfigurazioneOnboarding;
+  strumentiConsigliati: Partial<Record<keyof ConfigurazioneStrumentiDsa, boolean>>;
+  punteggioLettura: number;
+  punteggioCalcolo: number;
+  tempoMedioRispostaSec: number;
+  erroriOrtograficiRilevati: number;
+  rispostaOrtografiaErrata: boolean;
+  avvisiOrtografici: AvvisoOrtograficoOnboarding[];
 }
 
-interface DomandaScritta extends DomandaBase {
-  tipo: 'scritta';
-  suggerimento: string;
-  placeholder: string;
-  risposteAttese: string[];
-}
-
-type DomandaOnboarding = DomandaMultipla | DomandaScritta;
-
-interface RispostaRegistrata {
-  valore: string;
-  corretta: boolean;
-  erroreOrtografico: boolean;
-  saltata: boolean;
-  tempoSec: number;
-  haUsatoAudio: boolean;
-}
-
-interface AnalisiQuizOnboarding {
-  esito: EsitoOnboardingQuiz;
-  consigliaLettura: boolean;
-  consigliaCalcolo: boolean;
-  consigliaRighello: boolean;
-  consigliaAudio: boolean;
-  consigliaTolleranza: boolean;
-}
-
-const DOMANDE_ONBOARDING: DomandaOnboarding[] = [
+const CONFIG_TOGGLE_STRUMENTI: {
+  chiave: keyof ConfigurazioneStrumentiDsa;
+  titolo: string;
+  descrizione: string;
+}[] = [
   {
-    id: 'q1-lettura-api',
-    categoria: 'lettura',
-    tipo: 'multipla',
-    etichettaArea: 'Lettura e Scienze',
-    brano:
-      "Le api comunicano alle compagne dove trovare i fiori ricchi di nettare eseguendo una speciale danza all'interno dell'alveare. La direzione della danza indica la posizione rispetto al sole, mentre la durata segnala la distanza dei fiori.",
-    domanda: 'Secondo il brano, cosa indica la durata della danza delle api?',
-    opzioni: [
-      'La distanza dei fiori',
-      'Il colore dei fiori',
-      'La direzione rispetto al sole',
-      'La quantità di miele prodotta',
-    ],
-    rispostaCorretta: 'La distanza dei fiori',
+    chiave: 'fontAltaLeggibilita',
+    titolo: 'Font ad alta leggibilità',
+    descrizione: 'Caratteri più distinti per ridurre la confusione visiva tra lettere simili.',
   },
   {
-    id: 'q2-calcolo-treno',
-    categoria: 'calcolo',
-    tipo: 'multipla',
-    etichettaArea: 'Calcolo Quotidiano',
-    domanda:
-      'Un treno parte alle 14:20 e il viaggio dura 1 ora e 50 minuti. A che ora arriva?',
-    opzioni: ['15:50', '16:00', '16:10', '16:30'],
-    rispostaCorretta: '16:10',
+    chiave: 'spaziaturaAumentata',
+    titolo: 'Lettura facilitata (spaziatura e testo ampio)',
+    descrizione: 'Testo leggermente più grande (18px), spaziatura ampliata e interlinea 1.8.',
   },
   {
-    id: 'q3-ortografia-roma',
-    categoria: 'ortografia',
-    tipo: 'scritta',
-    etichettaArea: 'Scrittura e Storia',
-    domanda:
-      'Come si chiama il famoso anfiteatro antico di Roma in cui combattevano i gladiatori?',
-    suggerimento:
-      'Scrivi una sola parola come la ricordi: non preoccuparti di maiuscole o accenti.',
-    placeholder: 'Scrivi qui la parola...',
-    risposteAttese: ['colosseo'],
+    chiave: 'evidenziazioneRigaAttiva',
+    titolo: 'Righello guida di lettura',
+    descrizione: 'Evidenzia la riga che stai leggendo per non perdere il segno nei testi lunghi.',
   },
   {
-    id: 'q4-lettura-nilo',
-    categoria: 'lettura',
-    tipo: 'multipla',
-    etichettaArea: 'Lettura e Geografia',
-    brano:
-      "Il fiume Nilo attraversa l'Africa nord-orientale scorrendo da sud verso nord, fino a sfociare nel Mar Mediterraneo formando un ampio delta. Le sue piene regolari hanno reso fertili le terre dell'antico Egitto per millenni.",
-    domanda: 'Secondo il brano, in quale direzione scorre il fiume Nilo?',
-    opzioni: [
-      'Da est verso ovest',
-      'Da nord verso sud',
-      'Da sud verso nord',
-      'Dal Mediterraneo verso il deserto',
-    ],
-    rispostaCorretta: 'Da sud verso nord',
+    chiave: 'sintesiVocaleAttiva',
+    titolo: 'Sintesi vocale automatica',
+    descrizione: 'Legge ad alta voce le consegne e i testi di studio quando apri un esercizio.',
   },
   {
-    id: 'q5-calcolo-cinema',
-    categoria: 'calcolo',
-    tipo: 'multipla',
-    etichettaArea: 'Calcolo Quotidiano',
-    domanda:
-      'Al cinema il biglietto costa 7 euro e i popcorn costano 4 euro. Quanto spendono in totale 3 amici se ciascuno prende sia il biglietto sia i popcorn?',
-    opzioni: ['25 euro', '30 euro', '33 euro', '36 euro'],
-    rispostaCorretta: '33 euro',
+    chiave: 'dettaturaVocaleAttiva',
+    titolo: 'Dettatura vocale',
+    descrizione: 'Consente di rispondere a voce nelle domande aperte dei quiz.',
   },
   {
-    id: 'q6-ortografia-studio',
-    categoria: 'ortografia',
-    tipo: 'scritta',
-    etichettaArea: 'Scrittura e Parole',
-    domanda:
-      'Come si chiama il libro che raccoglie le parole in ordine alfabetico con il loro significato?',
-    suggerimento:
-      'Scrivi una sola parola (vanno bene anche i sinonimi più comuni).',
-    placeholder: 'Scrivi qui la parola...',
-    risposteAttese: ['dizionario', 'vocabolario'],
+    chiave: 'tolleranzaOrtograficaAttiva',
+    titolo: 'Tolleranza ortografica non punitiva',
+    descrizione:
+      'Valorizza il significato delle risposte nelle materie non linguistiche senza penalizzare piccoli refusi.',
+  },
+  {
+    chiave: 'lineaDeiNumeriAttiva',
+    titolo: 'Linea dei numeri',
+    descrizione: 'Mostra il supporto visivo numerico negli esercizi di calcolo.',
+  },
+  {
+    chiave: 'calcolatriceSupporto',
+    titolo: 'Calcolatrice di supporto',
+    descrizione: 'Affianca una calcolatrice essenziale per velocizzare i passaggi aritmetici.',
+  },
+  {
+    chiave: 'mappaConcettualeRapida',
+    titolo: 'Mappa concettuale rapida',
+    descrizione: 'Schema sintetico per visualizzare ordine, sequenze e collegamenti chiave.',
+  },
+  {
+    chiave: 'modalitaTestoSemplificato',
+    titolo: 'Modalità testo semplificato',
+    descrizione: 'Rende disponibili frasi più brevi e dirette nelle schede di studio.',
   },
 ];
 
-function normalizzaTestoOrtografia(valore: string): string {
-  return valore
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/^(il|lo|la|gli|le|un|uno|una)\s+/, '')
-    .replace(/^l['’]\s*/, '')
-    .replace(/[.,!?;:"'’()]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function distanzaDamerauLevenshtein(a: string, b: string): number {
-  const righe = a.length + 1;
-  const colonne = b.length + 1;
-  const matrice: number[][] = Array.from({ length: righe }, (_, i) =>
-    Array.from({ length: colonne }, (_, j) => (i === 0 ? j : j === 0 ? i : 0))
+function isDomandaChiusaCorretta(
+  domanda: DomandaOnboarding,
+  risposta?: RispostaOnboarding
+): boolean {
+  return (
+    domanda.tipo === 'chiusa' &&
+    typeof risposta?.indiceSelezionato === 'number' &&
+    risposta.indiceSelezionato === domanda.indiceCorretto
   );
-
-  for (let i = 1; i < righe; i += 1) {
-    for (let j = 1; j < colonne; j += 1) {
-      const costo = a[i - 1] === b[j - 1] ? 0 : 1;
-      matrice[i][j] = Math.min(
-        matrice[i - 1][j] + 1,
-        matrice[i][j - 1] + 1,
-        matrice[i - 1][j - 1] + costo
-      );
-
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
-        matrice[i][j] = Math.min(matrice[i][j], matrice[i - 2][j - 2] + 1);
-      }
-    }
-  }
-
-  return matrice[a.length][b.length];
-}
-
-function valutaRispostaScritta(
-  input: string,
-  risposteAttese: string[]
-): { corretta: boolean; erroreOrtografico: boolean } {
-  const normalizzato = normalizzaTestoOrtografia(input);
-  if (!normalizzato) {
-    return { corretta: false, erroreOrtografico: false };
-  }
-
-  for (const attesa of risposteAttese) {
-    const target = normalizzaTestoOrtografia(attesa);
-    if (normalizzato === target) {
-      return { corretta: true, erroreOrtografico: false };
-    }
-  }
-
-  for (const attesa of risposteAttese) {
-    const target = normalizzaTestoOrtografia(attesa);
-    const soglia = target.length >= 10 ? 3 : 2;
-    if (distanzaDamerauLevenshtein(normalizzato, target) <= soglia) {
-      return { corretta: true, erroreOrtografico: true };
-    }
-  }
-
-  return { corretta: false, erroreOrtografico: false };
 }
 
 function costruisciTestoLettura(domanda: DomandaOnboarding): string {
   const parti: string[] = [];
-  if (domanda.brano) {
-    parti.push(domanda.brano);
+  if (domanda.branoSupporto) {
+    parti.push(domanda.branoSupporto);
   }
-  parti.push(domanda.domanda);
-  if (domanda.tipo === 'multipla') {
-    const elencoOpzioni = domanda.opzioni
+  parti.push(domanda.testo);
+  if (domanda.tipo === 'chiusa') {
+    const elencoOpzioni = (domanda.opzioni ?? [])
       .map((opzione, idx) => `Opzione ${idx + 1}: ${opzione}.`)
       .join(' ');
-    parti.push(elencoOpzioni);
+    if (elencoOpzioni) {
+      parti.push(elencoOpzioni);
+    }
   } else {
-    parti.push(domanda.suggerimento);
+    parti.push(
+      'Scrivi una breve risposta nello spazio qui sotto: non preoccuparti di maiuscole o accenti.'
+    );
   }
   return parti.join(' ');
 }
 
-function calcolaAnalisiQuiz(
-  risposte: Record<string, RispostaRegistrata>,
+function costruisciElencoSupportiAttivi(
+  strumenti: ConfigurazioneStrumentiDsa,
+  bordiAltoContrasto: boolean
+): string[] {
+  const elenco: string[] = [];
+  for (const voce of CONFIG_TOGGLE_STRUMENTI) {
+    if (strumenti[voce.chiave]) {
+      elenco.push(voce.titolo);
+    }
+  }
+  if (bordiAltoContrasto) {
+    elenco.push('Bordi ad alto contrasto');
+  }
+  return elenco.length > 0 ? elenco : ['Profilo standard (personalizzabile)'];
+}
+
+function calcolaAnalisiOnboarding(
+  mappaRisposte: Record<string, RispostaOnboarding>,
+  tempiPerDomanda: Record<string, number>,
   preferisceAudioIntro: boolean
-): AnalisiQuizOnboarding {
-  const domandeLettura = DOMANDE_ONBOARDING.filter((d) => d.categoria === 'lettura');
-  const domandeCalcolo = DOMANDE_ONBOARDING.filter((d) => d.categoria === 'calcolo');
-  const domandeOrtografia = DOMANDE_ONBOARDING.filter(
-    (d) => d.categoria === 'ortografia'
+): AnalisiOnboarding {
+  const listaRisposte: RispostaOnboarding[] = DOMANDE_ONBOARDING_CULTURA_GENERALE.map(
+    (domanda) =>
+      mappaRisposte[domanda.id] ?? {
+        domandaId: domanda.id,
+      }
   );
 
-  const corretteLettura = domandeLettura.filter(
-    (d) => risposte[d.id]?.corretta
-  ).length;
-  const corretteCalcolo = domandeCalcolo.filter(
-    (d) => risposte[d.id]?.corretta
-  ).length;
-  const erroriOrtograficiRilevati = domandeOrtografia.filter(
-    (d) => risposte[d.id]?.erroreOrtografico
-  ).length;
+  const esitoBase = calcolaConfigurazioneDaOnboarding(listaRisposte);
+  const configurazione: ConfigurazioneStrumentiDsa = {
+    ...CONFIGURAZIONE_STRUMENTI_DEFAULT,
+    ...esitoBase.configurazione,
+    ...(preferisceAudioIntro ? { sintesiVocaleAttiva: true } : {}),
+  };
 
+  const motivazioni = [...esitoBase.motivazioni];
+  if (preferisceAudioIntro && !esitoBase.configurazione.sintesiVocaleAttiva) {
+    motivazioni.push(
+      'Sintesi vocale attivata in base alla tua preferenza iniziale.'
+    );
+  }
+
+  const esitoConfig: EsitoConfigurazioneOnboarding = {
+    ...esitoBase,
+    configurazione,
+    motivazioni,
+  };
+
+  const domandeLettura = DOMANDE_ONBOARDING_CULTURA_GENERALE.filter(
+    (d) => d.area === 'lettura'
+  );
+  const corretteLettura = domandeLettura.filter((d) =>
+    isDomandaChiusaCorretta(d, mappaRisposte[d.id])
+  ).length;
   const punteggioLettura = Math.round(
     (corretteLettura / Math.max(1, domandeLettura.length)) * 100
   );
+
+  const domandeCalcolo = DOMANDE_ONBOARDING_CULTURA_GENERALE.filter(
+    (d) => d.area === 'calcolo'
+  );
+  const corretteCalcolo = domandeCalcolo.filter((d) =>
+    isDomandaChiusaCorretta(d, mappaRisposte[d.id])
+  ).length;
   const punteggioCalcolo = Math.round(
     (corretteCalcolo / Math.max(1, domandeCalcolo.length)) * 100
   );
 
-  const tempoTotaleLettura = domandeLettura.reduce(
-    (acc, d) => acc + (risposte[d.id]?.tempoSec ?? 0),
-    0
+  const domandeOrtografia = DOMANDE_ONBOARDING_CULTURA_GENERALE.filter(
+    (d) => d.area === 'ortografia'
   );
-  const tempoMedioLettura = tempoTotaleLettura / Math.max(1, domandeLettura.length);
-
-  const tempoTotaleCalcolo = domandeCalcolo.reduce(
-    (acc, d) => acc + (risposte[d.id]?.tempoSec ?? 0),
-    0
+  const rispostaOrtografiaErrata = domandeOrtografia.some(
+    (d) => !isDomandaChiusaCorretta(d, mappaRisposte[d.id])
   );
-  const tempoMedioCalcolo = tempoTotaleCalcolo / Math.max(1, domandeCalcolo.length);
 
-  const totaleDomande = DOMANDE_ONBOARDING.length;
-  const tempoTotale = DOMANDE_ONBOARDING.reduce(
-    (acc, d) => acc + (risposte[d.id]?.tempoSec ?? 0),
+  const avvisiOrtografici: AvvisoOrtograficoOnboarding[] = [];
+  let erroriOrtograficiRilevati = 0;
+
+  for (const domanda of DOMANDE_ONBOARDING_CULTURA_GENERALE) {
+    if (domanda.tipo !== 'aperta') continue;
+    const testo = (mappaRisposte[domanda.id]?.testoRisposta ?? '').trim();
+    if (!testo) continue;
+
+    const esitoTesto = valutaRispostaTestuale({
+      rispostaStudente: testo,
+      soluzioneAttesa: domanda.rispostaAttesa ?? '',
+      isMateriaLinguistica: false,
+      tolleranzaAttiva: true,
+      sinonimiAccettati: domanda.sinonimiAccettati,
+    });
+
+    if (esitoTesto.esito === 'esatta_con_avviso') {
+      erroriOrtograficiRilevati += 1;
+      if (domanda.rispostaAttesa) {
+        avvisiOrtografici.push({
+          domandaId: domanda.id,
+          inserita: testo,
+          corretta: domanda.rispostaAttesa,
+        });
+      }
+    }
+  }
+
+  const totaleDomande = Math.max(1, DOMANDE_ONBOARDING_CULTURA_GENERALE.length);
+  const tempoTotale = DOMANDE_ONBOARDING_CULTURA_GENERALE.reduce(
+    (acc, d) => acc + (tempiPerDomanda[d.id] ?? 0),
     0
   );
   const tempoMedioRispostaSec = Math.min(
@@ -289,48 +287,33 @@ function calcolaAnalisiQuiz(
     Math.max(0, Math.round((tempoTotale / totaleDomande) * 10) / 10)
   );
 
-  const risposteCorrette = DOMANDE_ONBOARDING.filter(
-    (d) => risposte[d.id]?.corretta
-  ).length;
-  const conteggioAudioUsato = DOMANDE_ONBOARDING.filter(
-    (d) => risposte[d.id]?.haUsatoAudio
-  ).length;
+  const scrittaVuota = DOMANDE_ONBOARDING_CULTURA_GENERALE.some(
+    (d) => d.tipo === 'aperta' && !(mappaRisposte[d.id]?.testoRisposta ?? '').trim()
+  );
 
-  const consigliaAudio = preferisceAudioIntro || conteggioAudioUsato >= 2;
-  const consigliaLettura =
-    punteggioLettura < 100 || tempoMedioLettura >= 18 || conteggioAudioUsato >= 1;
-  const consigliaRighello = punteggioLettura < 100 || tempoMedioLettura >= 22;
-  const consigliaCalcolo = punteggioCalcolo < 100 || tempoMedioCalcolo >= 20;
-  const consigliaTolleranza = true;
-
-  const supportiSuggeriti: string[] = [];
-  if (consigliaLettura) supportiSuggeriti.push('Spaziatura e lettura facilitata');
-  if (consigliaRighello) supportiSuggeriti.push('Righello digitale');
-  if (consigliaCalcolo) supportiSuggeriti.push('Aiuti visivi per il calcolo');
-  if (erroriOrtograficiRilevati > 0) {
-    supportiSuggeriti.push('Tolleranza ortografica potenziata');
-  }
-  if (consigliaAudio) supportiSuggeriti.push('Sintesi vocale automatica');
-  if (supportiSuggeriti.length === 0) {
-    supportiSuggeriti.push('Profilo standard (personalizzabile)');
-  }
+  const strumentiConsigliati: Partial<Record<keyof ConfigurazioneStrumentiDsa, boolean>> = {
+    fontAltaLeggibilita: punteggioLettura < 100,
+    spaziaturaAumentata: configurazione.spaziaturaAumentata,
+    evidenziazioneRigaAttiva: configurazione.evidenziazioneRigaAttiva,
+    sintesiVocaleAttiva: configurazione.sintesiVocaleAttiva,
+    dettaturaVocaleAttiva: configurazione.dettaturaVocaleAttiva,
+    tolleranzaOrtograficaAttiva:
+      rispostaOrtografiaErrata || erroriOrtograficiRilevati > 0 || scrittaVuota,
+    lineaDeiNumeriAttiva: configurazione.lineaDeiNumeriAttiva,
+    calcolatriceSupporto: configurazione.calcolatriceSupporto,
+    mappaConcettualeRapida: configurazione.mappaConcettualeRapida,
+    modalitaTestoSemplificato: configurazione.modalitaTestoSemplificato,
+  };
 
   return {
-    esito: {
-      completatoIl: new Date().toISOString(),
-      punteggioLettura,
-      punteggioCalcolo,
-      tempoMedioRispostaSec,
-      erroriOrtograficiRilevati,
-      risposteCorrette,
-      totaleDomande,
-      supportiSuggeriti,
-    },
-    consigliaLettura,
-    consigliaCalcolo,
-    consigliaRighello,
-    consigliaAudio,
-    consigliaTolleranza,
+    esitoConfig,
+    strumentiConsigliati,
+    punteggioLettura,
+    punteggioCalcolo,
+    tempoMedioRispostaSec,
+    erroriOrtograficiRilevati,
+    rispostaOrtografiaErrata,
+    avvisiOrtografici,
   };
 }
 
@@ -618,7 +601,7 @@ const stilePulsanteSecondario: CSSProperties = {
   gap: '8px',
 };
 
-export function OnboardingDsaModal() {
+export function OnboardingDsaModal({ onSalvaStrumenti }: OnboardingDsaModalProps = {}) {
   const { nomeUtente, completaOnboardingStudente } = useAuth();
   const {
     configGlobale,
@@ -630,25 +613,25 @@ export function OnboardingDsaModal() {
     applicaConfigurazioneIniziale,
   } = useDsa();
 
+  const totaleDomande = DOMANDE_ONBOARDING_CULTURA_GENERALE.length;
+
   const [fase, setFase] = useState<FaseOnboarding>('intro');
   const [indiceDomanda, setIndiceDomanda] = useState<number>(0);
-  const [risposte, setRisposte] = useState<Record<string, RispostaRegistrata>>({});
-  const [opzioneSelezionata, setOpzioneSelezionata] = useState<string>('');
+  const [risposte, setRisposte] = useState<Record<string, RispostaOnboarding>>({});
+  const [tempiPerDomanda, setTempiPerDomanda] = useState<Record<string, number>>({});
+  const [indiceSelezionato, setIndiceSelezionato] = useState<number | null>(null);
   const [testoInput, setTestoInput] = useState<string>('');
   const [preferisceAudioIntro, setPreferisceAudioIntro] = useState<boolean>(
     configGlobale.sintesiVocaleAutomatica
   );
   const [audioUsatoNellaDomanda, setAudioUsatoNellaDomanda] = useState<boolean>(false);
-  const [analisi, setAnalisi] = useState<AnalisiQuizOnboarding | null>(null);
+  const [analisi, setAnalisi] = useState<AnalisiOnboarding | null>(null);
 
   const [temaPreferito, setTemaPreferito] = useState<TemaDsa>(configGlobale.tema);
-  const [difficoltaLettura, setDifficoltaLettura] = useState<boolean>(true);
-  const [difficoltaCalcolo, setDifficoltaCalcolo] = useState<boolean>(true);
-  const [attivaRighello, setAttivaRighello] = useState<boolean>(false);
-  const [tolleranzaOrtografica, setTolleranzaOrtografica] = useState<boolean>(true);
-  const [preferenzaAudio, setPreferenzaAudio] = useState<boolean>(
-    configGlobale.sintesiVocaleAutomatica
-  );
+  const [strumenti, setStrumenti] = useState<ConfigurazioneStrumentiDsa>({
+    ...CONFIGURAZIONE_STRUMENTI_DEFAULT,
+    sintesiVocaleAttiva: configGlobale.sintesiVocaleAutomatica,
+  });
   const [bordiAltoContrasto, setBordiAltoContrasto] = useState<boolean>(
     configGlobale.bordiAltoContrasto
   );
@@ -669,12 +652,10 @@ export function OnboardingDsaModal() {
     };
   }, []);
 
-  const domandaCorrente = DOMANDE_ONBOARDING[indiceDomanda];
+  const domandaCorrente = DOMANDE_ONBOARDING_CULTURA_GENERALE[indiceDomanda];
   const idLetturaCorrente = `onboarding-${domandaCorrente.id}`;
   const staLeggendoDomanda = testoInLetturaId === idLetturaCorrente;
-  const percentualeAvanzamento = Math.round(
-    ((indiceDomanda + 1) / DOMANDE_ONBOARDING.length) * 100
-  );
+  const percentualeAvanzamento = Math.round(((indiceDomanda + 1) / totaleDomande) * 100);
 
   const scegliTema = (nuovoTema: TemaDsa) => {
     setTemaPreferito(nuovoTema);
@@ -690,19 +671,33 @@ export function OnboardingDsaModal() {
     });
   };
 
+  const attivaToggleStrumento = (chiave: keyof ConfigurazioneStrumentiDsa) => {
+    setStrumenti((prev) => {
+      const prossimoValore = !prev[chiave];
+      if (chiave === 'spaziaturaAumentata') {
+        applicaAnteprimaLettura(prossimoValore);
+      }
+      return {
+        ...prev,
+        [chiave]: prossimoValore,
+      };
+    });
+  };
+
   const avviaQuiz = () => {
     fermaLettura();
     setRisposte({});
+    setTempiPerDomanda({});
     setAnalisi(null);
     setIndiceDomanda(0);
-    setOpzioneSelezionata('');
+    setIndiceSelezionato(null);
     setTestoInput('');
     setAudioUsatoNellaDomanda(preferisceAudioIntro);
     setFase('quiz');
     inizioDomandaRef.current = Date.now();
 
     if (preferisceAudioIntro) {
-      const primaDomanda = DOMANDE_ONBOARDING[0];
+      const primaDomanda = DOMANDE_ONBOARDING_CULTURA_GENERALE[0];
       leggiTesto(costruisciTestoLettura(primaDomanda), `onboarding-${primaDomanda.id}`);
     }
   };
@@ -710,40 +705,39 @@ export function OnboardingDsaModal() {
   const saltaAlRiepilogoManuale = () => {
     fermaLettura();
     setAnalisi(null);
-    setDifficoltaLettura(true);
-    setDifficoltaCalcolo(true);
-    setAttivaRighello(false);
-    setTolleranzaOrtografica(true);
-    setPreferenzaAudio(preferisceAudioIntro);
+    const defaultManuali: ConfigurazioneStrumentiDsa = {
+      ...CONFIGURAZIONE_STRUMENTI_DEFAULT,
+      sintesiVocaleAttiva: preferisceAudioIntro,
+    };
+    setStrumenti(defaultManuali);
     setBordiAltoContrasto(configGlobale.bordiAltoContrasto);
-    applicaAnteprimaLettura(true);
+    applicaAnteprimaLettura(defaultManuali.spaziaturaAumentata);
     setFase('riepilogo');
   };
 
   const ripetiQuiz = () => {
     fermaLettura();
-    aggiornaOverrideLocale({
-      dimensioneTesto: undefined,
-      spaziaturaLettere: undefined,
-      spaziaturaParole: undefined,
-      interlinea: undefined,
-      bordiAltoContrasto: undefined,
-    });
+    azzeraOverrideLocale();
+    aggiornaOverrideLocale({ tema: temaPreferito });
     avviaQuiz();
   };
 
   const vaiADomanda = (
     nuovoIndice: number,
-    mappaRisposte: Record<string, RispostaRegistrata>,
+    mappaRisposte: Record<string, RispostaOnboarding>,
     leggiSeAutomatico: boolean
   ) => {
     fermaLettura();
-    const target = DOMANDE_ONBOARDING[nuovoIndice];
+    const target = DOMANDE_ONBOARDING_CULTURA_GENERALE[nuovoIndice];
     const salvata = mappaRisposte[target.id];
     setIndiceDomanda(nuovoIndice);
-    setOpzioneSelezionata(target.tipo === 'multipla' ? (salvata?.valore ?? '') : '');
-    setTestoInput(target.tipo === 'scritta' ? (salvata?.valore ?? '') : '');
-    setAudioUsatoNellaDomanda(salvata?.haUsatoAudio ?? false);
+    setIndiceSelezionato(
+      target.tipo === 'chiusa' && typeof salvata?.indiceSelezionato === 'number'
+        ? salvata.indiceSelezionato
+        : null
+    );
+    setTestoInput(target.tipo === 'aperta' ? (salvata?.testoRisposta ?? '') : '');
+    setAudioUsatoNellaDomanda(Boolean(salvata?.usataSintesiVocale));
     inizioDomandaRef.current = Date.now();
 
     if (leggiSeAutomatico && preferisceAudioIntro) {
@@ -767,66 +761,65 @@ export function OnboardingDsaModal() {
       180,
       Math.max(1, Math.round((Date.now() - inizio) / 1000))
     );
-    const tempoSec = Math.min(180, (precedente?.tempoSec ?? 0) + secondiPassati);
+    const tempiAggiornati: Record<string, number> = {
+      ...tempiPerDomanda,
+      [domandaCorrente.id]: Math.min(
+        180,
+        (tempiPerDomanda[domandaCorrente.id] ?? 0) + secondiPassati
+      ),
+    };
 
-    let rispostaNuova: RispostaRegistrata;
+    const usataSintesiVocale = Boolean(
+      precedente?.usataSintesiVocale || audioUsatoNellaDomanda
+    );
+
+    let rispostaNuova: RispostaOnboarding;
 
     if (saltata) {
       rispostaNuova = {
-        valore: '',
-        corretta: false,
-        erroreOrtografico: false,
-        saltata: true,
-        tempoSec,
-        haUsatoAudio: Boolean(precedente?.haUsatoAudio || audioUsatoNellaDomanda),
+        domandaId: domandaCorrente.id,
+        testoRisposta: domandaCorrente.tipo === 'aperta' ? '' : undefined,
+        usataSintesiVocale,
       };
-    } else if (domandaCorrente.tipo === 'multipla') {
-      if (!opzioneSelezionata) return;
+    } else if (domandaCorrente.tipo === 'chiusa') {
+      if (indiceSelezionato === null) return;
       rispostaNuova = {
-        valore: opzioneSelezionata,
-        corretta: opzioneSelezionata === domandaCorrente.rispostaCorretta,
-        erroreOrtografico: false,
-        saltata: false,
-        tempoSec,
-        haUsatoAudio: Boolean(precedente?.haUsatoAudio || audioUsatoNellaDomanda),
+        domandaId: domandaCorrente.id,
+        indiceSelezionato,
+        usataSintesiVocale,
       };
     } else {
       const valorePulito = testoInput.trim();
       if (!valorePulito) return;
-      const esitoScritto = valutaRispostaScritta(
-        valorePulito,
-        domandaCorrente.risposteAttese
-      );
       rispostaNuova = {
-        valore: valorePulito,
-        corretta: esitoScritto.corretta,
-        erroreOrtografico: esitoScritto.erroreOrtografico,
-        saltata: false,
-        tempoSec,
-        haUsatoAudio: Boolean(precedente?.haUsatoAudio || audioUsatoNellaDomanda),
+        domandaId: domandaCorrente.id,
+        testoRisposta: valorePulito,
+        usataSintesiVocale,
       };
     }
 
-    const aggiornate: Record<string, RispostaRegistrata> = {
+    const risposteAggiornate: Record<string, RispostaOnboarding> = {
       ...risposte,
       [domandaCorrente.id]: rispostaNuova,
     };
-    setRisposte(aggiornate);
 
-    if (indiceDomanda < DOMANDE_ONBOARDING.length - 1) {
-      vaiADomanda(indiceDomanda + 1, aggiornate, true);
+    setTempiPerDomanda(tempiAggiornati);
+    setRisposte(risposteAggiornate);
+
+    if (indiceDomanda < totaleDomande - 1) {
+      vaiADomanda(indiceDomanda + 1, risposteAggiornate, true);
       return;
     }
 
     fermaLettura();
-    const esitoAnalisi = calcolaAnalisiQuiz(aggiornate, preferisceAudioIntro);
+    const esitoAnalisi = calcolaAnalisiOnboarding(
+      risposteAggiornate,
+      tempiAggiornati,
+      preferisceAudioIntro
+    );
     setAnalisi(esitoAnalisi);
-    setDifficoltaLettura(esitoAnalisi.consigliaLettura);
-    setDifficoltaCalcolo(esitoAnalisi.consigliaCalcolo);
-    setAttivaRighello(esitoAnalisi.consigliaRighello);
-    setTolleranzaOrtografica(esitoAnalisi.consigliaTolleranza);
-    setPreferenzaAudio(esitoAnalisi.consigliaAudio);
-    applicaAnteprimaLettura(esitoAnalisi.consigliaLettura);
+    setStrumenti(esitoAnalisi.esitoConfig.configurazione);
+    applicaAnteprimaLettura(esitoAnalisi.esitoConfig.configurazione.spaziaturaAumentata);
     setFase('riepilogo');
   };
 
@@ -838,21 +831,57 @@ export function OnboardingDsaModal() {
   const salvaPreferenzeIniziali = (evento: FormEvent) => {
     evento.preventDefault();
     fermaLettura();
+
+    const supportiAttivi = costruisciElencoSupportiAttivi(strumenti, bordiAltoContrasto);
+    const esitoQuizDsa: EsitoOnboardingQuiz | undefined = analisi
+      ? {
+          completatoIl: analisi.esitoConfig.dataCompletamento,
+          punteggioLettura: analisi.punteggioLettura,
+          punteggioCalcolo: analisi.punteggioCalcolo,
+          tempoMedioRispostaSec: analisi.tempoMedioRispostaSec,
+          erroriOrtograficiRilevati: analisi.erroriOrtograficiRilevati,
+          risposteCorrette: analisi.esitoConfig.punteggioCorrette,
+          totaleDomande: analisi.esitoConfig.totaleDomande,
+          supportiSuggeriti: supportiAttivi,
+        }
+      : undefined;
+
     applicaConfigurazioneIniziale({
-      difficoltaLettura,
-      difficoltaCalcolo,
+      difficoltaLettura: strumenti.spaziaturaAumentata,
+      difficoltaCalcolo:
+        strumenti.lineaDeiNumeriAttiva || strumenti.calcolatriceSupporto,
       temaPreferito,
-      attivaRighello,
-      difficoltaOrtografia: (analisi?.esito.erroriOrtograficiRilevati ?? 0) > 0,
-      tolleranzaOrtografica,
-      preferenzaAudio,
+      attivaRighello: strumenti.evidenziazioneRigaAttiva,
+      difficoltaOrtografia:
+        (analisi?.erroriOrtograficiRilevati ?? 0) > 0 ||
+        Boolean(analisi?.rispostaOrtografiaErrata),
+      tolleranzaOrtografica: strumenti.tolleranzaOrtograficaAttiva,
+      preferenzaAudio: strumenti.sintesiVocaleAttiva,
       bordiAltoContrasto,
-      dimensioneTesto: difficoltaLettura ? 18 : 16.5,
-      spaziaturaLettere: difficoltaLettura ? 0.08 : 0.03,
-      spaziaturaParole: difficoltaLettura ? 0.16 : 0.08,
-      interlinea: difficoltaLettura ? 1.8 : 1.58,
-      ...(analisi ? { esitoQuiz: analisi.esito } : {}),
+      dimensioneTesto: strumenti.spaziaturaAumentata ? 18 : 16.5,
+      spaziaturaLettere: strumenti.spaziaturaAumentata ? 0.08 : 0.03,
+      spaziaturaParole: strumenti.spaziaturaAumentata ? 0.16 : 0.08,
+      interlinea: strumenti.spaziaturaAumentata ? 1.8 : 1.58,
+      ...(esitoQuizDsa ? { esitoQuiz: esitoQuizDsa } : {}),
     });
+
+    if (onSalvaStrumenti) {
+      const esitoDaSalvare: EsitoConfigurazioneOnboarding = analisi
+        ? {
+            ...analisi.esitoConfig,
+            configurazione: strumenti,
+          }
+        : {
+            configurazione: strumenti,
+            punteggioCorrette: 0,
+            totaleDomande,
+            motivazioni: ['Configurazione iniziale scelta manualmente dal profilo.'],
+            dataCompletamento: new Date().toISOString(),
+          };
+      onSalvaStrumenti(esitoDaSalvare, strumenti);
+    }
+
+    azzeraOverrideLocale();
     completaOnboardingStudente();
   };
 
@@ -860,15 +889,15 @@ export function OnboardingDsaModal() {
     OPZIONI_TEMA.find((opzione) => opzione.id === temaPreferito) ?? OPZIONI_TEMA[0];
 
   const rispostaPronta =
-    domandaCorrente.tipo === 'multipla'
-      ? opzioneSelezionata.length > 0
+    domandaCorrente.tipo === 'chiusa'
+      ? indiceSelezionato !== null
       : testoInput.trim().length > 0;
 
   const badgeHeader =
     fase === 'intro'
       ? 'Mini quiz iniziale'
       : fase === 'quiz'
-        ? `Domanda ${indiceDomanda + 1} di ${DOMANDE_ONBOARDING.length}`
+        ? `Domanda ${indiceDomanda + 1} di ${totaleDomande}`
         : 'Riepilogo profilo';
 
   return (
@@ -959,11 +988,11 @@ export function OnboardingDsaModal() {
               }}
             >
               Fai un breve mini quiz di cultura generale di{' '}
-              <strong>6 domande</strong> (circa 1–2 minuti): ci aiuta a suggerirti
-              spaziatura, aiuti visivi e lettura vocale più comodi per te. Non è un
-              test con voto e non è una diagnosi: potrai cambiare ogni impostazione
-              in qualsiasi momento, sia dalle impostazioni del profilo sia localmente
-              mentre svolgi un singolo quiz.
+              <strong>{totaleDomande} domande</strong> (circa 1–2 minuti): ci aiuta a
+              suggerirti spaziatura, aiuti visivi, mappe e lettura vocale più comodi
+              per te. Non è un test con voto e non è una diagnosi: potrai cambiare
+              ogni impostazione in qualsiasi momento, sia dalle impostazioni del
+              profilo sia localmente mentre svolgi un singolo quiz.
             </p>
           </div>
 
@@ -974,9 +1003,11 @@ export function OnboardingDsaModal() {
               gap: '8px',
             }}
           >
-            <span className="value-pill">2 brevi letture</span>
-            <span className="value-pill">2 calcoli quotidiani</span>
-            <span className="value-pill">2 parole da scrivere</span>
+            {DOMANDE_ONBOARDING_CULTURA_GENERALE.map((domanda) => (
+              <span key={domanda.id} className="value-pill">
+                {ETICHETTA_AREA[domanda.area]}
+              </span>
+            ))}
           </div>
 
           <QuestionBlock
@@ -1175,7 +1206,7 @@ export function OnboardingDsaModal() {
                 gap: '10px',
               }}
             >
-              <span className="subject-tag">{domandaCorrente.etichettaArea}</span>
+              <span className="subject-tag">{ETICHETTA_AREA[domandaCorrente.area]}</span>
 
               <button
                 type="button"
@@ -1217,7 +1248,7 @@ export function OnboardingDsaModal() {
             </div>
 
             <div
-              aria-label={`Avanzamento: domanda ${indiceDomanda + 1} di ${DOMANDE_ONBOARDING.length}`}
+              aria-label={`Avanzamento: domanda ${indiceDomanda + 1} di ${totaleDomande}`}
               style={{
                 width: '100%',
                 height: '8px',
@@ -1247,7 +1278,7 @@ export function OnboardingDsaModal() {
             </h1>
           </div>
 
-          {domandaCorrente.brano && (
+          {domandaCorrente.branoSupporto && (
             <div
               style={{
                 padding: '16px 18px',
@@ -1260,27 +1291,27 @@ export function OnboardingDsaModal() {
                 color: 'var(--text-primary)',
               }}
             >
-              {domandaCorrente.brano}
+              {domandaCorrente.branoSupporto}
             </div>
           )}
 
           <QuestionBlock
             numero={indiceDomanda + 1}
             labelId={`onboarding-domanda-${domandaCorrente.id}`}
-            domanda={domandaCorrente.domanda}
+            domanda={domandaCorrente.testo}
           >
-            {domandaCorrente.tipo === 'multipla' ? (
+            {domandaCorrente.tipo === 'chiusa' ? (
               <div
                 className="form-row-2"
                 role="group"
                 aria-labelledby={`onboarding-domanda-${domandaCorrente.id}`}
               >
-                {domandaCorrente.opzioni.map((opzione) => (
+                {(domandaCorrente.opzioni ?? []).map((opzione, idx) => (
                   <OptionCard
-                    key={opzione}
-                    attiva={opzioneSelezionata === opzione}
+                    key={`${domandaCorrente.id}-opt-${idx}`}
+                    attiva={indiceSelezionato === idx}
                     titolo={opzione}
-                    onClick={() => setOpzioneSelezionata(opzione)}
+                    onClick={() => setIndiceSelezionato(idx)}
                   />
                 ))}
               </div>
@@ -1294,14 +1325,14 @@ export function OnboardingDsaModal() {
                     lineHeight: 1.45,
                   }}
                 >
-                  {domandaCorrente.suggerimento}
+                  Scrivi una breve parola come la ricordi: non preoccuparti di maiuscole o accenti.
                 </label>
                 <input
                   id={`input-${domandaCorrente.id}`}
                   type="text"
                   value={testoInput}
                   onChange={(evento) => setTestoInput(evento.target.value)}
-                  placeholder={domandaCorrente.placeholder}
+                  placeholder="Scrivi qui la risposta..."
                   autoComplete="off"
                   spellCheck={false}
                   style={{
@@ -1361,7 +1392,7 @@ export function OnboardingDsaModal() {
               }}
             >
               <span>
-                {indiceDomanda < DOMANDE_ONBOARDING.length - 1
+                {indiceDomanda < totaleDomande - 1
                   ? 'Prossima domanda'
                   : 'Vedi configurazione consigliata'}
               </span>
@@ -1436,74 +1467,87 @@ export function OnboardingDsaModal() {
             >
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                 <span className="value-pill">
-                  Risposte: {analisi.esito.risposteCorrette}/{analisi.esito.totaleDomande}
+                  Risposte: {analisi.esitoConfig.punteggioCorrette}/
+                  {analisi.esitoConfig.totaleDomande}
                 </span>
                 <span className="value-pill">
-                  Lettura: {analisi.esito.punteggioLettura}%
+                  Lettura: {analisi.punteggioLettura}%
                 </span>
                 <span className="value-pill">
-                  Calcolo: {analisi.esito.punteggioCalcolo}%
+                  Calcolo: {analisi.punteggioCalcolo}%
                 </span>
                 <span className="value-pill">
-                  Tempo medio: {analisi.esito.tempoMedioRispostaSec}s
+                  Tempo medio: {analisi.tempoMedioRispostaSec}s
                 </span>
+                {analisi.erroriOrtograficiRilevati > 0 && (
+                  <span className="value-pill">
+                    Refusi tollerati: {analisi.erroriOrtograficiRilevati} (senza penalità)
+                  </span>
+                )}
               </div>
+
+              {analisi.avvisiOrtografici.length > 0 && (
+                <div
+                  role="note"
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-card)',
+                    border: '1px solid var(--border-color)',
+                    fontSize: '0.86rem',
+                    color: 'var(--text-secondary)',
+                    lineHeight: 1.45,
+                    display: 'grid',
+                    gap: '4px',
+                  }}
+                >
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    Nota gentile sulla grafia (nessuna penalità):
+                  </strong>
+                  {analisi.avvisiOrtografici.map((avviso) => (
+                    <span key={avviso.domandaId}>
+                      Hai scritto &ldquo;{avviso.inserita}&rdquo; — la risposta è stata
+                      considerata corretta. Grafia standard:{' '}
+                      <strong style={{ color: 'var(--text-primary)' }}>
+                        {avviso.corretta}
+                      </strong>
+                      .
+                    </span>
+                  ))}
+                </div>
+              )}
 
               <div
                 style={{
                   fontSize: '0.88rem',
                   color: 'var(--text-secondary)',
                   lineHeight: 1.45,
+                  display: 'grid',
+                  gap: '4px',
                 }}
               >
                 <strong style={{ color: 'var(--text-primary)' }}>
-                  Supporti suggeriti:{' '}
+                  Motivazioni della configurazione suggerita:
                 </strong>
-                {analisi.esito.supportiSuggeriti.join(' · ')}
+                {analisi.esitoConfig.motivazioni.map((motivazione, idx) => (
+                  <span key={`${idx}-${motivazione.slice(0, 12)}`}>{motivazione}</span>
+                ))}
               </div>
             </div>
           )}
 
           <div style={{ display: 'grid', gap: '10px' }}>
-            <ToggleSupportoCard
-              attiva={difficoltaLettura}
-              titolo="Lettura facilitata"
-              descrizione="Testo leggermente più grande (18px), spaziatura ampliata tra lettere e parole e interlinea 1.8."
-              badgeConsigliato={Boolean(analisi?.consigliaLettura)}
-              onToggle={() => {
-                const prossimo = !difficoltaLettura;
-                setDifficoltaLettura(prossimo);
-                applicaAnteprimaLettura(prossimo);
-              }}
-            />
-            <ToggleSupportoCard
-              attiva={difficoltaCalcolo}
-              titolo="Aiuti visivi di calcolo"
-              descrizione="Mostra la linea dei numeri e i blocchi visivi negli esercizi matematici."
-              badgeConsigliato={Boolean(analisi?.consigliaCalcolo)}
-              onToggle={() => setDifficoltaCalcolo((prev) => !prev)}
-            />
-            <ToggleSupportoCard
-              attiva={attivaRighello}
-              titolo="Righello digitale"
-              descrizione="Evidenzia la riga che stai leggendo per non perdere il segno nei testi lunghi."
-              badgeConsigliato={Boolean(analisi?.consigliaRighello)}
-              onToggle={() => setAttivaRighello((prev) => !prev)}
-            />
-            <ToggleSupportoCard
-              attiva={tolleranzaOrtografica}
-              titolo="Tolleranza ortografica"
-              descrizione="Valorizza il significato delle risposte scritte senza penalizzare doppie o piccoli refusi."
-              badgeConsigliato={(analisi?.esito.erroriOrtograficiRilevati ?? 0) > 0}
-              onToggle={() => setTolleranzaOrtografica((prev) => !prev)}
-            />
-            <ToggleSupportoCard
-              attiva={preferenzaAudio}
-              titolo="Sintesi vocale automatica"
-              descrizione="Legge ad alta voce le consegne e i testi di studio quando apri un esercizio."
-              badgeConsigliato={Boolean(analisi?.consigliaAudio)}
-              onToggle={() => setPreferenzaAudio((prev) => !prev)}
-            />
+            {CONFIG_TOGGLE_STRUMENTI.map((voce) => (
+              <ToggleSupportoCard
+                key={voce.chiave}
+                attiva={strumenti[voce.chiave]}
+                titolo={voce.titolo}
+                descrizione={voce.descrizione}
+                badgeConsigliato={Boolean(analisi?.strumentiConsigliati[voce.chiave])}
+                onToggle={() => attivaToggleStrumento(voce.chiave)}
+              />
+            ))}
+
             <ToggleSupportoCard
               attiva={bordiAltoContrasto}
               titolo="Bordi ad alto contrasto"
@@ -1517,7 +1561,7 @@ export function OnboardingDsaModal() {
           </div>
 
           <QuestionBlock
-            numero={7}
+            numero={analisi ? totaleDomande + 1 : 1}
             labelId="onboarding-riepilogo-tema"
             domanda="Conferma lo sfondo a basso contrasto:"
           >
