@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useDidattica } from '../../context/DidatticaContext';
 import { useDsa } from '../../context/DsaContext';
+import type { NotificaDidattica } from '../../types/models';
 import type { SezioneAttiva } from './Topbar';
 
 interface SidebarProps {
@@ -13,6 +14,8 @@ interface SidebarProps {
   focusProfiloTrigger: number;
   materiaAttiva?: string | null;
   onSelezionaMateria?: (materia: string) => void;
+  badgeStudenteAttivi?: boolean;
+  onApriBadgeStudente?: () => void;
   profiloStudenteAttivo?: boolean;
   onApriProfiloStudente?: () => void;
   avvisiDocenteAttivi?: boolean;
@@ -246,6 +249,8 @@ export function Sidebar({
   focusProfiloTrigger,
   materiaAttiva,
   onSelezionaMateria,
+  badgeStudenteAttivi = false,
+  onApriBadgeStudente,
   profiloStudenteAttivo = false,
   onApriProfiloStudente,
   avvisiDocenteAttivi = false,
@@ -265,7 +270,11 @@ export function Sidebar({
     esci,
   } = useAuth();
 
-  const { notifiche } = useDidattica();
+  const {
+    notifiche,
+    ottieniMaterieStudente,
+    aggiornaStrumentiGlobaliStudente,
+  } = useDidattica();
 
   const {
     configGlobale,
@@ -287,7 +296,24 @@ export function Sidebar({
     fermaLettura,
   } = useDsa();
 
-  const materieStudente = materieAttive.length > 0 ? materieAttive : MATERIE_FALLBACK;
+  const vociMaterieDaContext =
+    ruolo === 'studente' && istitutoAttivo?.id && utente?.classe
+      ? ottieniMaterieStudente({
+          istitutoId: istitutoAttivo.id,
+          classe: utente.classe,
+        })
+      : [];
+
+  const mappaVociMaterie = new Map(
+    vociMaterieDaContext.map((voce) => [voce.materia, voce])
+  );
+
+  const materieStudente =
+    vociMaterieDaContext.length > 0
+      ? vociMaterieDaContext.map((voce) => voce.materia)
+      : materieAttive.length > 0
+        ? materieAttive
+        : MATERIE_FALLBACK;
 
   const [mostraImpostazioni, setMostraImpostazioni] = useState(false);
   const [materiaSelezionataInterna, setMateriaSelezionataInterna] = useState<string>(
@@ -300,6 +326,8 @@ export function Sidebar({
   const letturaAttiva = Boolean(testoInLetturaId);
 
   const pannelloImpostazioniVisibile = aperta && mostraImpostazioni;
+  const isBadgeAttivo = badgeStudenteAttivi || sezioneAttiva === 'badge';
+  const vistaEsternaStudenteAttiva = profiloStudenteAttivo || isBadgeAttivo;
 
   if (focusProfiloTrigger !== ultimoFocusTrigger) {
     setUltimoFocusTrigger(focusProfiloTrigger);
@@ -345,18 +373,96 @@ export function Sidebar({
     ruolo === 'docente' ? 'Docente' : ruolo === 'famiglia' ? 'Famiglia' : 'Studente';
 
   const nomeFiglioNorm = figlioAttivo ? normalizzaTesto(figlioAttivo.nome) : '';
+  const nomeStudenteNorm = normalizzaTesto(nomeUtente);
+  const classeStudenteUpper = utente?.classe?.trim().toUpperCase() ?? '';
+
+  const notificaVisibilePerStudente = (n: NotificaDidattica): boolean => {
+    if (n.letta) return false;
+    if (n.destinatarioRuolo !== 'studente' && n.destinatarioRuolo !== 'tutti') {
+      return false;
+    }
+    if (n.istitutoId && istitutoAttivo?.id && n.istitutoId !== istitutoAttivo.id) {
+      return false;
+    }
+    if (
+      n.classeId &&
+      classeStudenteUpper &&
+      n.classeId.trim().toUpperCase() !== classeStudenteUpper
+    ) {
+      return false;
+    }
+    if (n.studenteId && utente?.id) {
+      return n.studenteId === utente.id;
+    }
+    if (n.studenteRiferimento) {
+      return normalizzaTesto(n.studenteRiferimento) === nomeStudenteNorm;
+    }
+    return true;
+  };
+
+  const matchMateriaNotifica = (n: NotificaDidattica, materia: string): boolean => {
+    if (n.materia) {
+      return normalizzaTesto(n.materia) === normalizzaTesto(materia);
+    }
+    if (n.materiaId) {
+      return idSlugMateria(n.materiaId) === idSlugMateria(materia);
+    }
+    return false;
+  };
+
+  const haNuoviMaterialiMateria = (materia: string): boolean =>
+    notifiche.some(
+      (n) =>
+        n.tipo === 'nuovo_materiale' &&
+        !n.quizId &&
+        notificaVisibilePerStudente(n) &&
+        matchMateriaNotifica(n, materia)
+    );
+
+  const haNovitaQuizMateria = (materia: string): boolean =>
+    notifiche.some(
+      (n) =>
+        (n.tipo === 'revisione_quiz' ||
+          (n.tipo === 'nuovo_materiale' && Boolean(n.quizId))) &&
+        notificaVisibilePerStudente(n) &&
+        matchMateriaNotifica(n, materia)
+    );
+
+  const haComunicazioniNonLetteMateria = (materia: string): boolean =>
+    notifiche.some(
+      (n) =>
+        n.tipo === 'comunicazione' &&
+        notificaVisibilePerStudente(n) &&
+        matchMateriaNotifica(n, materia)
+    );
+
+  const haNuoviBadgeStudente = notifiche.some(
+    (n) => n.tipo === 'traguardo_raggiunto' && notificaVisibilePerStudente(n)
+  );
 
   const comunicazioniNonLette = notifiche.some((n) => {
     if (n.letta || n.tipo !== 'comunicazione') return false;
     const matchRuolo = n.destinatarioRuolo === ruolo || n.destinatarioRuolo === 'tutti';
     if (!matchRuolo) return false;
-    if (ruolo === 'docente' && n.istitutoId && istitutoAttivo?.id) {
-      return n.istitutoId === istitutoAttivo.id;
+    if (ruolo === 'docente') {
+      if (n.istitutoId && istitutoAttivo?.id && n.istitutoId !== istitutoAttivo.id) {
+        return false;
+      }
+      if (n.docenteId && utente?.id && n.docenteId !== utente.id) {
+        return false;
+      }
+      return true;
     }
-    if (ruolo === 'famiglia' && n.studenteRiferimento && nomeFiglioNorm) {
-      return normalizzaTesto(n.studenteRiferimento) === nomeFiglioNorm;
+    if (ruolo === 'famiglia') {
+      if (n.studenteRiferimento && nomeFiglioNorm) {
+        return normalizzaTesto(n.studenteRiferimento) === nomeFiglioNorm;
+      }
+      if (n.istitutoId && istitutoAttivo?.id && n.istitutoId !== istitutoAttivo.id) {
+        return false;
+      }
+      return true;
     }
-    return true;
+    return notificaVisibilePerStudente(n);
   });
 
   const allerteNonLetteDocente =
@@ -366,8 +472,11 @@ export function Sidebar({
           if (n.destinatarioRuolo !== 'docente' && n.destinatarioRuolo !== 'tutti') {
             return false;
           }
-          if (n.istitutoId && istitutoAttivo?.id) {
-            return n.istitutoId === istitutoAttivo.id;
+          if (n.istitutoId && istitutoAttivo?.id && n.istitutoId !== istitutoAttivo.id) {
+            return false;
+          }
+          if (n.docenteId && utente?.id && n.docenteId !== utente.id) {
+            return false;
           }
           return true;
         }).length
@@ -419,13 +528,13 @@ export function Sidebar({
       return;
     }
 
-    if (materiaEspansaEffettiva === materia && !profiloStudenteAttivo) {
+    if (materiaEspansaEffettiva === materia && !vistaEsternaStudenteAttiva) {
       setMateriaEspansa(null);
       return;
     }
 
     setMateriaEspansa(materia);
-    if (profiloStudenteAttivo || materiaCorrente !== materia) {
+    if (vistaEsternaStudenteAttiva || materiaCorrente !== materia) {
       onCambiaSezione('lezioni');
     }
   };
@@ -435,6 +544,17 @@ export function Sidebar({
     setMateriaEspansa(materia);
     onSelezionaMateria?.(materia);
     gestisciNav(sezione);
+  };
+
+  const gestisciClickBadgeStudente = () => {
+    if (window.innerWidth <= 960) {
+      setMostraImpostazioni(false);
+    }
+    if (onApriBadgeStudente) {
+      onApriBadgeStudente();
+      return;
+    }
+    gestisciNav('badge');
   };
 
   const gestisciClickProfiloStudente = () => {
@@ -550,9 +670,18 @@ export function Sidebar({
                   <p className="sidebar-section-label hide-on-collapse">Le tue materie</p>
                   <nav className="sidebar-nav" aria-label="Materie e sezioni studente">
                     {materieStudente.map((materia) => {
-                      const selezionata = !profiloStudenteAttivo && materiaCorrente === materia;
+                      const voceMateria = mappaVociMaterie.get(materia);
+                      const selezionata =
+                        !vistaEsternaStudenteAttiva && materiaCorrente === materia;
                       const espansa = aperta && materiaEspansaEffettiva === materia;
                       const idSottomenu = `sottomenu-materia-${idSlugMateria(materia)}`;
+                      const nuoviMateriali = haNuoviMaterialiMateria(materia);
+                      const novitaQuiz = haNovitaQuizMateria(materia);
+                      const nuoviMessaggi = haComunicazioniNonLetteMateria(materia);
+                      const haNovita = nuoviMateriali || novitaQuiz || nuoviMessaggi;
+                      const tooltipMateria = voceMateria?.docenteNome
+                        ? `${materia} — ${voceMateria.docenteNome}`
+                        : materia;
 
                       return (
                         <div key={materia} style={{ display: 'grid', gap: '2px' }}>
@@ -562,7 +691,7 @@ export function Sidebar({
                             aria-expanded={espansa}
                             aria-controls={idSottomenu}
                             aria-label={materia}
-                            title={materia}
+                            title={tooltipMateria}
                             onClick={() => gestisciClickMateria(materia)}
                           >
                             <span className="nav-item-left" style={{ minWidth: 0 }}>
@@ -578,25 +707,39 @@ export function Sidebar({
                                 {materia}
                               </span>
                             </span>
-                            <svg
+                            <span
                               className="hide-on-collapse"
-                              width="15"
-                              height="15"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              aria-hidden="true"
                               style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
                                 flexShrink: 0,
-                                transform: espansa ? 'rotate(180deg)' : 'rotate(0deg)',
-                                transition: 'transform 0.16s ease',
                               }}
                             >
-                              <polyline points="6 9 12 15 18 9" />
-                            </svg>
+                              {!espansa && haNovita && (
+                                <span
+                                  className="dot-unread"
+                                  aria-label={`Novità non lette in ${materia}`}
+                                />
+                              )}
+                              <svg
+                                width="15"
+                                height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                                style={{
+                                  transform: espansa ? 'rotate(180deg)' : 'rotate(0deg)',
+                                  transition: 'transform 0.16s ease',
+                                }}
+                              >
+                                <polyline points="6 9 12 15 18 9" />
+                              </svg>
+                            </span>
                           </button>
 
                           {espansa && (
@@ -646,6 +789,12 @@ export function Sidebar({
                                   </svg>
                                   <span>Lezioni</span>
                                 </span>
+                                {nuoviMateriali && (
+                                  <span
+                                    className="dot-unread"
+                                    aria-label={`Nuove lezioni in ${materia}`}
+                                  />
+                                )}
                               </button>
 
                               <button
@@ -681,6 +830,12 @@ export function Sidebar({
                                   </svg>
                                   <span>Quiz</span>
                                 </span>
+                                {novitaQuiz && (
+                                  <span
+                                    className="dot-unread"
+                                    aria-label={`Nuovi quiz o revisioni in ${materia}`}
+                                  />
+                                )}
                               </button>
 
                               <button
@@ -714,10 +869,10 @@ export function Sidebar({
                                   </svg>
                                   <span>Chat</span>
                                 </span>
-                                {comunicazioniNonLette && selezionata && (
+                                {nuoviMessaggi && (
                                   <span
                                     className="dot-unread"
-                                    aria-label="Messaggi non letti"
+                                    aria-label={`Messaggi non letti in ${materia}`}
                                   />
                                 )}
                               </button>
@@ -733,6 +888,40 @@ export function Sidebar({
                     >
                       Percorso
                     </p>
+
+                    <button
+                      type="button"
+                      className={`nav-item ${isBadgeAttivo ? 'active' : ''}`}
+                      aria-current={isBadgeAttivo ? 'page' : undefined}
+                      aria-label="Badge individuali e cooperativi"
+                      title="Badge individuali e cooperativi"
+                      onClick={gestisciClickBadgeStudente}
+                    >
+                      <span className="nav-item-left">
+                        <svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="12" cy="8" r="6" />
+                          <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
+                        </svg>
+                        <span className="hide-on-collapse">Badge</span>
+                      </span>
+                      {haNuoviBadgeStudente && (
+                        <span
+                          className="dot-unread hide-on-collapse"
+                          aria-label="Nuovi badge ottenuti"
+                        />
+                      )}
+                    </button>
+
                     <button
                       type="button"
                       className={`nav-item ${profiloStudenteAttivo ? 'active' : ''}`}
@@ -1301,7 +1490,15 @@ export function Sidebar({
                       <input
                         type="checkbox"
                         checked={configGlobale.tolleranzaOrtografica}
-                        onChange={(e) => setTolleranzaOrtografica(e.target.checked)}
+                        onChange={(e) => {
+                          const attivo = e.target.checked;
+                          setTolleranzaOrtografica(attivo);
+                          if (ruolo === 'studente' && utente?.id) {
+                            aggiornaStrumentiGlobaliStudente(utente.id, {
+                              tolleranzaOrtograficaAttiva: attivo,
+                            });
+                          }
+                        }}
                       />
                       <span className="switch-slider" />
                     </span>
@@ -1313,7 +1510,15 @@ export function Sidebar({
                       <input
                         type="checkbox"
                         checked={configGlobale.sintesiVocaleAutomatica}
-                        onChange={(e) => setSintesiVocaleAutomatica(e.target.checked)}
+                        onChange={(e) => {
+                          const attivo = e.target.checked;
+                          setSintesiVocaleAutomatica(attivo);
+                          if (ruolo === 'studente' && utente?.id) {
+                            aggiornaStrumentiGlobaliStudente(utente.id, {
+                              sintesiVocaleAttiva: attivo,
+                            });
+                          }
+                        }}
                       />
                       <span className="switch-slider" />
                     </span>
