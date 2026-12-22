@@ -2,117 +2,226 @@ from datetime import datetime, timedelta, timezone
 
 from . import models
 from .database import Base, SessionLocal, engine
-from .security import crea_hash_password, genera_codice_token
+from .security import crea_hash_password
+
+PASSWORD_DEMO = "PasswordDemo123!"
 
 
 def popola_database():
-    # Assicura che le 9 tabelle esistano prima di inserire i dati
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
 
     try:
-        # Evita doppioni se esegui lo script più di una volta
         esistente = (
             db.query(models.Istituto)
-            .filter_by(dominio_email="liceomatera.edu.it")
+            .filter_by(dominio_email="salvemini.edu.it")
             .first()
         )
         if esistente:
-            print("I dati di prova sono già presenti in lumedu.db.")
+            print("I dati di prova allineati sono già presenti in lumedu.db.")
             return
 
-        # 1. Istituti scolastici di prova (per autocompletamento e multi-istituto)
-        dante = models.Istituto(
-            nome="Liceo Scientifico Dante Alighieri",
-            dominio_email="liceomatera.edu.it",
-        )
+        # 1. Istituti scolastici (allineati a AuthContext.tsx)
         salvemini = models.Istituto(
-            nome="I.I.S. Salvemini",
+            nome="Liceo Scientifico G. Salvemini",
+            citta="Bari",
             dominio_email="salvemini.edu.it",
         )
-        db.add_all([dante, salvemini])
-        db.flush()  # Ottiene gli ID senza chiudere la transazione
-
-        # 2. Utenti di prova (password solo per test locali!)
-        docente = models.Docente(
-            nome="Prof.ssa Elena Conti",
-            email="elena.conti@liceomatera.edu.it",
-            password_hash=crea_hash_password("PasswordDemo123!"),
-            istituto_principale_id=dante.id,
+        panetti = models.Istituto(
+            nome="I.I.S.S. Panetti-Pitagora",
+            citta="Bari",
+            dominio_email="panettipitagora.edu.it",
         )
-        studente = models.Studente(
-            nome="Marco Rossi",
-            email="marco.rossi@liceomatera.edu.it",
-            password_hash=crea_hash_password("PasswordDemo123!"),
-            istituto_id=dante.id,
-            classe="2A",
-            profilo_dsa=True,
+        duni = models.Istituto(
+            nome="Liceo Classico E. Duni",
+            citta="Matera",
+            dominio_email="liceoduni.edu.it",
         )
-        famiglia = models.Famiglia(
-            nome="Laura Bianchi",
-            email="famiglia.rossi@esempio.it",
-            password_hash=crea_hash_password("PasswordDemo123!"),
-        )
-        db.add_all([docente, studente, famiglia])
+        db.add_all([salvemini, panetti, duni])
         db.flush()
 
-        # 3. Secondo istituto collegato al docente (multi-istituto)
-        secondo_istituto = models.DocenteIstituto(
-            docente_id=docente.id,
+        # 2. Docenti
+        elena = models.Docente(
+            nome="Prof.ssa Elena Bianchi",
+            email="elena.bianchi@salvemini.edu.it",
+            password_hash=crea_hash_password(PASSWORD_DEMO),
+            istituto_principale_id=salvemini.id,
+        )
+        lorenzo = models.Docente(
+            nome="Prof. Lorenzo Conti",
+            email="lorenzo.conti@salvemini.edu.it",
+            password_hash=crea_hash_password(PASSWORD_DEMO),
+            istituto_principale_id=salvemini.id,
+        )
+        giulia_doc = models.Docente(
+            nome="Prof.ssa Giulia Ferri",
+            email="giulia.ferri@salvemini.edu.it",
+            password_hash=crea_hash_password(PASSWORD_DEMO),
+            istituto_principale_id=salvemini.id,
+        )
+
+        # 3. Studenti (tutti gli studenti LumEdu hanno profilo DSA)
+        marco = models.Studente(
+            nome="Marco Rossi",
+            email="marco.rossi@salvemini.edu.it",
+            password_hash=crea_hash_password(PASSWORD_DEMO),
             istituto_id=salvemini.id,
-            email_istituzionale="elena.conti@salvemini.edu.it",
+            classe="2A",
+            profilo_dsa=True,
+            onboarding_completato=True,
+            cadenza_riepilogo="settimanale",
         )
-        db.add(secondo_istituto)
+        sara = models.Studente(
+            nome="Sara Neri",
+            email="sara.neri@salvemini.edu.it",
+            password_hash=crea_hash_password(PASSWORD_DEMO),
+            istituto_id=salvemini.id,
+            classe="2A",
+            profilo_dsa=True,
+            onboarding_completato=False,
+            cadenza_riepilogo="settimanale",
+        )
+        luca = models.Studente(
+            nome="Luca Verdi",
+            email="luca.verdi@salvemini.edu.it",
+            password_hash=crea_hash_password(PASSWORD_DEMO),
+            istituto_id=salvemini.id,
+            classe="2A",
+            profilo_dsa=True,
+            onboarding_completato=False,
+            cadenza_riepilogo="settimanale",
+        )
+        giulia_stu = models.Studente(
+            nome="Giulia Rossi",
+            email="giulia.rossi@panettipitagora.edu.it",
+            password_hash=crea_hash_password(PASSWORD_DEMO),
+            istituto_id=panetti.id,
+            classe="1B",
+            profilo_dsa=True,
+            onboarding_completato=True,
+            cadenza_riepilogo="settimanale",
+        )
+        davide = models.Studente(
+            nome="Davide Blu",
+            email="davide.blu@panettipitagora.edu.it",
+            password_hash=crea_hash_password(PASSWORD_DEMO),
+            istituto_id=panetti.id,
+            classe="1B",
+            profilo_dsa=True,
+            onboarding_completato=False,
+            cadenza_riepilogo="settimanale",
+        )
 
-        # 4. Materie insegnate dal docente nei due istituti
-        materie = [
-            models.DocenteMateria(
-                docente_id=docente.id,
-                istituto_id=dante.id,
-                materia="Scienze",
-            ),
-            models.DocenteMateria(
-                docente_id=docente.id,
-                istituto_id=dante.id,
-                materia="Matematica",
-            ),
-            models.DocenteMateria(
-                docente_id=docente.id,
+        # 4. Account Famiglia demo
+        laura = models.Famiglia(
+            nome="Laura Rossi (Genitore)",
+            email="famiglia.rossi@gmail.com",
+            password_hash=crea_hash_password(PASSWORD_DEMO),
+        )
+
+        db.add_all(
+            [
+                elena,
+                lorenzo,
+                giulia_doc,
+                marco,
+                sara,
+                luca,
+                giulia_stu,
+                davide,
+                laura,
+            ]
+        )
+        db.flush()
+
+        # 5. Secondo istituto per la Prof.ssa Elena Bianchi (test multi-istituto)
+        db.add(
+            models.DocenteIstituto(
+                docente_id=elena.id,
+                istituto_id=panetti.id,
+                email_istituzionale="elena.bianchi@panettipitagora.edu.it",
+            )
+        )
+
+        # 6. Materie dei docenti nei rispettivi istituti
+        db.add_all(
+            [
+                models.DocenteMateria(
+                    docente_id=elena.id,
+                    istituto_id=salvemini.id,
+                    materia="Scienze",
+                ),
+                models.DocenteMateria(
+                    docente_id=elena.id,
+                    istituto_id=salvemini.id,
+                    materia="Matematica",
+                ),
+                models.DocenteMateria(
+                    docente_id=elena.id,
+                    istituto_id=panetti.id,
+                    materia="Informatica",
+                ),
+                models.DocenteMateria(
+                    docente_id=elena.id,
+                    istituto_id=panetti.id,
+                    materia="Matematica",
+                ),
+                models.DocenteMateria(
+                    docente_id=lorenzo.id,
+                    istituto_id=salvemini.id,
+                    materia="Italiano",
+                ),
+                models.DocenteMateria(
+                    docente_id=giulia_doc.id,
+                    istituto_id=salvemini.id,
+                    materia="Inglese",
+                ),
+            ]
+        )
+
+        # 7. Collegamento già attivo tra Laura Rossi e Marco Rossi
+        db.add(
+            models.FamigliaStudente(
+                famiglia_id=laura.id,
+                studente_id=marco.id,
                 istituto_id=salvemini.id,
-                materia="Fisica",
-            ),
-        ]
-        db.add_all(materie)
-
-        # 5. Collegamento già attivo tra Laura Bianchi e Marco Rossi
-        collegamento_famiglia = models.FamigliaStudente(
-            famiglia_id=famiglia.id,
-            studente_id=studente.id,
-            istituto_id=dante.id,
+            )
         )
-        db.add(collegamento_famiglia)
 
-        # 6. Token famiglia sicuro (max 2 utilizzi: 1 già usato da Laura, 1 ancora libero)
-        token_demo = models.TokenFamiglia(
-            codice=genera_codice_token(10),
-            studente_id=studente.id,
-            istituto_id=dante.id,
-            max_utilizzi=2,
-            utilizzi_attuali=1,
-            scadenza=datetime.now(timezone.utc) + timedelta(days=30),
-            attivo=True,
+        # 8. Token famiglia allineati ad AuthContext.tsx
+        scadenza = datetime.now(timezone.utc) + timedelta(days=30)
+        db.add_all(
+            [
+                models.TokenFamiglia(
+                    codice="FAM89X2K",
+                    studente_id=marco.id,
+                    istituto_id=salvemini.id,
+                    max_utilizzi=2,
+                    utilizzi_attuali=1,  # 1 già usato da Laura, 1 ancora libero
+                    scadenza=scadenza,
+                    attivo=True,
+                ),
+                models.TokenFamiglia(
+                    codice="LUM2026B",
+                    studente_id=giulia_stu.id,
+                    istituto_id=panetti.id,
+                    max_utilizzi=2,
+                    utilizzi_attuali=0,  # 2 utilizzi ancora liberi
+                    scadenza=scadenza,
+                    attivo=True,
+                ),
+            ]
         )
-        db.add(token_demo)
 
         db.commit()
-        print("Dati di prova inseriti correttamente in lumedu.db!")
-        print(f"- Scuola 1: {dante.nome} ({dante.dominio_email})")
-        print(f"- Scuola 2: {salvemini.nome} ({salvemini.dominio_email})")
-        print(f"- Docente: {docente.email}")
-        print(f"- Studente: {studente.email} (classe {studente.classe})")
-        print(f"- Famiglia: {famiglia.email}")
-        print(f"- Token famiglia (1 uso rimasto): {token_demo.codice}")
-        print("- Password demo per tutti gli account di prova: PasswordDemo123!")
+        print("Database lumedu.db popolato con i dati allineati ad AuthContext.tsx!")
+        print(f"- Scuole: {salvemini.nome}, {panetti.nome}, {duni.nome}")
+        print(f"- Docenti: {elena.email} (anche {panetti.dominio_email}), {lorenzo.email}, {giulia_doc.email}")
+        print(f"- Studenti 2A Salvemini: {marco.email}, {sara.email}, {luca.email}")
+        print(f"- Studenti 1B Panetti: {giulia_stu.email}, {davide.email}")
+        print(f"- Famiglia: {laura.email} (collegata a Marco Rossi)")
+        print("- Token famiglia: FAM89X2K (1 uso rimasto), LUM2026B (2 usi rimasti)")
+        print(f"- Password demo per tutti gli account: {PASSWORD_DEMO}")
     except Exception:
         db.rollback()
         raise
