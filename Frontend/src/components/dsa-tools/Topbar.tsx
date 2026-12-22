@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useDidattica } from '../../context/DidatticaContext';
 import type { TipoNotifica } from '../../context/DidatticaContext';
 
-export type SezioneAttiva = 'lezioni' | 'quiz' | 'chat';
+export type SezioneAttiva = 'lezioni' | 'quiz' | 'chat' | 'badge';
 
 interface TopbarProps {
   sezioneAttiva: SezioneAttiva;
@@ -11,6 +11,7 @@ interface TopbarProps {
   onToggleSidebar: () => void;
   onApriImpostazioni: () => void;
   materiaAttiva?: string | null;
+  badgeStudenteAttivi?: boolean;
   profiloStudenteAttivo?: boolean;
   onApriProfiloStudente?: () => void;
   avvisiDocenteAttivi?: boolean;
@@ -43,6 +44,10 @@ function etichettaTipoNotifica(tipo: TipoNotifica): string {
       return 'Traguardo';
     case 'nuovo_materiale':
       return 'Nuovo materiale';
+    case 'consegna_quiz':
+      return 'Quiz consegnato';
+    case 'revisione_quiz':
+      return 'Quiz revisionato';
     default:
       return 'Comunicazione';
   }
@@ -54,6 +59,7 @@ export function Topbar({
   onToggleSidebar,
   onApriImpostazioni,
   materiaAttiva,
+  badgeStudenteAttivi = false,
   profiloStudenteAttivo = false,
   onApriProfiloStudente,
   avvisiDocenteAttivi = false,
@@ -63,6 +69,7 @@ export function Topbar({
 
   const {
     ottieniXpStudente,
+    ottieniProgressoIndividuale,
     notifiche,
     segnaNotificaLetta,
     confermaPresaVisione,
@@ -73,7 +80,19 @@ export function Topbar({
   const [xpBump, setXpBump] = useState(false);
   const notificheWrapRef = useRef<HTMLDivElement>(null);
 
-  const xpStudente = ruolo === 'studente' ? ottieniXpStudente(nomeUtente) : 0;
+  const progressoGlobale =
+    ruolo === 'studente' && utente?.id
+      ? ottieniProgressoIndividuale({ studenteId: utente.id })
+      : null;
+
+  const xpFallback = ruolo === 'studente' ? ottieniXpStudente(nomeUtente) : 0;
+  const xpStudente =
+    ruolo === 'studente'
+      ? progressoGlobale && progressoGlobale.quizCompletati > 0
+        ? progressoGlobale.puntiAttuali
+        : xpFallback
+      : 0;
+
   const prevXpRef = useRef<number>(xpStudente);
 
   useEffect(() => {
@@ -115,6 +134,8 @@ export function Topbar({
     };
   }, [pannelloNotificheAperto]);
 
+  const isBadgeAttivo = badgeStudenteAttivi || sezioneAttiva === 'badge';
+
   const etichettaSezioneBase =
     sezioneAttiva === 'lezioni'
       ? ruolo === 'famiglia'
@@ -122,16 +143,20 @@ export function Topbar({
         : 'Lezioni'
       : sezioneAttiva === 'quiz'
         ? 'Quiz'
-        : 'Chat';
+        : sezioneAttiva === 'badge'
+          ? 'Badge'
+          : 'Chat';
 
   const titoloSezione =
     ruolo === 'studente' && profiloStudenteAttivo
       ? 'Il mio profilo'
-      : ruolo === 'docente' && avvisiDocenteAttivi
-        ? 'Avvisi'
-        : ruolo === 'studente' && materiaAttiva
-          ? `${materiaAttiva} · ${etichettaSezioneBase}`
-          : etichettaSezioneBase;
+      : ruolo === 'studente' && isBadgeAttivo
+        ? 'Badge'
+        : ruolo === 'docente' && avvisiDocenteAttivi
+          ? 'Avvisi'
+          : ruolo === 'studente' && materiaAttiva
+            ? `${materiaAttiva} · ${etichettaSezioneBase}`
+            : etichettaSezioneBase;
 
   const classeStudente = utente?.classe || figlioAttivo?.classe;
 
@@ -143,6 +168,8 @@ export function Topbar({
         : (istitutoAttivo?.nome ?? 'LumEdu');
 
   const nomeFiglioNorm = figlioAttivo ? normalizzaNome(figlioAttivo.nome) : '';
+  const nomeStudenteNorm = normalizzaNome(nomeUtente);
+  const classeStudenteUpper = utente?.classe?.trim().toUpperCase() ?? '';
 
   const notifichePertinenti =
     ruolo === 'docente'
@@ -150,8 +177,11 @@ export function Topbar({
           const matchRuolo =
             n.destinatarioRuolo === 'docente' || n.destinatarioRuolo === 'tutti';
           if (!matchRuolo) return false;
-          if (n.istitutoId && istitutoAttivo?.id) {
-            return n.istitutoId === istitutoAttivo.id;
+          if (n.istitutoId && istitutoAttivo?.id && n.istitutoId !== istitutoAttivo.id) {
+            return false;
+          }
+          if (n.docenteId && utente?.id && n.docenteId !== utente.id) {
+            return false;
           }
           return true;
         })
@@ -160,16 +190,49 @@ export function Topbar({
             const matchRuolo =
               n.destinatarioRuolo === 'famiglia' || n.destinatarioRuolo === 'tutti';
             if (!matchRuolo) return false;
+            if (n.istitutoId && istitutoAttivo?.id && n.istitutoId !== istitutoAttivo.id) {
+              return false;
+            }
             if (!n.studenteRiferimento || !nomeFiglioNorm) return true;
             return normalizzaNome(n.studenteRiferimento) === nomeFiglioNorm;
           })
-        : [];
+        : ruolo === 'studente'
+          ? notifiche.filter((n) => {
+              const matchRuolo =
+                n.destinatarioRuolo === 'studente' || n.destinatarioRuolo === 'tutti';
+              if (!matchRuolo) return false;
+              if (n.istitutoId && istitutoAttivo?.id && n.istitutoId !== istitutoAttivo.id) {
+                return false;
+              }
+              if (
+                n.classeId &&
+                classeStudenteUpper &&
+                n.classeId.trim().toUpperCase() !== classeStudenteUpper
+              ) {
+                return false;
+              }
+              if (n.studenteId && utente?.id) {
+                return n.studenteId === utente.id;
+              }
+              if (n.studenteRiferimento) {
+                return normalizzaNome(n.studenteRiferimento) === nomeStudenteNorm;
+              }
+              return true;
+            })
+          : [];
 
   const nonLette = notifichePertinenti.filter((n) => !n.letta).length;
+  const allerteNonLette =
+    ruolo === 'docente'
+      ? notifichePertinenti.filter((n) => n.tipo === 'allerta_errori' && !n.letta).length
+      : 0;
   const daConfermare =
     ruolo === 'famiglia'
       ? notifichePertinenti.filter((n) => !n.presaVisioneDataOra).length
       : 0;
+
+  const mostraCampanella =
+    ruolo === 'docente' || ruolo === 'famiglia' || ruolo === 'studente';
 
   return (
     <header className="topbar">
@@ -217,10 +280,17 @@ export function Topbar({
             <button
               type="button"
               className={`xp-pill ${xpBump ? 'bump' : ''}`}
-              aria-label={`Punti esperienza: ${xpStudente} XP. Apri il tuo profilo e badge`}
-              title="Vedi percorso, badge e riepilogo"
+              aria-current={profiloStudenteAttivo ? 'page' : undefined}
+              aria-label={`Punti esperienza: ${xpStudente} XP. Apri il tuo profilo e il riepilogo`}
+              title="Vedi percorso individuale, cooperativo e riepilogo"
               onClick={onApriProfiloStudente}
-              style={{ cursor: 'pointer', border: 'none' }}
+              style={{
+                cursor: 'pointer',
+                border: 'none',
+                boxShadow: profiloStudenteAttivo
+                  ? '0 0 0 2px var(--accent-primary)'
+                  : undefined,
+              }}
             >
               <svg
                 width="15"
@@ -259,7 +329,7 @@ export function Topbar({
             </span>
           ))}
 
-        {(ruolo === 'docente' || ruolo === 'famiglia') && (
+        {mostraCampanella && (
           <div className="topbar-notif-wrap" ref={notificheWrapRef}>
             <button
               type="button"
@@ -267,6 +337,10 @@ export function Topbar({
               aria-expanded={pannelloNotificheAperto}
               aria-controls="pannello-notifiche-topbar"
               aria-label={`Apri notifiche: ${nonLette} non lette${
+                ruolo === 'docente' && allerteNonLette > 0
+                  ? `, ${allerteNonLette} allerte errori`
+                  : ''
+              }${
                 ruolo === 'famiglia' && daConfermare > 0
                   ? `, ${daConfermare} da confermare`
                   : ''
@@ -288,7 +362,16 @@ export function Topbar({
                 <path d="M13.73 21a2 2 0 0 1-3.46 0" />
               </svg>
               {nonLette > 0 && (
-                <span className="bell-badge mono-num">{nonLette}</span>
+                <span
+                  className="bell-badge mono-num"
+                  style={
+                    allerteNonLette > 0
+                      ? { backgroundColor: 'var(--warn-color)' }
+                      : undefined
+                  }
+                >
+                  {nonLette}
+                </span>
               )}
               {ruolo === 'famiglia' && daConfermare > 0 && nonLette === 0 && (
                 <span
@@ -344,7 +427,9 @@ export function Topbar({
                       onApriAvvisiDocente();
                     }}
                   >
-                    Apri sezione Avvisi completa
+                    {allerteNonLette > 0
+                      ? `Apri sezione Avvisi (${allerteNonLette} allerte)`
+                      : 'Apri sezione Avvisi completa'}
                   </button>
                 )}
 
@@ -356,8 +441,14 @@ export function Topbar({
                     onClick={() =>
                       segnaTutteNotificheLette(
                         ruolo,
-                        ruolo === 'famiglia' ? figlioAttivo?.nome : undefined,
-                        ruolo === 'docente' ? istitutoAttivo?.id : undefined
+                        ruolo === 'famiglia'
+                          ? figlioAttivo?.nome
+                          : ruolo === 'studente'
+                            ? nomeUtente
+                            : undefined,
+                        ruolo === 'docente' || ruolo === 'studente'
+                          ? istitutoAttivo?.id
+                          : undefined
                       )
                     }
                   >
@@ -371,56 +462,75 @@ export function Topbar({
                   </p>
                 ) : (
                   <div className="notifications-list">
-                    {notifichePertinenti.map((notifica) => (
-                      <article
-                        key={notifica.id}
-                        className={`notif-item ${notifica.letta ? '' : 'unread'}`}
-                      >
-                        <div className="tags-row">
-                          <span className="tag tag-neutral">
-                            {etichettaTipoNotifica(notifica.tipo)}
+                    {notifichePertinenti.map((notifica) => {
+                      const isAllerta = notifica.tipo === 'allerta_errori';
+                      return (
+                        <article
+                          key={notifica.id}
+                          className={`notif-item ${notifica.letta ? '' : 'unread'}`}
+                          style={
+                            isAllerta
+                              ? { borderLeft: '3px solid var(--warn-color)' }
+                              : undefined
+                          }
+                        >
+                          <div className="tags-row">
+                            <span
+                              className="tag tag-neutral"
+                              style={
+                                isAllerta
+                                  ? {
+                                      backgroundColor: 'var(--warn-color)',
+                                      color: '#fff',
+                                    }
+                                  : undefined
+                              }
+                            >
+                              {etichettaTipoNotifica(notifica.tipo)}
+                            </span>
+                            {notifica.materia && (
+                              <span className="tag tag-mate">{notifica.materia}</span>
+                            )}
+                            {ruolo === 'docente' && notifica.studenteRiferimento && (
+                              <span className="card-meta">{notifica.studenteRiferimento}</span>
+                            )}
+                          </div>
+                          <strong style={{ fontSize: '0.86em' }}>{notifica.titolo}</strong>
+                          <span style={{ fontSize: '0.82em' }}>{notifica.messaggio}</span>
+                          <span className="card-meta">
+                            {notifica.dataOra}
+                            {notifica.presaVisioneDataOra
+                              ? ` · Presa visione confermata (${notifica.presaVisioneDataOra})`
+                              : ''}
                           </span>
-                          {notifica.materia && (
-                            <span className="tag tag-mate">{notifica.materia}</span>
-                          )}
-                          {ruolo === 'docente' && notifica.studenteRiferimento && (
-                            <span className="card-meta">{notifica.studenteRiferimento}</span>
-                          )}
-                        </div>
-                        <strong style={{ fontSize: '0.86em' }}>{notifica.titolo}</strong>
-                        <span style={{ fontSize: '0.82em' }}>{notifica.messaggio}</span>
-                        <span className="card-meta">
-                          {notifica.dataOra}
-                          {notifica.presaVisioneDataOra
-                            ? ` · Presa visione confermata (${notifica.presaVisioneDataOra})`
-                            : ''}
-                        </span>
 
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                          {ruolo === 'famiglia' && !notifica.presaVisioneDataOra && (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-primary"
-                              style={{ minHeight: '36px', fontSize: '0.78em' }}
-                              onClick={() => confermaPresaVisione(notifica.id)}
-                            >
-                              Conferma presa visione
-                            </button>
-                          )}
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                            {ruolo === 'famiglia' && !notifica.presaVisioneDataOra && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                style={{ minHeight: '36px', fontSize: '0.78em' }}
+                                onClick={() => confermaPresaVisione(notifica.id)}
+                              >
+                                Conferma presa visione
+                              </button>
+                            )}
 
-                          {ruolo === 'docente' && !notifica.letta && (
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              style={{ minHeight: '36px', fontSize: '0.78em' }}
-                              onClick={() => segnaNotificaLetta(notifica.id)}
-                            >
-                              Segna come letta
-                            </button>
-                          )}
-                        </div>
-                      </article>
-                    ))}
+                            {(ruolo === 'docente' || ruolo === 'studente') &&
+                              !notifica.letta && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  style={{ minHeight: '36px', fontSize: '0.78em' }}
+                                  onClick={() => segnaNotificaLetta(notifica.id)}
+                                >
+                                  Segna come letta
+                                </button>
+                              )}
+                          </div>
+                        </article>
+                      );
+                    })}
                   </div>
                 )}
               </section>
