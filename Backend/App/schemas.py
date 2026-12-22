@@ -109,3 +109,24 @@ class CollegaFiglioResponse(BaseModel):
     studente_collegato: FiglioCollegatoOut
     utilizzi_rimasti: int
     figli_associati: list[FiglioCollegatoOut]
+
+
+class CollegaIstitutoRequest(BaseModel):
+    email_secondaria: str
+    materie: list[str] | None = None
+
+
+class CambiaIstitutoRequest(BaseModel):
+    istituto_id: int
+
+
+class StudenteClasseOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    nome: str
+    email: str
+    istituto_id: int
+    classe: str
+    profilo_dsa: bool
+    onboarding_completato: bool
