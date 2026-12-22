@@ -1,6 +1,7 @@
+from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class IstitutoOut(BaseModel):
@@ -53,3 +54,58 @@ class ProfiloUtenteResponse(BaseModel):
 class LoginResponse(ProfiloUtenteResponse):
     access_token: str
     token_type: str = "bearer"
+
+
+class GeneraTokenRequest(BaseModel):
+    studente_id: int
+    max_utilizzi: int = Field(default=2, ge=1, le=5)
+    durata_giorni: int = Field(default=30, ge=1, le=365)
+
+
+class TokenFamigliaOut(BaseModel):
+    codice: str
+    studente_id: int
+    studente_nome: str
+    istituto_id: int
+    max_utilizzi: int
+    utilizzi_attuali: int
+    scadenza: datetime
+    attivo: bool
+
+
+class AttivaTokenRequest(BaseModel):
+    codice_token: str
+    nome: str
+    email: str
+    password: str
+
+
+class CollegaFiglioRequest(BaseModel):
+    codice_token: str
+
+
+class FiglioCollegatoOut(BaseModel):
+    id: int
+    nome: str
+    email: str
+    classe: str
+    profilo_dsa: bool
+    onboarding_completato: bool
+    istituto: IstitutoOut
+
+
+class AttivaTokenResponse(BaseModel):
+    id: int
+    nome: str
+    email: str
+    ruolo: str = "famiglia"
+    studente_collegato: FiglioCollegatoOut
+    utilizzi_rimasti: int
+    access_token: str
+    token_type: str = "bearer"
+
+
+class CollegaFiglioResponse(BaseModel):
+    studente_collegato: FiglioCollegatoOut
+    utilizzi_rimasti: int
+    figli_associati: list[FiglioCollegatoOut]
