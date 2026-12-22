@@ -273,6 +273,7 @@ export function Sidebar({
   const {
     notifiche,
     ottieniMaterieStudente,
+    ottieniStrumentiGlobaliStudente,
     aggiornaStrumentiGlobaliStudente,
   } = useDidattica();
 
@@ -291,10 +292,16 @@ export function Sidebar({
     setSupportoNumericoAttivo,
     setTolleranzaOrtografica,
     setSintesiVocaleAutomatica,
+    setDettaturaAttiva,
     ripristinaPredefinitiDsa,
     testoInLetturaId,
     fermaLettura,
   } = useDsa();
+
+  const strumentiGlobaliStudente =
+    ruolo === 'studente' && utente?.id
+      ? ottieniStrumentiGlobaliStudente(utente.id)
+      : null;
 
   const vociMaterieDaContext =
     ruolo === 'studente' && istitutoAttivo?.id && utente?.classe
@@ -1454,7 +1461,15 @@ export function Sidebar({
                       <input
                         type="checkbox"
                         checked={configGlobale.righelloAttivo}
-                        onChange={(e) => setRighelloAttivo(e.target.checked)}
+                        onChange={(e) => {
+                          const attivo = e.target.checked;
+                          setRighelloAttivo(attivo);
+                          if (ruolo === 'studente' && utente?.id) {
+                            aggiornaStrumentiGlobaliStudente(utente.id, {
+                              evidenziazioneRigaAttiva: attivo,
+                            });
+                          }
+                        }}
                       />
                       <span className="switch-slider" />
                     </span>
@@ -1473,12 +1488,20 @@ export function Sidebar({
                   </label>
 
                   <label className="toggle-row">
-                    <span className="toggle-text">Aiuti calcolo</span>
+                    <span className="toggle-text">Aiuti calcolo (linea dei numeri)</span>
                     <span className="switch">
                       <input
                         type="checkbox"
                         checked={configGlobale.supportoNumericoAttivo}
-                        onChange={(e) => setSupportoNumericoAttivo(e.target.checked)}
+                        onChange={(e) => {
+                          const attivo = e.target.checked;
+                          setSupportoNumericoAttivo(attivo);
+                          if (ruolo === 'studente' && utente?.id) {
+                            aggiornaStrumentiGlobaliStudente(utente.id, {
+                              lineaDeiNumeriAttiva: attivo,
+                            });
+                          }
+                        }}
                       />
                       <span className="switch-slider" />
                     </span>
@@ -1523,6 +1546,82 @@ export function Sidebar({
                       <span className="switch-slider" />
                     </span>
                   </label>
+
+                  <label className="toggle-row">
+                    <span className="toggle-text">Dettatura vocale</span>
+                    <span className="switch">
+                      <input
+                        type="checkbox"
+                        checked={
+                          strumentiGlobaliStudente
+                            ? strumentiGlobaliStudente.dettaturaVocaleAttiva
+                            : Boolean(configGlobale.dettaturaAttiva)
+                        }
+                        onChange={(e) => {
+                          const attivo = e.target.checked;
+                          setDettaturaAttiva(attivo);
+                          if (ruolo === 'studente' && utente?.id) {
+                            aggiornaStrumentiGlobaliStudente(utente.id, {
+                              dettaturaVocaleAttiva: attivo,
+                            });
+                          }
+                        }}
+                      />
+                      <span className="switch-slider" />
+                    </span>
+                  </label>
+
+                  {ruolo === 'studente' && utente?.id && strumentiGlobaliStudente && (
+                    <>
+                      <label className="toggle-row">
+                        <span className="toggle-text">Testo semplificato predefinito</span>
+                        <span className="switch">
+                          <input
+                            type="checkbox"
+                            checked={strumentiGlobaliStudente.modalitaTestoSemplificato}
+                            onChange={(e) =>
+                              aggiornaStrumentiGlobaliStudente(utente.id, {
+                                modalitaTestoSemplificato: e.target.checked,
+                              })
+                            }
+                          />
+                          <span className="switch-slider" />
+                        </span>
+                      </label>
+
+                      <label className="toggle-row">
+                        <span className="toggle-text">Mappa concettuale rapida</span>
+                        <span className="switch">
+                          <input
+                            type="checkbox"
+                            checked={strumentiGlobaliStudente.mappaConcettualeRapida}
+                            onChange={(e) =>
+                              aggiornaStrumentiGlobaliStudente(utente.id, {
+                                mappaConcettualeRapida: e.target.checked,
+                              })
+                            }
+                          />
+                          <span className="switch-slider" />
+                        </span>
+                      </label>
+
+                      <label className="toggle-row">
+                        <span className="toggle-text">Calcolatrice di supporto</span>
+                        <span className="switch">
+                          <input
+                            type="checkbox"
+                            checked={strumentiGlobaliStudente.calcolatriceSupporto}
+                            onChange={(e) =>
+                              aggiornaStrumentiGlobaliStudente(utente.id, {
+                                calcolatriceSupporto: e.target.checked,
+                              })
+                            }
+                          />
+                          <span className="switch-slider" />
+                        </span>
+                      </label>
+                    </>
+                  )}
 
                   {ruolo === 'studente' && onRiapriOnboarding && (
                     <button

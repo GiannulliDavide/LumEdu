@@ -1,13 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties, FormEvent, KeyboardEvent } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useDidattica } from '../context/DidatticaContext';
-import type { EsitoValutazioneQuiz, ModalitaQuiz } from '../context/DidatticaContext';
+import { generaMateriaId, useDidattica } from '../context/DidatticaContext';
+import type {
+  ConsegnaQuiz,
+  InputRispostaQuiz,
+  ValutazioneRispostaDocenteInput,
+} from '../context/DidatticaContext';
 import { useDsa } from '../context/DsaContext';
 import { TtsTextReader } from '../components/dsa-tools/TtsTextReader';
 import { VoiceDictationButton } from '../components/dsa-tools/VoiceDictationButton';
 import { VisualMathSupport } from '../components/dsa-tools/VisualMathSupport';
-import type { DomandaQuiz, TemaDsa, TipoDomanda } from '../types/models';
+import type { ConfigurazioneStrumentiDsa } from '../data/quizOnboarding';
+import type { DomandaQuiz, QuizDidattico, TemaDsa, TipoDomanda } from '../types/models';
+
+export interface QuizPageProps {
+  materiaAttiva?: string;
+  tabDocenteIniziale?: 'consegne' | 'quiz' | 'domande';
+  onConsumaTabDocente?: () => void;
+  onApriBadge?: () => void;
+}
+
+type FaseQuizStudente = 'lista' | 'svolgimento' | 'riepilogo' | 'confronto';
+type TabDocenteQuiz = 'consegne' | 'quiz' | 'domande';
 
 const OPZIONI_TEMA_QUIZ: {
   id: TemaDsa;
@@ -76,73 +91,95 @@ function estraiNumeroDaVoce(testoVocale: string): string {
   return soloNumero || testoVocale.trim();
 }
 
-function calcolaScalaNumerica(valoreAtteso?: number): {
-  minimo: number;
-  massimo: number;
-  passo: number;
-  valoreIniziale: number;
-} {
+function calcolaScalaNumerica(valoreAtteso?: number) {
   if (typeof valoreAtteso !== 'number' || !Number.isFinite(valoreAtteso)) {
     return { minimo: 0, massimo: 12, passo: 1, valoreIniziale: 3 };
   }
-
   const absVal = Math.abs(valoreAtteso);
-
   if (valoreAtteso < 0) {
     if (absVal <= 10) return { minimo: -10, massimo: 10, passo: 1, valoreIniziale: 0 };
     if (absVal <= 20) return { minimo: -20, massimo: 20, passo: 2, valoreIniziale: 0 };
-    if (absVal <= 100) return { minimo: -100, massimo: 100, passo: 10, valoreIniziale: 0 };
-    return { minimo: -500, massimo: 500, passo: 50, valoreIniziale: 0 };
+    return { minimo: -100, massimo: 100, passo: 10, valoreIniziale: 0 };
   }
-
   if (absVal <= 12) return { minimo: 0, massimo: 12, passo: 1, valoreIniziale: 3 };
   if (absVal <= 20) return { minimo: 0, massimo: 20, passo: 2, valoreIniziale: 4 };
   if (absVal <= 100) return { minimo: 0, massimo: 100, passo: 10, valoreIniziale: 10 };
-  if (absVal <= 500) return { minimo: 0, massimo: 500, passo: 50, valoreIniziale: 50 };
-  return { minimo: 0, massimo: 1000, passo: 100, valoreIniziale: 100 };
+  return { minimo: 0, massimo: 500, passo: 50, valoreIniziale: 50 };
 }
 
 function stileToggleOverride(attivo: boolean): CSSProperties {
   return {
     width: '100%',
-    minHeight: '48px',
-    padding: '10px 12px',
+    minHeight: '46px',
+    padding: '8px 12px',
     borderRadius: 'var(--radius-md)',
     border: attivo ? '2px solid var(--accent-primary)' : '1px solid var(--border-strong)',
     backgroundColor: attivo ? 'var(--accent-primary-soft)' : 'var(--bg-card)',
     color: attivo ? 'var(--accent-primary-text)' : 'var(--text-primary)',
     fontFamily: 'inherit',
-    fontSize: '0.88rem',
+    fontSize: '0.86rem',
     fontWeight: attivo ? 700 : 600,
     textAlign: 'left',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: '10px',
+    gap: '8px',
     cursor: 'pointer',
-    boxShadow: attivo ? 'var(--shadow-xs)' : 'none',
-    transition: 'border-color 0.15s ease, background-color 0.15s ease',
   };
 }
 
-export function QuizPage() {
-  const { utente, ruolo, nomeUtente, istitutoAttivo, materieAttive, figlioAttivo } = useAuth();
+function etichettaTipoDomanda(tipo: TipoDomanda): string {
+  if (tipo === 'chiusa') return 'Scelta multipla';
+  if (tipo === 'numerica') return 'Calcolo numerico';
+  return 'Risposta aperta (valutata dal docente)';
+}
+
+function formattaDataBreve(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return new Date(ms).toLocaleDateString('it-IT', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function QuizPage({
+  materiaAttiva,
+  tabDocenteIniziale,
+  onConsumaTabDocente,
+  onApriBadge,
+}: QuizPageProps = {}) {
+  const { utente, ruolo, nomeUtente, istitutoAttivo, classeAttiva, materieAttive, figlioAttivo } =
+    useAuth();
 
   const {
+    gruppiClasse,
     domandeQuiz,
-    storicoTentativi,
+    quizDidattici,
+    consegneQuiz,
+    isMateriaLinguistica,
+    ottieniQuizMateriaStudente,
+    ottieniRiepilogoPreInvio,
+    ottieniConfrontoConsegna,
+    inviaConsegnaQuiz,
+    sbloccaSpiegazioneRisposta,
+    valutaConsegnaDocente,
+    pubblicaQuiz,
+    aggiornaConfigurazioneQuiz,
     aggiungiDomandaQuiz,
     modificaDomandaQuiz,
     eliminaDomandaQuiz,
-    valutaRispostaQuiz,
-    registraTentativoQuiz,
-    verificaAllertaErrori,
-    haSuperatoDomanda,
-    assegnaXp,
-    ottieniXpStudente,
-    ottieniBadgeStudente,
-    ottieniObiettivoClasse,
-    ottieniStudentiConAllerta,
+    ottieniProgressoIndividuale,
+    ottieniBadgeProfilo,
+    ottieniStrumentiGlobaliStudente,
+    ottieniOverrideStrumentiQuiz,
+    aggiornaOverrideStrumentiQuiz,
+    resetOverrideStrumentiQuiz,
+    ottieniStrumentiEffettiviQuiz,
+    aggiornaStrumentiGlobaliStudente,
+    ottieniAllerteDocente,
   } = useDidattica();
 
   const {
@@ -154,57 +191,72 @@ export function QuizPage() {
     righelloAttivo,
     bordiAltoContrasto,
     supportoNumericoAttivo,
-    sintesiVocaleAutomatica,
     configGlobale,
     overrideLocale,
     haOverrideLocale,
     aggiornaOverrideLocale,
     azzeraOverrideLocale,
     salvaOverrideComeGlobale,
-    leggiTesto,
     fermaLettura,
-    sessioniConsecutiveDsa,
   } = useDsa();
 
-  const formDomandaRef = useRef<HTMLElement | null>(null);
-  const tabVerificaRef = useRef<HTMLButtonElement | null>(null);
-  const tabRipassoRef = useRef<HTMLButtonElement | null>(null);
+  const studenteId = utente?.id ?? 'stu-marco';
+  const istitutoCorrenteId = istitutoAttivo?.id ?? 'ist-salvemini';
+  const classeStudente = (
+    classeAttiva ??
+    utente?.classe ??
+    figlioAttivo?.classe ??
+    '2A'
+  )
+    .trim()
+    .toUpperCase();
 
-  const fermaLetturaRef = useRef(fermaLettura);
-  const azzeraOverrideRef = useRef(azzeraOverrideLocale);
+  const materiaCorrenteStudente = materiaAttiva ?? materieAttive[0] ?? 'Scienze';
 
-  useEffect(() => {
-    fermaLetturaRef.current = fermaLettura;
-    azzeraOverrideRef.current = azzeraOverrideLocale;
-  }, [fermaLettura, azzeraOverrideLocale]);
-
-  // Ripristina automaticamente il profilo globale DSA e ferma il TTS quando si lascia il quiz
-  useEffect(() => {
-    return () => {
-      fermaLetturaRef.current();
-      azzeraOverrideRef.current();
-    };
-  }, []);
-
-  // Evita che eventuali override quiz restino attivi cambiando ruolo
-  useEffect(() => {
-    if (ruolo !== 'studente') {
-      fermaLetturaRef.current();
-      azzeraOverrideRef.current();
-    }
-  }, [ruolo]);
-
-  // Stati Studente
-  const [modalitaQuiz, setModalitaQuiz] = useState<ModalitaQuiz>('verifica');
-  const [materiaFiltro, setMateriaFiltro] = useState<string>('Tutte');
-  const [risposteInserite, setRisposteInserite] = useState<Record<string, string>>({});
-  const [esitiDomande, setEsitiDomande] = useState<Record<string, EsitoValutazioneQuiz>>({});
-  const [xpFeedbackPerDomanda, setXpFeedbackPerDomanda] = useState<Record<string, string>>({});
-  const [avvisoSupportoMateria, setAvvisoSupportoMateria] = useState<string | null>(null);
+  // ==================== STATI STUDENTE ====================
+  const [faseStudente, setFaseStudente] = useState<FaseQuizStudente>('lista');
+  const [quizApertoId, setQuizApertoId] = useState<string | null>(null);
+  const [consegnaApertaId, setConsegnaApertaId] = useState<string | null>(null);
+  const [risposteBozza, setRisposteBozza] = useState<Record<string, InputRispostaQuiz>>({});
+  const [allerteUltime, setAllerteUltime] = useState<string[]>([]);
   const [pannelloOverrideAperto, setPannelloOverrideAperto] = useState<boolean>(false);
   const [feedbackOverride, setFeedbackOverride] = useState<string>('');
 
-  // Stati Docente: creazione / modifica / eliminazione quesiti
+  // Reset alla lista quando lo studente cambia materia dalla sidebar
+  const [materiaPrecedente, setMateriaPrecedente] = useState(materiaCorrenteStudente);
+  if (ruolo === 'studente' && materiaPrecedente !== materiaCorrenteStudente) {
+    setMateriaPrecedente(materiaCorrenteStudente);
+    setFaseStudente('lista');
+    setQuizApertoId(null);
+    setConsegnaApertaId(null);
+    setRisposteBozza({});
+    setAllerteUltime([]);
+    setPannelloOverrideAperto(false);
+    setFeedbackOverride('');
+  }
+
+  // ==================== STATI DOCENTE ====================
+  const [tabDocente, setTabDocente] = useState<TabDocenteQuiz>(
+    tabDocenteIniziale ?? 'consegne'
+  );
+  const [consegnaInRevisioneId, setConsegnaInRevisioneId] = useState<string | null>(null);
+  const [bozzaValutazioni, setBozzaValutazioni] = useState<
+    Record<string, { punteggio: string; feedback: string; azione?: 'conferma' | 'revisiona' }>
+  >({});
+  const [feedbackRevisione, setFeedbackRevisione] = useState<string>('');
+
+  // Nuovo Quiz Docente
+  const [titoloNuovoQuiz, setTitoloNuovoQuiz] = useState('');
+  const [argomentoNuovoQuiz, setArgomentoNuovoQuiz] = useState('');
+  const [materiaNuovoQuiz, setMateriaNuovoQuiz] = useState(materieAttive[0] ?? 'Scienze');
+  const [classeNuovoQuiz, setClasseNuovoQuiz] = useState('2A');
+  const [accumuloRipetizioneNuovo, setAccumuloRipetizioneNuovo] = useState(false);
+  const [sogliaAllertaNuova, setSogliaAllertaNuova] = useState(3);
+  const [domandeSelezionateIds, setDomandeSelezionateIds] = useState<string[]>([]);
+  const [feedbackNuovoQuiz, setFeedbackNuovoQuiz] = useState('');
+
+  // CRUD Banca Quesiti Docente
+  const formDomandaRef = useRef<HTMLElement | null>(null);
   const [idDomandaInModifica, setIdDomandaInModifica] = useState<string | null>(null);
   const [domandaInConfermaElimina, setDomandaInConfermaElimina] = useState<string | null>(null);
   const [nuovaMateria, setNuovaMateria] = useState<string>(materieAttive[0] ?? 'Scienze');
@@ -219,354 +271,114 @@ export function QuizPage() {
   const [feedbackDocente, setFeedbackDocente] = useState<string>('');
   const [erroreDocente, setErroreDocente] = useState<string>('');
 
-  const istitutoCorrenteId = istitutoAttivo?.id ?? 'ist-salvemini';
+  const fermaLetturaRef = useRef(fermaLettura);
+  const azzeraOverrideRef = useRef(azzeraOverrideLocale);
 
-  // Sincronizza default e azzera stati pendenti al cambio istituto
-  const [istitutoPrecedente, setIstitutoPrecedente] = useState(istitutoCorrenteId);
-  if (istitutoPrecedente !== istitutoCorrenteId) {
-    setIstitutoPrecedente(istitutoCorrenteId);
-    const primaMateria = materieAttive[0] ?? 'Scienze';
-    setNuovaMateria(primaMateria);
-    setIdDomandaInModifica(null);
-    setDomandaInConfermaElimina(null);
-    setNuovoTipo('chiusa');
-    setNuovoTesto('');
-    setOpzioniDomanda(['', '', '']);
-    setIndiceCorretto(0);
-    setRispostaAttesa('');
-    setValoreNumerico('');
-    setSpiegazione('');
-    setTolleranzaOrtografica(true);
-    setFeedbackDocente('');
-    setErroreDocente('');
-    setMateriaFiltro('Tutte');
-    setRisposteInserite({});
-    setEsitiDomande({});
-    setXpFeedbackPerDomanda({});
-    setAvvisoSupportoMateria(null);
-    setFeedbackOverride('');
+  useEffect(() => {
+    fermaLetturaRef.current = fermaLettura;
+    azzeraOverrideRef.current = azzeraOverrideLocale;
+  }, [fermaLettura, azzeraOverrideLocale]);
+
+  useEffect(() => {
+    return () => {
+      fermaLetturaRef.current();
+      azzeraOverrideRef.current();
+    };
+  }, []);
+
+  const [tabDocentePrecedente, setTabDocentePrecedente] = useState(tabDocenteIniziale);
+  if (tabDocenteIniziale && tabDocenteIniziale !== tabDocentePrecedente && ruolo === 'docente') {
+    setTabDocentePrecedente(tabDocenteIniziale);
+    setTabDocente(tabDocenteIniziale);
   }
 
-  const etichettaTipoDomanda = (tipo: TipoDomanda): string => {
-    if (tipo === 'chiusa') return 'Scelta multipla';
-    if (tipo === 'numerica') return 'Calcolo numerico';
-    return 'Risposta aperta';
-  };
+  useEffect(() => {
+    if (tabDocenteIniziale && ruolo === 'docente') {
+      onConsumaTabDocente?.();
+    }
+  }, [tabDocenteIniziale, ruolo, onConsumaTabDocente]);
 
   // =========================================================================
-  // VISTA FAMIGLIA: MONITORAGGIO ESITI E MODALITÀ DI SVOLGIMENTO
+  // VISTA FAMIGLIA: RIEPILOGO CONSEGNE DEL FIGLIO
   // =========================================================================
   if (ruolo === 'famiglia') {
     if (!figlioAttivo) {
       return (
         <div className="page-section">
-          <section className="card" style={{ display: 'grid', gap: '8px' }}>
-            <div>
-              <span className="subject-tag">Area Famiglia · Riepilogo Quiz</span>
-            </div>
-            <h1 className="page-title">Nessuno studente collegato</h1>
-            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.96rem' }}>
-              Associa il codice token fornito dalla scuola nella sezione Lezioni per consultare
-              esercitazioni, verifiche e punteggi XP.
+          <section className="card">
+            <span className="subject-tag">Area Famiglia · Riepilogo Quiz</span>
+            <h1 className="page-title" style={{ marginTop: '6px' }}>
+              Nessuno studente collegato
+            </h1>
+            <p className="card-meta">
+              Collega il token scolastico dalla sezione Progressi per visualizzare quiz ed esiti.
             </p>
           </section>
         </div>
       );
     }
 
-    const nomeStudente = figlioAttivo.nome;
-    const istitutoIdStudente = figlioAttivo.istitutoId;
-    const xpFiglio = ottieniXpStudente(nomeStudente);
-
-    const tentativiFiglio = storicoTentativi.filter(
-      (t) =>
-        normalizzaNome(t.studenteNome) === normalizzaNome(nomeStudente) &&
-        (!t.istitutoId || t.istitutoId === istitutoIdStudente)
+    const consegneFiglio = consegneQuiz.filter(
+      (c) =>
+        c.studenteId === figlioAttivo.id ||
+        normalizzaNome(c.studenteNome) === normalizzaNome(figlioAttivo.nome)
     );
 
-    const risposteCorrette = tentativiFiglio.filter((t) => t.corretta).length;
-    const percentualeCorrette =
-      tentativiFiglio.length > 0
-        ? Math.round((risposteCorrette / tentativiFiglio.length) * 100)
-        : 0;
+    const totalePunti = consegneFiglio.reduce((s, c) => s + c.puntiAssegnati, 0);
 
     return (
       <div className="page-section">
-        <section
-          className="card"
-          style={{
-            display: 'grid',
-            gap: '16px',
-            backgroundImage:
-              'radial-gradient(circle at top right, var(--accent-primary-soft), transparent 60%)',
-          }}
-        >
-          <div style={{ display: 'grid', gap: '6px' }}>
-            <div>
-              <span className="subject-tag">Area Famiglia · Riepilogo Quiz</span>
-            </div>
-            <h1 className="page-title">Esercitazioni e Verifiche di {nomeStudente}</h1>
-            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.96rem' }}>
-              Risposte corrette registrate: <strong>{risposteCorrette}</strong> su{' '}
-              <strong>{tentativiFiglio.length}</strong> tentativi · Punteggio attuale:{' '}
-              <strong className="mono-code">{xpFiglio} XP</strong>
-            </p>
-          </div>
-
-          <div
-            style={{
-              display: 'grid',
-              gap: '12px',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
-            }}
-          >
-            <div
-              style={{
-                padding: '14px 16px',
-                borderRadius: 'var(--radius-lg)',
-                backgroundColor: 'var(--bg-primary)',
-                border: '1px solid var(--border-color)',
-                display: 'grid',
-                gap: '4px',
-              }}
-            >
-              <span
-                style={{
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.06em',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                Risposte corrette
-              </span>
-              <strong
-                className="mono-code"
-                style={{ fontSize: '1.4rem', color: 'var(--text-primary)' }}
-              >
-                {risposteCorrette} / {tentativiFiglio.length}
-              </strong>
-            </div>
-
-            <div
-              style={{
-                padding: '14px 16px',
-                borderRadius: 'var(--radius-lg)',
-                backgroundColor: 'var(--bg-primary)',
-                border: '1px solid var(--border-color)',
-                display: 'grid',
-                gap: '6px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: '0.78rem',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.06em',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  Accuratezza
-                </span>
-                <strong
-                  className="mono-code"
-                  style={{ fontSize: '1.15rem', color: 'var(--accent-audio-text)' }}
-                >
-                  {percentualeCorrette}%
-                </strong>
-              </div>
-              <div
-                role="progressbar"
-                aria-valuenow={percentualeCorrette}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label={`Accuratezza risposte: ${percentualeCorrette}%`}
-                style={{
-                  height: '8px',
-                  borderRadius: '999px',
-                  backgroundColor: 'var(--bg-surface-2)',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  style={{
-                    width: `${percentualeCorrette}%`,
-                    height: '100%',
-                    backgroundColor: 'var(--accent-audio)',
-                  }}
-                />
-              </div>
-            </div>
-
-            <div
-              style={{
-                padding: '14px 16px',
-                borderRadius: 'var(--radius-lg)',
-                backgroundColor: 'var(--bg-primary)',
-                border: '1px solid var(--border-color)',
-                display: 'grid',
-                gap: '4px',
-              }}
-            >
-              <span
-                style={{
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.06em',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                Punteggio attuale
-              </span>
-              <strong
-                className="mono-code"
-                style={{ fontSize: '1.4rem', color: 'var(--accent-primary-text)' }}
-              >
-                {xpFiglio} XP
-              </strong>
-            </div>
-          </div>
+        <section className="card" style={{ display: 'grid', gap: '8px' }}>
+          <span className="subject-tag">Area Famiglia · Riepilogo Quiz</span>
+          <h1 className="page-title">Quiz svolti da {figlioAttivo.nome}</h1>
+          <p className="card-meta" style={{ margin: 0 }}>
+            Consegne registrate: <strong>{consegneFiglio.length}</strong> · Punti accumulati:{' '}
+            <strong className="mono-num">{totalePunti}</strong>
+          </p>
         </section>
 
-        <section className="card" style={{ display: 'grid', gap: '14px' }}>
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-            }}
-          >
-            <h2 style={{ margin: 0, fontSize: '1.18rem', color: 'var(--text-primary)' }}>
-              Storico Svolgimenti
-            </h2>
-            <span className="value-pill mono-code">{tentativiFiglio.length}</span>
-          </div>
-
-          {tentativiFiglio.length === 0 ? (
-            <div
-              style={{
-                padding: '22px 16px',
-                borderRadius: 'var(--radius-lg)',
-                border: '1px dashed var(--border-strong)',
-                backgroundColor: 'var(--bg-primary)',
-                color: 'var(--text-secondary)',
-                textAlign: 'center',
-              }}
-            >
-              Nessun tentativo quiz disponibile al momento.
-            </div>
+        <section className="card" style={{ display: 'grid', gap: '10px' }}>
+          {consegneFiglio.length === 0 ? (
+            <p className="card-meta" style={{ margin: 0 }}>
+              Nessuna consegna registrata finora.
+            </p>
           ) : (
-            <div style={{ display: 'grid', gap: '10px' }}>
-              {tentativiFiglio.map((tent) => {
-                const domandaRef = domandeQuiz.find((d) => d.id === tent.domandaId);
-                return (
-                  <article
-                    key={tent.id}
-                    style={{
-                      padding: '14px 16px',
-                      borderRadius: 'var(--radius-lg)',
-                      border: '1px solid var(--border-color)',
-                      borderLeft: `4px solid ${
-                        tent.corretta ? 'var(--accent-audio)' : 'var(--accent-warning-border)'
-                      }`,
-                      backgroundColor: 'var(--bg-primary)',
-                      display: 'grid',
-                      gap: '6px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          gap: '8px',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <span className="subject-tag">{tent.materia}</span>
-                        <span
-                          className="user-badge"
-                          style={{
-                            fontWeight: 600,
-                            fontSize: '0.82rem',
-                            color: 'var(--text-primary)',
-                          }}
-                        >
-                          {tent.modalita === 'verifica' ? 'Verifica' : 'Ripasso libero'}
-                        </span>
-                        <span
-                          className="mono-code"
-                          style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}
-                        >
-                          {tent.dataOra}
-                        </span>
-                      </div>
-
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          padding: '4px 12px',
-                          borderRadius: '999px',
-                          fontSize: '0.78rem',
-                          fontWeight: 700,
-                          backgroundColor: tent.corretta
-                            ? 'var(--accent-audio-soft)'
-                            : 'var(--accent-warning-soft)',
-                          border: `1px solid ${
-                            tent.corretta
-                              ? 'var(--accent-audio)'
-                              : 'var(--accent-warning-border)'
-                          }`,
-                          color: tent.corretta
-                            ? 'var(--accent-audio-text)'
-                            : 'var(--accent-warning-text)',
-                        }}
-                      >
-                        {tent.corretta
-                          ? tent.correttaConTolleranza
-                            ? 'Corretta (tolleranza ortografica)'
-                            : 'Corretta'
-                          : 'Da consolidare'}
-                      </span>
-                    </div>
-
-                    {domandaRef && (
-                      <p
-                        style={{
-                          margin: '2px 0 0',
-                          fontSize: '0.95rem',
-                          color: 'var(--text-primary)',
-                        }}
-                      >
-                        {domandaRef.testo}
-                      </p>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
+            consegneFiglio.map((c) => {
+              const q = quizDidattici.find((item) => item.id === c.quizId);
+              const score = c.punteggioDocenteTotale ?? c.punteggioAutoChiuse;
+              return (
+                <article
+                  key={c.id}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-primary)',
+                    border: '1px solid var(--border-color)',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <div>
+                    <strong>{q?.titolo ?? c.materia}</strong> · {c.materia} · Tentativo n°{' '}
+                    {c.numeroTentativo}
+                    <div className="card-meta">{formattaDataBreve(c.dataInvio)}</div>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                    <span className="value-pill mono-num">
+                      {score}/{c.punteggioMassimoTotale} pt
+                    </span>
+                    <span className="subject-tag">
+                      {c.stato === 'revisionato_docente'
+                        ? 'Revisionato dal docente'
+                        : 'In attesa revisione'}
+                    </span>
+                  </div>
+                </article>
+              );
+            })
           )}
         </section>
       </div>
@@ -574,30 +386,133 @@ export function QuizPage() {
   }
 
   // =========================================================================
-  // VISTA DOCENTE: CREAZIONE, MODIFICA, ELIMINAZIONE E ALLERTE PER STUDENTE
+  // VISTA DOCENTE: CONSEGNE DA REVISIONARE, PUBBLICAZIONE QUIZ, BANCA QUESITI
   // =========================================================================
   if (ruolo === 'docente') {
-    const allerteAttive = ottieniStudentiConAllerta(istitutoCorrenteId);
-
-    const materieDocenteDisponibili =
+    const docId = utente?.id ?? 'doc-1';
+    const materieDocente =
       materieAttive.length > 0
         ? materieAttive
-        : ['Scienze', 'Matematica', 'Informatica', 'Italiano'];
+        : ['Scienze', 'Matematica', 'Italiano', 'Inglese'];
 
-    const opzioniMaterieForm = Array.from(
-      new Set([...materieDocenteDisponibili, ...(nuovaMateria ? [nuovaMateria] : [])])
+    const quizDocente = quizDidattici.filter(
+      (q) =>
+        (!q.istitutoId || q.istitutoId === istitutoCorrenteId) &&
+        (!q.docenteId || q.docenteId === docId)
     );
 
-    const materiaEffettiva = idDomandaInModifica
-      ? nuovaMateria
-      : materieDocenteDisponibili.includes(nuovaMateria)
-        ? nuovaMateria
-        : materieDocenteDisponibili[0];
+    const idsQuizDocente = new Set(quizDocente.map((q) => q.id));
+    const consegneDocente = consegneQuiz.filter((c) => idsQuizDocente.has(c.quizId));
+    const consegneInAttesa = consegneDocente.filter(
+      (c) => c.stato === 'inviato_in_attesa'
+    ).length;
+    const allerteDocente = ottieniAllerteDocente(docId, istitutoCorrenteId);
+
+    const classiDisponibili = Array.from(
+      new Set([
+        '2A',
+        ...gruppiClasse
+          .filter((g) => g.istitutoId === istitutoCorrenteId)
+          .map((g) => g.nome),
+      ])
+    );
+
+    const apriRevisioneConsegna = (consegna: ConsegnaQuiz) => {
+      setConsegnaInRevisioneId(consegna.id);
+      setFeedbackRevisione('');
+      const mappa: Record<
+        string,
+        { punteggio: string; feedback: string; azione?: 'conferma' | 'revisiona' }
+      > = {};
+      for (const r of consegna.risposte) {
+        const valoreDefault =
+          r.punteggioFinale ?? r.punteggioAutomatico ?? (r.tipo === 'aperta' ? 0 : 0);
+        mappa[r.domandaId] = {
+          punteggio: String(valoreDefault),
+          feedback: r.feedbackDocente ?? '',
+          azione: r.tipo !== 'aperta' ? 'conferma' : undefined,
+        };
+      }
+      setBozzaValutazioni(mappa);
+    };
+
+    const salvaRevisioneConsegna = (consegna: ConsegnaQuiz) => {
+      const valutazioni: ValutazioneRispostaDocenteInput[] = consegna.risposte.map((r) => {
+        const bozza = bozzaValutazioni[r.domandaId];
+        const parsed = Number((bozza?.punteggio ?? '0').replace(',', '.'));
+        const punteggio = Number.isFinite(parsed)
+          ? Math.max(0, Math.min(r.punteggioMax, parsed))
+          : 0;
+        const azione =
+          r.tipo !== 'aperta'
+            ? punteggio === (r.punteggioAutomatico ?? 0)
+              ? 'conferma'
+              : 'revisiona'
+            : undefined;
+        return {
+          domandaId: r.domandaId,
+          punteggioFinale: punteggio,
+          feedbackDocente: bozza?.feedback,
+          azione,
+        };
+      });
+
+      valutaConsegnaDocente(consegna.id, valutazioni);
+      setFeedbackRevisione(
+        `Valutazione salvata per ${consegna.studenteNome} (tentativo n° ${consegna.numeroTentativo}).`
+      );
+      setConsegnaInRevisioneId(null);
+    };
+
+    const gestisciPubblicaNuovoQuiz = (e: FormEvent) => {
+      e.preventDefault();
+      const titolo = titoloNuovoQuiz.trim();
+      const argomento = argomentoNuovoQuiz.trim() || titolo;
+      if (!titolo) return;
+
+      const domandeScelte = domandeQuiz.filter((d) =>
+        domandeSelezionateIds.includes(d.id)
+      );
+      if (domandeScelte.length === 0) {
+        setFeedbackNuovoQuiz('Seleziona almeno una domanda per pubblicare il quiz.');
+        return;
+      }
+
+      const creato = pubblicaQuiz({
+        istitutoId: istitutoCorrenteId,
+        classeId: classeNuovoQuiz,
+        materia: materiaNuovoQuiz,
+        docenteId: docId,
+        docenteNome: nomeUtente,
+        titolo,
+        argomento,
+        domande: domandeScelte,
+        pubblico: true,
+        isCompitoInClasse: false,
+        accumuloPuntiRipetizione: accumuloRipetizioneNuovo,
+        sogliaErroriAllerta: Math.max(1, sogliaAllertaNuova),
+      });
+
+      if (creato) {
+        setTitoloNuovoQuiz('');
+        setArgomentoNuovoQuiz('');
+        setDomandeSelezionateIds([]);
+        setAccumuloRipetizioneNuovo(false);
+        setSogliaAllertaNuova(3);
+        setFeedbackNuovoQuiz(
+          `Quiz "${creato.titolo}" pubblicato per ${creato.classeId} (${creato.materia}). ${
+            creato.accumuloPuntiRipetizione
+              ? 'Accumulo punti abilitato anche nei tentativi Ripassa.'
+              : 'Punti assegnati solo al 1° completamento.'
+          }`
+        );
+      }
+    };
 
     const resetFormDomanda = () => {
       setIdDomandaInModifica(null);
       setDomandaInConfermaElimina(null);
-      setNuovaMateria(materieDocenteDisponibili[0]);
+      setNuovaMateria(materieDocente[0]);
       setNuovoTipo('chiusa');
       setNuovoTesto('');
       setOpzioniDomanda(['', '', '']);
@@ -619,11 +534,7 @@ export function QuizPage() {
         const clonate = [...dom.opzioni];
         while (clonate.length < 2) clonate.push('');
         setOpzioniDomanda(clonate);
-        setIndiceCorretto(
-          typeof dom.indiceCorretto === 'number'
-            ? Math.min(Math.max(0, dom.indiceCorretto), clonate.length - 1)
-            : 0
-        );
+        setIndiceCorretto(dom.indiceCorretto ?? 0);
       } else {
         setOpzioniDomanda(['', '', '']);
         setIndiceCorretto(0);
@@ -639,33 +550,12 @@ export function QuizPage() {
       formDomandaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
-    const aggiornaOpzione = (indice: number, valore: string) => {
-      setOpzioniDomanda((prev) => prev.map((opz, idx) => (idx === indice ? valore : opz)));
-    };
-
-    const aggiungiCampoOpzione = () => {
-      if (opzioniDomanda.length >= 6) return;
-      setOpzioniDomanda((prev) => [...prev, '']);
-    };
-
-    const rimuoviCampoOpzione = (indice: number) => {
-      if (opzioniDomanda.length <= 2) return;
-      setOpzioniDomanda((prev) => prev.filter((_, idx) => idx !== indice));
-      setIndiceCorretto((prev) => {
-        if (prev === indice) return 0;
-        if (prev > indice) return prev - 1;
-        return prev;
-      });
-    };
-
     const gestisciSalvaDomanda = (evento: FormEvent) => {
       evento.preventDefault();
       setErroreDocente('');
       setFeedbackDocente('');
-
       const testoPulito = nuovoTesto.trim();
       const spiegazionePulita = spiegazione.trim();
-
       if (!testoPulito) {
         setErroreDocente('Inserisci il testo della domanda.');
         return;
@@ -675,116 +565,82 @@ export function QuizPage() {
         const mappate = opzioniDomanda
           .map((testo, idxOriginale) => ({ testo: testo.trim(), idxOriginale }))
           .filter((item) => item.testo.length > 0);
-
         if (mappate.length < 2) {
-          setErroreDocente('Inserisci almeno due opzioni di risposta per la domanda chiusa.');
+          setErroreDocente('Inserisci almeno due opzioni.');
           return;
         }
-
-        const opzioniPulite = mappate.map((item) => item.testo);
-        const indiceRimappato = mappate.findIndex((item) => item.idxOriginale === indiceCorretto);
-        const indiceFinale = indiceRimappato >= 0 ? indiceRimappato : 0;
-
+        const opzioniPulite = mappate.map((i) => i.testo);
+        const idxRimappato = mappate.findIndex((i) => i.idxOriginale === indiceCorretto);
+        const payload = {
+          materia: nuovaMateria,
+          tipo: 'chiusa' as const,
+          testo: testoPulito,
+          opzioni: opzioniPulite,
+          indiceCorretto: idxRimappato >= 0 ? idxRimappato : 0,
+          rispostaAttesa: undefined,
+          valoreNumerico: undefined,
+          spiegazione: spiegazionePulita,
+          tolleranzaOrtografica: false,
+        };
         if (idDomandaInModifica) {
-          modificaDomandaQuiz(idDomandaInModifica, {
-            materia: materiaEffettiva,
-            tipo: 'chiusa',
-            testo: testoPulito,
-            opzioni: opzioniPulite,
-            indiceCorretto: indiceFinale,
-            rispostaAttesa: undefined,
-            valoreNumerico: undefined,
-            spiegazione: spiegazionePulita,
-            tolleranzaOrtografica: false,
-          });
+          modificaDomandaQuiz(idDomandaInModifica, payload);
         } else {
-          aggiungiDomandaQuiz({
-            materia: materiaEffettiva,
-            tipo: 'chiusa',
-            testo: testoPulito,
-            opzioni: opzioniPulite,
-            indiceCorretto: indiceFinale,
-            spiegazione: spiegazionePulita,
-            tolleranzaOrtografica: false,
-          });
+          aggiungiDomandaQuiz(payload);
         }
       } else if (nuovoTipo === 'numerica') {
-        const numeroParsed = Number(valoreNumerico.trim().replace(',', '.'));
-        if (!valoreNumerico.trim() || !Number.isFinite(numeroParsed)) {
-          setErroreDocente('Inserisci un valore numerico valido per la risposta corretta.');
+        const parsed = Number(valoreNumerico.trim().replace(',', '.'));
+        if (!Number.isFinite(parsed)) {
+          setErroreDocente('Inserisci un numero valido.');
           return;
         }
-
+        const payload = {
+          materia: nuovaMateria,
+          tipo: 'numerica' as const,
+          testo: testoPulito,
+          opzioni: undefined,
+          indiceCorretto: undefined,
+          rispostaAttesa: undefined,
+          valoreNumerico: parsed,
+          spiegazione: spiegazionePulita,
+          tolleranzaOrtografica: false,
+        };
         if (idDomandaInModifica) {
-          modificaDomandaQuiz(idDomandaInModifica, {
-            materia: materiaEffettiva,
-            tipo: 'numerica',
-            testo: testoPulito,
-            opzioni: undefined,
-            indiceCorretto: undefined,
-            rispostaAttesa: undefined,
-            valoreNumerico: numeroParsed,
-            spiegazione: spiegazionePulita,
-            tolleranzaOrtografica: false,
-          });
+          modificaDomandaQuiz(idDomandaInModifica, payload);
         } else {
-          aggiungiDomandaQuiz({
-            materia: materiaEffettiva,
-            tipo: 'numerica',
-            testo: testoPulito,
-            valoreNumerico: numeroParsed,
-            spiegazione: spiegazionePulita,
-            tolleranzaOrtografica: false,
-          });
+          aggiungiDomandaQuiz(payload);
         }
       } else {
         const rispostaPulita = rispostaAttesa.trim();
         if (!rispostaPulita) {
-          setErroreDocente('Inserisci la risposta attesa per la domanda aperta.');
+          setErroreDocente('Inserisci la risposta modello di riferimento.');
           return;
         }
-
+        const payload = {
+          materia: nuovaMateria,
+          tipo: 'aperta' as const,
+          testo: testoPulito,
+          opzioni: undefined,
+          indiceCorretto: undefined,
+          valoreNumerico: undefined,
+          rispostaAttesa: rispostaPulita,
+          spiegazione: spiegazionePulita,
+          tolleranzaOrtografica,
+        };
         if (idDomandaInModifica) {
-          modificaDomandaQuiz(idDomandaInModifica, {
-            materia: materiaEffettiva,
-            tipo: 'aperta',
-            testo: testoPulito,
-            opzioni: undefined,
-            indiceCorretto: undefined,
-            valoreNumerico: undefined,
-            rispostaAttesa: rispostaPulita,
-            spiegazione: spiegazionePulita,
-            tolleranzaOrtografica,
-          });
+          modificaDomandaQuiz(idDomandaInModifica, payload);
         } else {
-          aggiungiDomandaQuiz({
-            materia: materiaEffettiva,
-            tipo: 'aperta',
-            testo: testoPulito,
-            rispostaAttesa: rispostaPulita,
-            spiegazione: spiegazionePulita,
-            tolleranzaOrtografica,
-          });
+          aggiungiDomandaQuiz(payload);
         }
       }
 
-      const eraModifica = Boolean(idDomandaInModifica);
+      const eraMod = Boolean(idDomandaInModifica);
       resetFormDomanda();
-      setFeedbackDocente(
-        eraModifica
-          ? 'Domanda aggiornata nella banca quiz.'
-          : 'Nuova domanda aggiunta alla banca quiz.'
-      );
+      setFeedbackDocente(eraMod ? 'Domanda aggiornata.' : 'Nuova domanda salvata.');
     };
 
-    const gestisciEliminaDomanda = (dom: DomandaQuiz) => {
-      eliminaDomandaQuiz(dom.id);
-      setDomandaInConfermaElimina(null);
-      if (idDomandaInModifica === dom.id) {
-        resetFormDomanda();
-      }
-      setFeedbackDocente('Domanda eliminata dalla banca quiz.');
-    };
+    const domandePerNuovoQuiz = domandeQuiz.filter(
+      (d) => generaMateriaId(d.materia) === generaMateriaId(materiaNuovoQuiz)
+    );
 
     return (
       <div className="page-section">
@@ -799,292 +655,384 @@ export function QuizPage() {
         >
           <div className="page-header" style={{ alignItems: 'flex-start' }}>
             <div style={{ display: 'grid', gap: '6px', maxWidth: '640px' }}>
-              <div>
-                <span className="subject-tag">Area Docente · Valutazione Inclusiva</span>
-              </div>
-              <h1 className="page-title">Gestione Quiz e Supporto Difficoltà</h1>
-              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.96rem' }}>
-                Crea, modifica ed elimina quesiti a scelta multipla, risposta aperta con
-                tolleranza ortografica oppure esercizi numerici con aiuti visivi.
+              <span className="subject-tag">Area Docente · Quiz &amp; Valutazione</span>
+              <h1 className="page-title">Gestione Quiz, Consegne e Revisioni</h1>
+              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
+                Conferma o revisiona i punteggi delle domande chiuse, valuta esclusivamente le
+                domande aperte e configura l&apos;accumulo punti sui ripassi e la soglia N di
+                allerta errori.
               </p>
             </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-              <span className="score-badge mono-code">{domandeQuiz.length} quesiti</span>
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  minHeight: '38px',
-                  padding: '5px 14px',
-                  borderRadius: '999px',
-                  fontFamily: 'Lexend, sans-serif',
-                  fontSize: '0.82rem',
-                  fontWeight: 700,
-                  backgroundColor:
-                    allerteAttive.length > 0
-                      ? 'var(--accent-warning-soft)'
-                      : 'var(--accent-audio-soft)',
-                  border: `1px solid ${
-                    allerteAttive.length > 0
-                      ? 'var(--accent-warning-border)'
-                      : 'var(--accent-audio)'
-                  }`,
-                  color:
-                    allerteAttive.length > 0
-                      ? 'var(--accent-warning-text)'
-                      : 'var(--accent-audio-text)',
-                }}
-              >
-                {allerteAttive.length > 0
-                  ? `${allerteAttive.length} allerte attive`
-                  : 'Nessuna allerta'}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              <span className="score-badge mono-num">
+                {consegneInAttesa} da revisionare
               </span>
-            </div>
-          </div>
-
-          {allerteAttive.length > 0 && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="quiz-feedback warning"
-              style={{
-                marginTop: 0,
-                display: 'grid',
-                gap: '6px',
-                borderLeft: '4px solid var(--accent-warning-border)',
-              }}
-            >
-              <strong>Segnalazioni supporto didattico:</strong>
-              {allerteAttive.map((allerta) => (
-                <span key={`${allerta.studenteNome}-${allerta.materia}`}>
-                  <strong>{allerta.studenteNome}</strong> · {allerta.erroriConsecutivi} errori
-                  consecutivi in <strong>{allerta.materia}</strong> durante le verifiche. Puoi
-                  inviare un suggerimento di ripasso alla famiglia dalla sezione Lezioni.
-                </span>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section
-          ref={formDomandaRef}
-          className="card"
-          style={{
-            display: 'grid',
-            gap: '16px',
-            boxShadow: idDomandaInModifica ? 'var(--shadow-md)' : 'var(--shadow-xs)',
-            borderColor: idDomandaInModifica
-              ? 'var(--accent-primary)'
-              : 'var(--border-color)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '10px',
-              paddingBottom: '12px',
-              borderBottom: '1px solid var(--border-color)',
-            }}
-          >
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
-              <h2 style={{ margin: 0, fontSize: '1.18rem', color: 'var(--text-primary)' }}>
-                {idDomandaInModifica ? 'Modifica Quesito' : 'Aggiungi Nuovo Quesito'}
-              </h2>
-              {idDomandaInModifica && (
-                <span className="subject-tag">Modalità modifica</span>
-              )}
-            </div>
-            {idDomandaInModifica && (
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                onClick={resetFormDomanda}
-              >
-                Annulla modifica
-              </button>
-            )}
-          </div>
-
-          <form onSubmit={gestisciSalvaDomanda} style={{ display: 'grid', gap: '14px' }}>
-            <div className="form-row-2">
-              <div style={{ display: 'grid', gap: '6px' }}>
-                <label htmlFor="quiz-doc-materia" className="dsa-label">
-                  Materia *
-                </label>
-                <select
-                  id="quiz-doc-materia"
-                  value={materiaEffettiva}
-                  onChange={(e) => setNuovaMateria(e.target.value)}
-                  className="form-select"
-                >
-                  {opzioniMaterieForm.map((mat) => (
-                    <option key={mat} value={mat}>
-                      {mat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div style={{ display: 'grid', gap: '6px' }}>
-                <label htmlFor="quiz-doc-tipo" className="dsa-label">
-                  Tipologia domanda *
-                </label>
-                <select
-                  id="quiz-doc-tipo"
-                  value={nuovoTipo}
-                  onChange={(e) => setNuovoTipo(e.target.value as TipoDomanda)}
-                  className="form-select"
-                >
-                  <option value="chiusa">Scelta multipla</option>
-                  <option value="aperta">Risposta aperta (con tolleranza DSA)</option>
-                  <option value="numerica">Calcolo numerico</option>
-                </select>
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gap: '6px' }}>
-              <label htmlFor="quiz-doc-testo" className="dsa-label">
-                Testo della domanda *
-              </label>
-              <textarea
-                id="quiz-doc-testo"
-                required
-                rows={2}
-                value={nuovoTesto}
-                onChange={(e) => setNuovoTesto(e.target.value)}
-                placeholder="Scrivi una domanda chiara e diretta..."
-                className="form-textarea"
-                style={{ minHeight: '80px' }}
-              />
-            </div>
-
-            {nuovoTipo === 'chiusa' && (
-              <div
-                style={{
-                  display: 'grid',
-                  gap: '12px',
-                  padding: '14px',
-                  borderRadius: 'var(--radius-lg)',
-                  backgroundColor: 'var(--bg-primary)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div
+              {allerteDocente.length > 0 && (
+                <span
+                  className="value-pill mono-num"
                   style={{
-                    display: 'grid',
-                    gap: '10px',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    backgroundColor: 'var(--accent-warning-soft)',
+                    borderColor: 'var(--accent-warning-border)',
+                    color: 'var(--accent-warning-text)',
                   }}
                 >
-                  {opzioniDomanda.map((opz, idx) => (
-                    <div key={`campo-opz-${idx}`} style={{ display: 'grid', gap: '6px' }}>
+                  {allerteDocente.length} allerte
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div
+            className="role-segmented"
+            role="tablist"
+            aria-label="Sezioni gestione quiz docente"
+            style={{ gridTemplateColumns: 'repeat(3, 1fr)', width: 'min(100%, 560px)' }}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tabDocente === 'consegne'}
+              className={`role-pill ${tabDocente === 'consegne' ? 'active' : ''}`}
+              onClick={() => setTabDocente('consegne')}
+            >
+              Consegne ({consegneDocente.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tabDocente === 'quiz'}
+              className={`role-pill ${tabDocente === 'quiz' ? 'active' : ''}`}
+              onClick={() => setTabDocente('quiz')}
+            >
+              Quiz ({quizDocente.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tabDocente === 'domande'}
+              className={`role-pill ${tabDocente === 'domande' ? 'active' : ''}`}
+              onClick={() => setTabDocente('domande')}
+            >
+              Banca Quesiti ({domandeQuiz.length})
+            </button>
+          </div>
+        </section>
+
+        {/* TAB 1: CONSEGNE DA REVISIONARE */}
+        {tabDocente === 'consegne' && (
+          <section className="card" style={{ display: 'grid', gap: '14px' }}>
+            <h2 style={{ margin: 0, fontSize: '1.16rem' }}>
+              Consegne degli studenti
+            </h2>
+
+            {feedbackRevisione && (
+              <div role="status" className="quiz-feedback correct" style={{ marginTop: 0 }}>
+                {feedbackRevisione}
+              </div>
+            )}
+
+            {consegneDocente.length === 0 ? (
+              <p className="card-meta" style={{ margin: 0 }}>
+                Nessuna consegna ricevuta per i tuoi quiz.
+              </p>
+            ) : (
+              <div style={{ display: 'grid', gap: '12px' }}>
+                {consegneDocente.map((consegna) => {
+                  const quiz = quizDidattici.find((q) => q.id === consegna.quizId);
+                  const inRevisione = consegnaInRevisioneId === consegna.id;
+                  const scoreFinale =
+                    consegna.punteggioDocenteTotale ?? consegna.punteggioAutoChiuse;
+
+                  return (
+                    <article
+                      key={consegna.id}
+                      style={{
+                        padding: '16px',
+                        borderRadius: 'var(--radius-lg)',
+                        border: inRevisione
+                          ? '2px solid var(--accent-primary)'
+                          : '1px solid var(--border-color)',
+                        backgroundColor: 'var(--bg-primary)',
+                        display: 'grid',
+                        gap: '12px',
+                      }}
+                    >
                       <div
                         style={{
                           display: 'flex',
+                          flexWrap: 'wrap',
                           justifyContent: 'space-between',
                           alignItems: 'center',
-                          gap: '6px',
+                          gap: '8px',
                         }}
                       >
-                        <label htmlFor={`quiz-opz-${idx}`} className="dsa-label">
-                          Opzione {idx + 1} {idx < 2 ? '*' : '(opzionale)'}
-                        </label>
-                        {opzioniDomanda.length > 2 && (
+                        <div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                            <span className="subject-tag">{consegna.materia}</span>
+                            <strong>{consegna.studenteNome}</strong>
+                            <span className="card-meta">
+                              {quiz?.titolo ?? 'Quiz'} · Tentativo n° {consegna.numeroTentativo}
+                              {consegna.isRipasso ? ' (Ripasso)' : ''}
+                            </span>
+                          </div>
+                          <span className="card-meta">{formattaDataBreve(consegna.dataInvio)}</span>
+                        </div>
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                          <span className="value-pill mono-num">
+                            {scoreFinale}/{consegna.punteggioMassimoTotale} pt
+                          </span>
+                          <span
+                            className="subject-tag"
+                            style={
+                              consegna.stato === 'inviato_in_attesa'
+                                ? {
+                                    backgroundColor: 'var(--accent-warning-soft)',
+                                    borderColor: 'var(--accent-warning-border)',
+                                    color: 'var(--accent-warning-text)',
+                                  }
+                                : {
+                                    backgroundColor: 'var(--accent-audio-soft)',
+                                    borderColor: 'var(--accent-audio)',
+                                    color: 'var(--accent-audio-text)',
+                                  }
+                            }
+                          >
+                            {consegna.stato === 'inviato_in_attesa'
+                              ? 'In attesa revisione'
+                              : 'Revisionato'}
+                          </span>
                           <button
                             type="button"
-                            className="btn btn-sm btn-outline"
-                            onClick={() => rimuoviCampoOpzione(idx)}
-                            aria-label={`Rimuovi opzione ${idx + 1}`}
+                            className="btn btn-sm btn-primary"
+                            onClick={() =>
+                              inRevisione
+                                ? setConsegnaInRevisioneId(null)
+                                : apriRevisioneConsegna(consegna)
+                            }
                           >
-                            Rimuovi
+                            {inRevisione ? 'Chiudi' : 'Valuta / Revisiona'}
                           </button>
-                        )}
+                        </div>
                       </div>
-                      <input
-                        id={`quiz-opz-${idx}`}
-                        type="text"
-                        required={idx < 2}
-                        value={opz}
-                        onChange={(e) => aggiornaOpzione(idx, e.target.value)}
-                        className="form-input"
-                        style={{ backgroundColor: 'var(--bg-card)' }}
-                      />
-                    </div>
-                  ))}
+
+                      {inRevisione && quiz && (
+                        <div style={{ display: 'grid', gap: '12px', paddingTop: '8px', borderTop: '1px solid var(--border-color)' }}>
+                          {quiz.domande.map((domanda, idx) => {
+                            const risp = consegna.risposte.find(
+                              (r) => r.domandaId === domanda.id
+                            );
+                            if (!risp) return null;
+                            const bozza = bozzaValutazioni[domanda.id] ?? {
+                              punteggio: String(
+                                risp.punteggioFinale ?? risp.punteggioAutomatico ?? 0
+                              ),
+                              feedback: risp.feedbackDocente ?? '',
+                            };
+                            const testoRispostaStudente =
+                              domanda.tipo === 'chiusa'
+                                ? typeof risp.indiceSelezionato === 'number'
+                                  ? (domanda.opzioni?.[risp.indiceSelezionato] ?? '—')
+                                  : 'Nessuna risposta'
+                                : (risp.testoRisposta || 'Nessuna risposta');
+
+                            return (
+                              <div
+                                key={domanda.id}
+                                style={{
+                                  padding: '12px 14px',
+                                  borderRadius: 'var(--radius-md)',
+                                  backgroundColor: 'var(--bg-card)',
+                                  border: '1px solid var(--border-color)',
+                                  display: 'grid',
+                                  gap: '8px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                                  <span className="value-pill">Domanda {idx + 1}</span>
+                                  <span className="card-meta">{etichettaTipoDomanda(domanda.tipo)}</span>
+                                  {domanda.tipo !== 'aperta' && (
+                                    <span className="card-meta">
+                                      Punteggio automatico provvisorio:{' '}
+                                      <strong>
+                                        {risp.punteggioAutomatico ?? 0}/{risp.punteggioMax}
+                                      </strong>
+                                    </span>
+                                  )}
+                                </div>
+
+                                <strong>{domanda.testo}</strong>
+                                <div style={{ fontSize: '0.9rem' }}>
+                                  Risposta studente: <strong>{testoRispostaStudente}</strong>
+                                </div>
+
+                                {risp.avvisoOrtografico && (
+                                  <div
+                                    style={{
+                                      padding: '8px 10px',
+                                      borderRadius: 'var(--radius-sm)',
+                                      backgroundColor: 'var(--accent-primary-soft)',
+                                      fontSize: '0.84rem',
+                                    }}
+                                  >
+                                    Nota tolleranza ortografica: {risp.avvisoOrtografico}
+                                  </div>
+                                )}
+
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end' }}>
+                                  <label style={{ display: 'grid', gap: '4px', width: '140px' }}>
+                                    <span className="card-meta">
+                                      Punteggio (0–{risp.punteggioMax})
+                                    </span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={risp.punteggioMax}
+                                      step="0.5"
+                                      className="form-input mono-num"
+                                      value={bozza.punteggio}
+                                      onChange={(e) =>
+                                        setBozzaValutazioni((prev) => ({
+                                          ...prev,
+                                          [domanda.id]: {
+                                            ...bozza,
+                                            punteggio: e.target.value,
+                                          },
+                                        }))
+                                      }
+                                    />
+                                  </label>
+
+                                  <label style={{ display: 'grid', gap: '4px', flex: '1 1 260px' }}>
+                                    <span className="card-meta">Feedback per lo studente</span>
+                                    <input
+                                      type="text"
+                                      className="form-input"
+                                      placeholder={
+                                        domanda.tipo === 'aperta'
+                                          ? 'Inserisci commento sulla risposta aperta...'
+                                          : 'Commento opzionale sulla conferma/revisione...'
+                                      }
+                                      value={bozza.feedback}
+                                      onChange={(e) =>
+                                        setBozzaValutazioni((prev) => ({
+                                          ...prev,
+                                          [domanda.id]: {
+                                            ...bozza,
+                                            feedback: e.target.value,
+                                          },
+                                        }))
+                                      }
+                                    />
+                                  </label>
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              onClick={() => setConsegnaInRevisioneId(null)}
+                            >
+                              Annulla
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              onClick={() => salvaRevisioneConsegna(consegna)}
+                            >
+                              Conferma e salva valutazione
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* TAB 2: PUBBLICA & CONFIGURA QUIZ */}
+        {tabDocente === 'quiz' && (
+          <>
+            <section className="card" style={{ display: 'grid', gap: '14px' }}>
+              <h2 style={{ margin: 0, fontSize: '1.16rem' }}>Pubblica nuovo quiz</h2>
+              <form onSubmit={gestisciPubblicaNuovoQuiz} style={{ display: 'grid', gap: '12px' }}>
+                <div className="form-row-2">
+                  <label style={{ display: 'grid', gap: '6px' }}>
+                    <span className="dsa-label">Titolo del quiz *</span>
+                    <input
+                      type="text"
+                      required
+                      className="form-input"
+                      placeholder="Es. L'apparato respiratorio"
+                      value={titoloNuovoQuiz}
+                      onChange={(e) => setTitoloNuovoQuiz(e.target.value)}
+                    />
+                  </label>
+                  <label style={{ display: 'grid', gap: '6px' }}>
+                    <span className="dsa-label">Argomento (usato negli avvisi)</span>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="Es. Respirazione"
+                      value={argomentoNuovoQuiz}
+                      onChange={(e) => setArgomentoNuovoQuiz(e.target.value)}
+                    />
+                  </label>
                 </div>
 
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: '12px',
-                    alignItems: 'flex-end',
-                    paddingTop: '4px',
-                    borderTop: '1px solid var(--border-color)',
-                  }}
-                >
-                  <div style={{ display: 'grid', gap: '6px', minWidth: '220px', flex: '1 1 220px' }}>
-                    <label htmlFor="quiz-indice-corretto" className="dsa-label">
-                      Risposta corretta
-                    </label>
+                <div className="form-row-3">
+                  <label style={{ display: 'grid', gap: '6px' }}>
+                    <span className="dsa-label">Materia</span>
                     <select
-                      id="quiz-indice-corretto"
-                      value={indiceCorretto}
-                      onChange={(e) => setIndiceCorretto(Number(e.target.value))}
                       className="form-select"
-                      style={{ backgroundColor: 'var(--bg-card)' }}
+                      value={materiaNuovoQuiz}
+                      onChange={(e) => {
+                        setMateriaNuovoQuiz(e.target.value);
+                        setDomandeSelezionateIds([]);
+                      }}
                     >
-                      {opzioniDomanda.map((opz, idx) => (
-                        <option key={`sel-opz-${idx}`} value={idx}>
-                          Opzione {idx + 1}
-                          {opz.trim() ? ` — ${opz.trim()}` : ''}
+                      {materieDocente.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
                         </option>
                       ))}
                     </select>
-                  </div>
-
-                  {opzioniDomanda.length < 6 && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      onClick={aggiungiCampoOpzione}
-                    >
-                      + Aggiungi opzione
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {nuovoTipo === 'aperta' && (
-              <div
-                style={{
-                  display: 'grid',
-                  gap: '10px',
-                  padding: '14px',
-                  borderRadius: 'var(--radius-lg)',
-                  backgroundColor: 'var(--bg-primary)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div style={{ display: 'grid', gap: '6px' }}>
-                  <label htmlFor="quiz-risposta-attesa" className="dsa-label">
-                    Parola o risposta attesa *
                   </label>
-                  <input
-                    id="quiz-risposta-attesa"
-                    type="text"
-                    required
-                    value={rispostaAttesa}
-                    onChange={(e) => setRispostaAttesa(e.target.value)}
-                    placeholder="Es. Fotosintesi"
-                    className="form-input"
-                    style={{ backgroundColor: 'var(--bg-card)' }}
-                  />
+
+                  <label style={{ display: 'grid', gap: '6px' }}>
+                    <span className="dsa-label">Classe</span>
+                    <select
+                      className="form-select"
+                      value={classeNuovoQuiz}
+                      onChange={(e) => setClasseNuovoQuiz(e.target.value)}
+                    >
+                      {classiDisponibili.map((cl) => (
+                        <option key={cl} value={cl}>
+                          {cl}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label style={{ display: 'grid', gap: '6px' }}>
+                    <span className="dsa-label">Soglia errori allerta (N)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      className="form-input mono-num"
+                      value={sogliaAllertaNuova}
+                      onChange={(e) =>
+                        setSogliaAllertaNuova(Math.max(1, Number(e.target.value) || 3))
+                      }
+                    />
+                  </label>
                 </div>
 
                 <label
@@ -1092,1269 +1040,1082 @@ export function QuizPage() {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '10px',
-                    minHeight: '44px',
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-primary)',
+                    border: '1px solid var(--border-color)',
                     cursor: 'pointer',
-                    fontSize: '0.93rem',
+                    fontSize: '0.92rem',
                   }}
                 >
                   <input
                     type="checkbox"
-                    checked={tolleranzaOrtografica}
-                    onChange={(e) => setTolleranzaOrtografica(e.target.checked)}
-                    style={{
-                      width: '18px',
-                      height: '18px',
-                      accentColor: 'var(--accent-primary)',
-                      cursor: 'pointer',
-                      flexShrink: 0,
-                    }}
+                    checked={accumuloRipetizioneNuovo}
+                    onChange={(e) => setAccumuloRipetizioneNuovo(e.target.checked)}
+                    style={{ width: '18px', height: '18px', accentColor: 'var(--accent-primary)' }}
                   />
                   <span>
-                    Attiva tolleranza ortografica (riconosce il concetto anche con piccoli errori
-                    di scrittura)
+                    Consenti l&apos;accumulo punti anche nei tentativi successivi / Ripassa
+                    (se disattivato, i punti vengono assegnati solo al 1° completamento)
                   </span>
                 </label>
-              </div>
-            )}
 
-            {nuovoTipo === 'numerica' && (
-              <div
-                style={{
-                  display: 'grid',
-                  gap: '6px',
-                  padding: '14px',
-                  borderRadius: 'var(--radius-lg)',
-                  backgroundColor: 'var(--bg-primary)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <div style={{ display: 'grid', gap: '6px', maxWidth: '280px' }}>
-                  <label htmlFor="quiz-valore-numerico" className="dsa-label">
-                    Valore numerico esatto *
-                  </label>
-                  <input
-                    id="quiz-valore-numerico"
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    value={valoreNumerico}
-                    onChange={(e) => setValoreNumerico(e.target.value)}
-                    placeholder="Es. 25 oppure 1,5"
-                    className="form-input mono-code"
-                    style={{ backgroundColor: 'var(--bg-card)' }}
-                  />
+                <div style={{ display: 'grid', gap: '8px' }}>
+                  <span className="dsa-label">
+                    Seleziona le domande di {materiaNuovoQuiz} ({domandeSelezionateIds.length}{' '}
+                    selezionate)
+                  </span>
+                  {domandePerNuovoQuiz.length === 0 ? (
+                    <span className="card-meta">
+                      Nessuna domanda presente per {materiaNuovoQuiz}. Aggiungila dal tab Banca
+                      Quesiti.
+                    </span>
+                  ) : (
+                    <div style={{ display: 'grid', gap: '6px' }}>
+                      {domandePerNuovoQuiz.map((d) => {
+                        const checked = domandeSelezionateIds.includes(d.id);
+                        return (
+                          <label
+                            key={d.id}
+                            style={{
+                              display: 'flex',
+                              gap: '10px',
+                              alignItems: 'center',
+                              padding: '8px 12px',
+                              borderRadius: 'var(--radius-sm)',
+                              border: '1px solid var(--border-color)',
+                              backgroundColor: checked
+                                ? 'var(--accent-primary-soft)'
+                                : 'var(--bg-primary)',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setDomandeSelezionateIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, d.id]
+                                    : prev.filter((id) => id !== d.id)
+                                )
+                              }
+                            />
+                            <span style={{ fontSize: '0.9rem' }}>
+                              <strong>{d.testo}</strong>{' '}
+                              <span className="card-meta">({etichettaTipoDomanda(d.tipo)})</span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              </div>
-            )}
 
-            <div style={{ display: 'grid', gap: '6px' }}>
-              <label htmlFor="quiz-spiegazione" className="dsa-label">
-                Spiegazione didattica (mostrata dopo la risposta)
-              </label>
-              <input
-                id="quiz-spiegazione"
-                type="text"
-                value={spiegazione}
-                onChange={(e) => setSpiegazione(e.target.value)}
-                placeholder="Breve spiegazione per aiutare lo studente a comprendere il risultato..."
-                className="form-input"
-              />
-            </div>
+                <button type="submit" className="btn btn-primary" style={{ width: 'fit-content' }}>
+                  Pubblica Quiz
+                </button>
 
-            {erroreDocente && (
-              <div
-                role="alert"
-                className="quiz-feedback wrong"
-                style={{ marginTop: 0, fontWeight: 600 }}
-              >
-                {erroreDocente}
-              </div>
-            )}
+                {feedbackNuovoQuiz && (
+                  <div role="status" className="quiz-feedback correct" style={{ marginTop: 0 }}>
+                    {feedbackNuovoQuiz}
+                  </div>
+                )}
+              </form>
+            </section>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
-              <button type="submit" className="btn btn-primary">
-                <svg
-                  width="17"
-                  height="17"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-                  <polyline points="17 21 17 13 7 13 7 21" />
-                  <polyline points="7 3 7 8 15 8" />
-                </svg>
-                <span>
-                  {idDomandaInModifica ? 'Salva Modifiche' : 'Salva Domanda nel Quiz'}
-                </span>
-              </button>
-            </div>
-          </form>
-
-          {feedbackDocente && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="quiz-feedback correct"
-              style={{ marginTop: 0, fontWeight: 600 }}
-            >
-              {feedbackDocente}
-            </div>
-          )}
-        </section>
-
-        <section className="card" style={{ display: 'grid', gap: '14px' }}>
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-            }}
-          >
-            <h2 style={{ margin: 0, fontSize: '1.18rem', color: 'var(--text-primary)' }}>
-              Banca Quesiti Attiva ({domandeQuiz.length})
-            </h2>
-            <span className="value-pill mono-code">{domandeQuiz.length}</span>
-          </div>
-
-          {domandeQuiz.length === 0 ? (
-            <div
-              style={{
-                padding: '22px 16px',
-                borderRadius: 'var(--radius-lg)',
-                border: '1px dashed var(--border-strong)',
-                backgroundColor: 'var(--bg-primary)',
-                color: 'var(--text-secondary)',
-                textAlign: 'center',
-              }}
-            >
-              Nessun quesito presente al momento.
-            </div>
-          ) : (
-            <div style={{ display: 'grid', gap: '12px' }}>
-              {domandeQuiz.map((dom) => {
-                const isInModifica = idDomandaInModifica === dom.id;
-                return (
+            <section className="card" style={{ display: 'grid', gap: '12px' }}>
+              <h2 style={{ margin: 0, fontSize: '1.16rem' }}>
+                Quiz pubblicati ({quizDocente.length})
+              </h2>
+              <div style={{ display: 'grid', gap: '10px' }}>
+                {quizDocente.map((quiz) => (
                   <article
-                    key={dom.id}
+                    key={quiz.id}
                     style={{
-                      padding: '16px',
-                      borderRadius: 'var(--radius-lg)',
-                      border: isInModifica
-                        ? '2px solid var(--accent-primary)'
-                        : '1px solid var(--border-color)',
-                      backgroundColor: isInModifica
-                        ? 'var(--accent-primary-soft)'
-                        : 'var(--bg-primary)',
+                      padding: '14px 16px',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: 'var(--bg-primary)',
+                      border: '1px solid var(--border-color)',
                       display: 'grid',
                       gap: '10px',
                     }}
                   >
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        gap: '8px',
-                        alignItems: 'center',
-                      }}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '8px', alignItems: 'center' }}>
+                      <div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                          <span className="subject-tag">{quiz.materia}</span>
+                          <strong>{quiz.titolo}</strong>
+                          <span className="card-meta">
+                            Classe {quiz.classeId ?? '2A'} · {quiz.domande.length} domande
+                          </span>
+                        </div>
+                        <span className="card-meta">
+                          Argomento: {quiz.argomento ?? quiz.titolo}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'center' }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.88rem' }}>
+                        <input
+                          type="checkbox"
+                          checked={quiz.accumuloPuntiRipetizione}
+                          onChange={(e) =>
+                            aggiornaConfigurazioneQuiz(quiz.id, {
+                              accumuloPuntiRipetizione: e.target.checked,
+                            })
+                          }
+                        />
+                        <span>Accumulo punti anche sui Ripassa</span>
+                      </label>
+
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.88rem' }}>
+                        <span>Soglia allerta errori (N):</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={10}
+                          className="form-input mono-num"
+                          style={{ width: '74px', minHeight: '36px', padding: '4px 8px' }}
+                          value={quiz.sogliaErroriAllerta ?? 3}
+                          onChange={(e) =>
+                            aggiornaConfigurazioneQuiz(quiz.id, {
+                              sogliaErroriAllerta: Math.max(1, Number(e.target.value) || 3),
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+
+        {/* TAB 3: BANCA QUESITI */}
+        {tabDocente === 'domande' && (
+          <>
+            <section ref={formDomandaRef} className="card" style={{ display: 'grid', gap: '14px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h2 style={{ margin: 0, fontSize: '1.16rem' }}>
+                  {idDomandaInModifica ? 'Modifica quesito' : 'Aggiungi nuovo quesito'}
+                </h2>
+                {idDomandaInModifica && (
+                  <button type="button" className="btn btn-sm btn-outline" onClick={resetFormDomanda}>
+                    Annulla modifica
+                  </button>
+                )}
+              </div>
+
+              <form onSubmit={gestisciSalvaDomanda} style={{ display: 'grid', gap: '12px' }}>
+                <div className="form-row-2">
+                  <label style={{ display: 'grid', gap: '6px' }}>
+                    <span className="dsa-label">Materia *</span>
+                    <select
+                      className="form-select"
+                      value={nuovaMateria}
+                      onChange={(e) => setNuovaMateria(e.target.value)}
                     >
-                      <span className="subject-tag">{dom.materia}</span>
-                      <span
-                        className="user-badge"
-                        style={{
-                          padding: '3px 10px',
-                          borderRadius: '999px',
-                          backgroundColor: 'var(--bg-card)',
-                          border: '1px solid var(--border-color)',
-                          fontSize: '0.78rem',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {etichettaTipoDomanda(dom.tipo)}
+                      {materieDocente.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label style={{ display: 'grid', gap: '6px' }}>
+                    <span className="dsa-label">Tipologia *</span>
+                    <select
+                      className="form-select"
+                      value={nuovoTipo}
+                      onChange={(e) => setNuovoTipo(e.target.value as TipoDomanda)}
+                    >
+                      <option value="chiusa">Scelta multipla</option>
+                      <option value="aperta">Risposta aperta (valutata dal docente)</option>
+                      <option value="numerica">Calcolo numerico</option>
+                    </select>
+                  </label>
+                </div>
+
+                <label style={{ display: 'grid', gap: '6px' }}>
+                  <span className="dsa-label">Testo della domanda *</span>
+                  <textarea
+                    rows={2}
+                    required
+                    className="form-textarea"
+                    value={nuovoTesto}
+                    onChange={(e) => setNuovoTesto(e.target.value)}
+                    style={{ minHeight: '76px' }}
+                  />
+                </label>
+
+                {nuovoTipo === 'chiusa' && (
+                  <div style={{ display: 'grid', gap: '8px' }}>
+                    {opzioniDomanda.map((opz, idx) => (
+                      <div key={idx} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <input
+                          type="radio"
+                          name="indice-corretto-docente"
+                          checked={indiceCorretto === idx}
+                          onChange={() => setIndiceCorretto(idx)}
+                          aria-label={`Segna opzione ${idx + 1} come corretta`}
+                        />
+                        <input
+                          type="text"
+                          required={idx < 2}
+                          className="form-input"
+                          placeholder={`Opzione ${idx + 1}`}
+                          value={opz}
+                          onChange={(e) =>
+                            setOpzioniDomanda((prev) =>
+                              prev.map((v, i) => (i === idx ? e.target.value : v))
+                            )
+                          }
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {nuovoTipo === 'aperta' && (
+                  <div style={{ display: 'grid', gap: '8px' }}>
+                    <input
+                      type="text"
+                      required
+                      className="form-input"
+                      placeholder="Risposta di riferimento (mostrata nel confronto e usata per tolleranza ortografica)..."
+                      value={rispostaAttesa}
+                      onChange={(e) => setRispostaAttesa(e.target.value)}
+                    />
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.88rem' }}>
+                      <input
+                        type="checkbox"
+                        checked={tolleranzaOrtografica}
+                        onChange={(e) => setTolleranzaOrtografica(e.target.checked)}
+                      />
+                      <span>
+                        Tolleranza ortografica non punitiva (attiva solo nelle materie non
+                        linguistiche)
                       </span>
-                      {dom.tolleranzaOrtografica && (
-                        <span className="score-badge">Tolleranza ortografica attiva</span>
-                      )}
-                      {isInModifica && (
-                        <span className="keyword-pill">In modifica</span>
-                      )}
-                    </div>
+                    </label>
+                  </div>
+                )}
 
-                    <strong style={{ fontSize: '1.02rem', color: 'var(--text-primary)' }}>
-                      {dom.testo}
-                    </strong>
+                {nuovoTipo === 'numerica' && (
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    className="form-input mono-num"
+                    placeholder="Valore numerico atteso"
+                    value={valoreNumerico}
+                    onChange={(e) => setValoreNumerico(e.target.value)}
+                    style={{ maxWidth: '220px' }}
+                  />
+                )}
 
-                    <div
-                      style={{
-                        fontSize: '0.9rem',
-                        color: 'var(--text-secondary)',
-                        padding: '8px 12px',
-                        borderRadius: 'var(--radius-sm)',
-                        backgroundColor: 'var(--bg-card)',
-                        border: '1px solid var(--border-color)',
-                        display: 'grid',
-                        gap: '4px',
-                      }}
+                <label style={{ display: 'grid', gap: '6px' }}>
+                  <span className="dsa-label">
+                    Spiegazione testuale (mostrata su richiesta dello studente dopo l&apos;invio)
+                  </span>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={spiegazione}
+                    onChange={(e) => setSpiegazione(e.target.value)}
+                  />
+                </label>
+
+                {erroreDocente && (
+                  <div role="alert" className="quiz-feedback wrong" style={{ marginTop: 0 }}>
+                    {erroreDocente}
+                  </div>
+                )}
+
+                <button type="submit" className="btn btn-primary" style={{ width: 'fit-content' }}>
+                  {idDomandaInModifica ? 'Salva modifiche' : 'Salva quesito'}
+                </button>
+
+                {feedbackDocente && (
+                  <div role="status" className="quiz-feedback correct" style={{ marginTop: 0 }}>
+                    {feedbackDocente}
+                  </div>
+                )}
+              </form>
+            </section>
+
+            <section className="card" style={{ display: 'grid', gap: '10px' }}>
+              <h2 style={{ margin: 0, fontSize: '1.14rem' }}>
+                Quesiti disponibili ({domandeQuiz.length})
+              </h2>
+              {domandeQuiz.map((dom) => (
+                <article
+                  key={dom.id}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-primary)',
+                    border: '1px solid var(--border-color)',
+                    display: 'grid',
+                    gap: '6px',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                    <span className="subject-tag">{dom.materia}</span>
+                    <span className="card-meta">{etichettaTipoDomanda(dom.tipo)}</span>
+                  </div>
+                  <strong>{dom.testo}</strong>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={() => avviaModificaDomanda(dom)}
                     >
-                      {dom.tipo === 'chiusa' && dom.opzioni && (
-                        <span>
-                          Risposta corretta:{' '}
-                          <strong style={{ color: 'var(--text-primary)' }}>
-                            {dom.opzioni[dom.indiceCorretto ?? 0] ?? '—'}
-                          </strong>{' '}
-                          ({dom.opzioni.length} opzioni)
-                        </span>
-                      )}
-                      {dom.tipo === 'aperta' && (
-                        <span>
-                          Risposta attesa:{' '}
-                          <strong style={{ color: 'var(--text-primary)' }}>
-                            {dom.rispostaAttesa ?? '—'}
-                          </strong>
-                        </span>
-                      )}
-                      {dom.tipo === 'numerica' && (
-                        <span>
-                          Valore esatto:{' '}
-                          <strong
-                            className="mono-code"
-                            style={{ color: 'var(--text-primary)' }}
-                          >
-                            {dom.valoreNumerico ?? '—'}
-                          </strong>
-                        </span>
-                      )}
-                      {dom.spiegazione && <span>Spiegazione: {dom.spiegazione}</span>}
-                    </div>
-
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        gap: '8px',
-                        paddingTop: '4px',
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline"
-                        onClick={() => avviaModificaDomanda(dom)}
-                      >
-                        Modifica
-                      </button>
-
-                      {domandaInConfermaElimina === dom.id ? (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-danger"
-                            onClick={() => gestisciEliminaDomanda(dom)}
-                          >
-                            Conferma eliminazione
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline"
-                            onClick={() => setDomandaInConfermaElimina(null)}
-                          >
-                            Annulla
-                          </button>
-                        </>
-                      ) : (
+                      Modifica
+                    </button>
+                    {domandaInConfermaElimina === dom.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={() => {
+                            eliminaDomandaQuiz(dom.id);
+                            setDomandaInConfermaElimina(null);
+                          }}
+                        >
+                          Conferma
+                        </button>
                         <button
                           type="button"
                           className="btn btn-sm btn-outline"
-                          onClick={() => setDomandaInConfermaElimina(dom.id)}
+                          onClick={() => setDomandaInConfermaElimina(null)}
                         >
-                          Elimina
+                          Annulla
                         </button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        onClick={() => setDomandaInConfermaElimina(dom.id)}
+                      >
+                        Elimina
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </section>
+          </>
+        )}
       </div>
     );
   }
 
   // =========================================================================
-  // VISTA STUDENTE: QUIZ INCLUSIVI, OVERRIDE DSA LOCALI E LINEA DEI NUMERI
+  // VISTA STUDENTE: LISTA QUIZ MATERIA → SVOLGIMENTO → RIEPILOGO → CONFRONTO
   // =========================================================================
-  const classeStudente =
-    utente?.classe?.trim().toUpperCase() ||
-    figlioAttivo?.classe?.trim().toUpperCase() ||
-    '2A';
-  const xpStudente = ottieniXpStudente(nomeUtente);
-  const badgeStudente = ottieniBadgeStudente(nomeUtente);
-  const obiettivoCooperativo = ottieniObiettivoClasse(istitutoCorrenteId, classeStudente);
+  const riepiloghiQuizMateria = ottieniQuizMateriaStudente({
+    istitutoId: istitutoCorrenteId,
+    classe: classeStudente,
+    materia: materiaCorrenteStudente,
+    studenteId,
+  });
 
-  const materieDisponibili = Array.from(
-    new Set(['Tutte', ...materieAttive, ...domandeQuiz.map((d) => d.materia)])
-  );
+  const progressoMateria = ottieniProgressoIndividuale({
+    studenteId,
+    materia: materiaCorrenteStudente,
+  });
 
-  const materiaFiltroEffettiva = materieDisponibili.includes(materiaFiltro)
-    ? materiaFiltro
-    : 'Tutte';
+  const badgeMateria = ottieniBadgeProfilo({
+    studenteId,
+    istitutoId: istitutoCorrenteId,
+    classe: classeStudente,
+    materia: materiaCorrenteStudente,
+    soloMateria: true,
+  });
 
-  const domandeFiltrate = domandeQuiz.filter(
-    (d) => materiaFiltroEffettiva === 'Tutte' || d.materia === materiaFiltroEffettiva
-  );
+  const quizAperto: QuizDidattico | null = quizApertoId
+    ? (quizDidattici.find((q) => q.id === quizApertoId) ?? null)
+    : null;
 
-  const domandeSuperateFiltrate = domandeFiltrate.filter((d) =>
-    haSuperatoDomanda(d.id, nomeUtente)
-  ).length;
+  const isMateriaQuizLinguistica = quizAperto
+    ? typeof quizAperto.isMateriaLinguistica === 'boolean'
+      ? quizAperto.isMateriaLinguistica
+      : isMateriaLinguistica(quizAperto.materia)
+    : isMateriaLinguistica(materiaCorrenteStudente);
 
-  const numeroOverrideAttivi = overrideLocale ? Object.keys(overrideLocale).length : 0;
-
-  const percentualeObiettivoClasse = obiettivoCooperativo
-    ? Math.min(
-        100,
-        Math.round(
-          (obiettivoCooperativo.puntiAttuali / obiettivoCooperativo.puntiObiettivo) * 100
-        )
-      )
-    : 0;
-
-  const impostaTemaLocale = (nuovoTema: TemaDsa) => {
-    aggiornaOverrideLocale({
-      tema: nuovoTema === configGlobale.tema ? undefined : nuovoTema,
-    });
+  const apriQuiz = (quiz: QuizDidattico) => {
+    fermaLettura();
+    setQuizApertoId(quiz.id);
+    setConsegnaApertaId(null);
+    setRisposteBozza({});
+    setAllerteUltime([]);
     setFeedbackOverride('');
+    setPannelloOverrideAperto(false);
+    setFaseStudente('svolgimento');
+    window.scrollTo({ top: 0 });
   };
 
-  const impostaBooleanoLocale = (
-    chiave:
-      | 'righelloAttivo'
-      | 'supportoNumericoAttivo'
-      | 'bordiAltoContrasto'
-      | 'sintesiVocaleAutomatica',
-    valore: boolean
-  ) => {
-    aggiornaOverrideLocale({
-      [chiave]: valore === configGlobale[chiave] ? undefined : valore,
-    });
-    setFeedbackOverride('');
+  const apriConfrontoConsegna = (quiz: QuizDidattico, consegnaId: string) => {
+    fermaLettura();
+    setQuizApertoId(quiz.id);
+    setConsegnaApertaId(consegnaId);
+    setAllerteUltime([]);
+    setFaseStudente('confronto');
+    window.scrollTo({ top: 0 });
   };
 
-  const impostaNumeroLocale = (
-    chiave: 'dimensioneTesto' | 'spaziaturaLettere' | 'spaziaturaParole' | 'interlinea',
-    valore: number
-  ) => {
-    const coincideConGlobale = Math.abs(valore - configGlobale[chiave]) < 0.001;
-    aggiornaOverrideLocale({
-      [chiave]: coincideConGlobale ? undefined : valore,
-    });
-    setFeedbackOverride('');
-  };
-
-  const gestisciSalvaOverrideGlobale = () => {
-    salvaOverrideComeGlobale();
-    setFeedbackOverride('Preferenze salvate nel profilo globale.');
-  };
-
-  const gestisciRipristinaProfiloGlobale = () => {
+  const tornaAllaLista = () => {
+    fermaLettura();
     azzeraOverrideLocale();
-    setFeedbackOverride('Ripristinate le impostazioni globali.');
+    setFaseStudente('lista');
+    setQuizApertoId(null);
+    setConsegnaApertaId(null);
+    setRisposteBozza({});
+    setPannelloOverrideAperto(false);
+    setFeedbackOverride('');
   };
 
-  const cambiaModalitaQuiz = (nuovaModalita: ModalitaQuiz) => {
-    setModalitaQuiz(nuovaModalita);
-    if (nuovaModalita === 'ripasso') {
-      setAvvisoSupportoMateria(null);
-    }
+  const aggiornaRispostaChiusa = (domandaId: string, indiceSelezionato: number) => {
+    setRisposteBozza((prev) => ({
+      ...prev,
+      [domandaId]: { domandaId, indiceSelezionato },
+    }));
   };
 
-  const gestisciFrecceModalita = (
-    evento: KeyboardEvent<HTMLButtonElement>,
-    modalitaCorrente: ModalitaQuiz
+  const aggiornaRispostaTesto = (
+    domandaId: string,
+    testoRisposta: string,
+    usataDettatura?: boolean
   ) => {
-    if (evento.key === 'ArrowLeft' || evento.key === 'ArrowRight') {
-      evento.preventDefault();
-      const prossima: ModalitaQuiz = modalitaCorrente === 'verifica' ? 'ripasso' : 'verifica';
-      cambiaModalitaQuiz(prossima);
-      if (prossima === 'verifica') {
-        tabVerificaRef.current?.focus();
-      } else {
-        tabRipassoRef.current?.focus();
-      }
-    }
+    setRisposteBozza((prev) => ({
+      ...prev,
+      [domandaId]: {
+        domandaId,
+        testoRisposta,
+        usataDettatura: usataDettatura ?? prev[domandaId]?.usataDettatura,
+      },
+    }));
   };
 
-  const aggiornaRisposta = (domandaId: string, valore: string) => {
-    setRisposteInserite((prev) => ({
-      ...prev,
-      [domandaId]: valore,
-    }));
-    if (esitiDomande[domandaId]) {
-      setEsitiDomande((prev) => {
-        const copia = { ...prev };
-        delete copia[domandaId];
-        return copia;
-      });
-    }
-    if (xpFeedbackPerDomanda[domandaId]) {
-      setXpFeedbackPerDomanda((prev) => {
-        const copia = { ...prev };
-        delete copia[domandaId];
-        return copia;
-      });
-    }
-  };
+  const confermaInvioAlDocente = () => {
+    if (!quizAperto) return;
+    const risposteArray: InputRispostaQuiz[] = quizAperto.domande.map(
+      (d) => risposteBozza[d.id] ?? { domandaId: d.id }
+    );
 
-  const gestisciVerificaRisposta = (domanda: DomandaQuiz) => {
-    const rispostaAttuale = risposteInserite[domanda.id] ?? '';
-    if (rispostaAttuale.trim().length === 0) return;
-
-    const esito = valutaRispostaQuiz(domanda.id, rispostaAttuale);
-
-    setEsitiDomande((prev) => ({
-      ...prev,
-      [domanda.id]: esito,
-    }));
-
-    const { allertaAttivata } = registraTentativoQuiz({
-      istitutoId: istitutoCorrenteId,
+    const strumentiEffettivi = ottieniStrumentiEffettiviQuiz(studenteId, quizAperto.id);
+    const risultato = inviaConsegnaQuiz({
+      quizId: quizAperto.id,
+      studenteId,
       studenteNome: nomeUtente,
-      materia: domanda.materia,
-      domandaId: domanda.id,
-      modalita: modalitaQuiz,
-      corretta: esito.corretta,
-      correttaConTolleranza: esito.correttaConTolleranza,
+      classeId: classeStudente,
+      istitutoId: istitutoCorrenteId,
+      risposte: risposteArray,
+      tolleranzaOrtograficaAttiva: strumentiEffettivi.tolleranzaOrtograficaAttiva,
+      overrideDsaUsati: overrideLocale ?? undefined,
     });
 
-    if (esito.corretta) {
-      const puntiGuadagnati = modalitaQuiz === 'verifica' ? 20 : 10;
-      const badgeNuovo =
-        sessioniConsecutiveDsa >= 3 && !badgeStudente.includes('Esploratore Compensativo')
-          ? 'Esploratore Compensativo'
-          : undefined;
-
-      const { xpAssegnati, badgeSbloccato } = assegnaXp(puntiGuadagnati, badgeNuovo, {
-        studenteNome: nomeUtente,
-        istitutoId: istitutoCorrenteId,
-        classe: classeStudente,
-        domandaId: domanda.id,
-      });
-
-      const messaggioXp =
-        xpAssegnati > 0
-          ? badgeSbloccato && badgeNuovo
-            ? `+${xpAssegnati} XP guadagnati · Nuovo badge sbloccato: ${badgeNuovo}!`
-            : `+${xpAssegnati} XP guadagnati!`
-          : badgeSbloccato && badgeNuovo
-            ? `Domanda già completata in precedenza (XP già assegnati) · Nuovo badge: ${badgeNuovo}!`
-            : 'Domanda già completata in precedenza: gli XP per questo quesito sono già stati assegnati.';
-
-      setXpFeedbackPerDomanda((prev) => ({
-        ...prev,
-        [domanda.id]: messaggioXp,
-      }));
-      if (avvisoSupportoMateria === domanda.materia) {
-        setAvvisoSupportoMateria(null);
-      }
-    } else {
-      setXpFeedbackPerDomanda((prev) => {
-        const copia = { ...prev };
-        delete copia[domanda.id];
-        return copia;
-      });
-      if (modalitaQuiz === 'verifica' && allertaAttivata) {
-        setAvvisoSupportoMateria(domanda.materia);
-      }
-    }
-
-    if (sintesiVocaleAutomatica) {
-      if (esito.spiegazione) {
-        leggiTesto(esito.spiegazione, `quiz-spiegazione-${domanda.id}`);
-      } else {
-        const messaggioVocale = esito.corretta
-          ? esito.correttaConTolleranza
-            ? 'Risposta corretta! Concetto riconosciuto con tolleranza ortografica.'
-            : 'Risposta corretta! Ottimo lavoro.'
-          : 'Non ancora corretta. Riprova quando vuoi.';
-        leggiTesto(messaggioVocale, `quiz-esito-${domanda.id}`);
-      }
-    }
+    if (!risultato) return;
+    setConsegnaApertaId(risultato.consegna.id);
+    setAllerteUltime(risultato.allerteAttivate);
+    setFaseStudente('confronto');
+    window.scrollTo({ top: 0 });
   };
 
-  const gestisciInvioDaTastiera = (
-    evento: KeyboardEvent<HTMLInputElement>,
-    domanda: DomandaQuiz,
-    rispostaCorrente: string
-  ) => {
-    if (evento.key === 'Enter' && rispostaCorrente.trim().length > 0) {
-      evento.preventDefault();
-      gestisciVerificaRisposta(domanda);
-    }
-  };
-
-  const avvisoPertinente =
-    Boolean(avvisoSupportoMateria) &&
-    (materiaFiltroEffettiva === 'Tutte' || avvisoSupportoMateria === materiaFiltroEffettiva);
-
-  const mostraBannerSupporto =
-    modalitaQuiz === 'verifica' &&
-    (avvisoPertinente ||
-      (materiaFiltroEffettiva !== 'Tutte' &&
-        verificaAllertaErrori(materiaFiltroEffettiva, nomeUtente)));
-
-  return (
-    <div className="page-section">
-      <section
-        className="card"
-        style={{
-          display: 'grid',
-          gap: '16px',
-          backgroundImage:
-            'radial-gradient(circle at top right, var(--accent-primary-soft), transparent 60%)',
-        }}
-      >
-        <div className="page-header" style={{ alignItems: 'flex-start' }}>
-          <div style={{ display: 'grid', gap: '6px' }}>
-            <div>
-              <span className="subject-tag">Allenamento e Verifiche Inclusive</span>
-            </div>
-            <h1 className="page-title">Quiz di Verifica e Ripasso</h1>
-          </div>
-
-          <div
-            className="role-segmented"
-            role="tablist"
-            aria-label="Modalità di svolgimento quiz"
-            style={{
-              gridTemplateColumns: 'repeat(2, 1fr)',
-              width: 'min(100%, 360px)',
-            }}
-          >
-            <button
-              ref={tabVerificaRef}
-              type="button"
-              role="tab"
-              aria-selected={modalitaQuiz === 'verifica'}
-              tabIndex={modalitaQuiz === 'verifica' ? 0 : -1}
-              className={`role-pill ${modalitaQuiz === 'verifica' ? 'active' : ''}`}
-              onClick={() => cambiaModalitaQuiz('verifica')}
-              onKeyDown={(e) => gestisciFrecceModalita(e, 'verifica')}
-              style={{ fontSize: '0.84rem', padding: '8px 10px' }}
-            >
-              Verifica (+20 XP)
-            </button>
-
-            <button
-              ref={tabRipassoRef}
-              type="button"
-              role="tab"
-              aria-selected={modalitaQuiz === 'ripasso'}
-              tabIndex={modalitaQuiz === 'ripasso' ? 0 : -1}
-              className={`role-pill ${modalitaQuiz === 'ripasso' ? 'active' : ''}`}
-              onClick={() => cambiaModalitaQuiz('ripasso')}
-              onKeyDown={(e) => gestisciFrecceModalita(e, 'ripasso')}
-              style={{ fontSize: '0.84rem', padding: '8px 10px' }}
-            >
-              Ripasso Libero (+10 XP)
-            </button>
-          </div>
-        </div>
-
-        <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          {modalitaQuiz === 'verifica'
-            ? 'In modalità Verifica i risultati vengono registrati per il docente. Ogni domanda assegna XP la prima volta che viene superata.'
-            : 'In modalità Ripasso Libero puoi esercitarti senza pressione e senza segnalazioni di errore.'}
-        </p>
-
-        <div
+  // ---------- FASE 1: LISTA QUIZ DELLA MATERIA ----------
+  if (faseStudente === 'lista' || !quizAperto) {
+    return (
+      <div className="page-section">
+        <section
+          className="card"
           style={{
-            padding: '14px 16px',
-            borderRadius: 'var(--radius-lg)',
-            border: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-primary)',
             display: 'grid',
-            gap: '10px',
+            gap: '16px',
+            backgroundImage:
+              'radial-gradient(circle at top right, var(--accent-primary-soft), transparent 60%)',
           }}
         >
+          <div className="page-header" style={{ alignItems: 'flex-start' }}>
+            <div style={{ display: 'grid', gap: '6px', maxWidth: '640px' }}>
+              <span className="subject-tag">
+                {materiaCorrenteStudente} · Classe {classeStudente}
+              </span>
+              <h1 className="page-title">Quiz di {materiaCorrenteStudente}</h1>
+              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
+                Svolgi i quiz caricati dal docente di{' '}
+                <strong>{materiaCorrenteStudente}</strong>. Dopo ogni consegna vedrai il
+                confronto con le soluzioni corrette e potrai richiedere la spiegazione di ogni
+                quesito.
+              </p>
+            </div>
+            {onApriBadge && (
+              <button type="button" className="btn btn-sm btn-outline" onClick={onApriBadge}>
+                Tutti i badge
+              </button>
+            )}
+          </div>
+
+          {/* RESOCONTO SCORE & BADGE DELLA MATERIA */}
           <div
             style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '10px',
+              display: 'grid',
+              gap: '12px',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              padding: '14px',
+              borderRadius: 'var(--radius-lg)',
+              backgroundColor: 'var(--bg-primary)',
+              border: '1px solid var(--border-color)',
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                gap: '10px',
-              }}
-            >
-              <span className="score-badge mono-code">I tuoi XP: {xpStudente} XP</span>
-              <span className="value-pill mono-code">
-                Completate: {domandeSuperateFiltrate} / {domandeFiltrate.length}
+            <div style={{ display: 'grid', gap: '4px' }}>
+              <span className="card-meta">Score in {materiaCorrenteStudente}</span>
+              <strong
+                className="mono-num"
+                style={{ fontSize: '1.38rem', color: 'var(--accent-primary-text)' }}
+              >
+                {progressoMateria.puntiAttuali} punti
+              </strong>
+              <span className="card-meta">
+                {progressoMateria.quizCompletati} quiz completati su{' '}
+                {riepiloghiQuizMateria.length}
               </span>
-              {obiettivoCooperativo && (
-                <span style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>
-                  <strong>{obiettivoCooperativo.titolo}:</strong>{' '}
-                  <span className="mono-code">
-                    {obiettivoCooperativo.puntiAttuali} / {obiettivoCooperativo.puntiObiettivo} XP (
-                    {percentualeObiettivoClasse}%)
-                  </span>
-                </span>
+            </div>
+
+            <div style={{ display: 'grid', gap: '6px', alignContent: 'start' }}>
+              <span className="card-meta">
+                Badge di {materiaCorrenteStudente}
+              </span>
+              {badgeMateria.length === 0 ? (
+                <span className="card-meta">Nessun badge specifico ancora definito.</span>
+              ) : (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {badgeMateria.map((b) => (
+                    <span
+                      key={b.id}
+                      className="keyword-pill"
+                      style={
+                        b.sbloccato
+                          ? {
+                              backgroundColor: 'var(--accent-primary-soft)',
+                              borderColor: 'var(--accent-primary)',
+                              color: 'var(--accent-primary-text)',
+                            }
+                          : { opacity: 0.6 }
+                      }
+                      title={b.descrizione}
+                    >
+                      {b.icona} {b.titolo} {b.sbloccato ? '✓' : `(${b.sogliaPunti} pt)`}
+                    </span>
+                  ))}
+                </div>
               )}
             </div>
-
-            {badgeStudente.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {badgeStudente.map((badge) => (
-                  <span key={badge} className="keyword-pill">
-                    {badge}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {obiettivoCooperativo && (
-            <div
-              role="progressbar"
-              aria-valuenow={percentualeObiettivoClasse}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label={`Avanzamento sfida di classe: ${percentualeObiettivoClasse}%`}
-              style={{
-                height: '10px',
-                borderRadius: '999px',
-                backgroundColor: 'var(--bg-surface-2)',
-                border: '1px solid var(--border-color)',
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  width: `${percentualeObiettivoClasse}%`,
-                  height: '100%',
-                  backgroundColor: 'var(--accent-primary)',
-                  transition: 'width 0.25s ease',
-                }}
-              />
-            </div>
-          )}
-        </div>
-
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '10px',
-            paddingTop: '4px',
-          }}
-        >
-          <div
-            style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}
-            role="group"
-            aria-label="Filtra quiz per materia"
-          >
-            {materieDisponibili.map((mat) => (
-              <button
-                key={mat}
-                type="button"
-                className={`btn btn-sm ${materiaFiltroEffettiva === mat ? 'btn-primary' : 'btn-outline'}`}
-                aria-pressed={materiaFiltroEffettiva === mat}
-                onClick={() => setMateriaFiltro(mat)}
-                style={{ borderRadius: '999px', padding: '6px 14px' }}
-              >
-                {mat}
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-            <button
-              type="button"
-              className={`btn btn-sm ${supportoNumericoAttivo ? 'btn-audio' : 'btn-outline'}`}
-              aria-pressed={supportoNumericoAttivo}
-              onClick={() =>
-                impostaBooleanoLocale('supportoNumericoAttivo', !supportoNumericoAttivo)
-              }
-              style={{ borderRadius: '999px', padding: '6px 14px' }}
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="2" y="7" width="20" height="10" rx="2" />
-                <line x1="6" y1="7" x2="6" y2="11" />
-                <line x1="10" y1="7" x2="10" y2="13" />
-                <line x1="14" y1="7" x2="14" y2="11" />
-                <line x1="18" y1="7" x2="18" y2="13" />
-              </svg>
-              <span>
-                {supportoNumericoAttivo
-                  ? 'Nascondi linea dei numeri'
-                  : 'Mostra linea dei numeri'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className={`btn btn-sm ${
-                pannelloOverrideAperto || haOverrideLocale ? 'btn-primary' : 'btn-outline'
-              }`}
-              aria-expanded={pannelloOverrideAperto}
-              aria-controls="pannello-override-dsa-quiz"
-              onClick={() => setPannelloOverrideAperto((prev) => !prev)}
-              style={{ borderRadius: '999px', padding: '6px 14px' }}
-            >
-              <span>
-                {haOverrideLocale
-                  ? `Adatta quiz (${numeroOverrideAttivi})`
-                  : 'Adatta solo questo quiz'}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {(haOverrideLocale || feedbackOverride) && !pannelloOverrideAperto && (
-          <div
-            role="status"
-            aria-live="polite"
-            style={{
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: haOverrideLocale
-                ? 'var(--accent-primary-soft)'
-                : 'var(--accent-audio-soft)',
-              border: `1px solid ${
-                haOverrideLocale ? 'var(--accent-primary)' : 'var(--accent-audio)'
-              }`,
-              color: haOverrideLocale
-                ? 'var(--accent-primary-text)'
-                : 'var(--accent-audio-text)',
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '10px',
-              fontSize: '0.88rem',
-            }}
-          >
-            <span>
-              {haOverrideLocale
-                ? `Impostazioni temporanee attive solo per questo quiz (${numeroOverrideAttivi} modifiche rispetto al profilo globale).`
-                : feedbackOverride}
-            </span>
-            {haOverrideLocale && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline"
-                  onClick={gestisciRipristinaProfiloGlobale}
-                >
-                  Ripristina globale
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  onClick={gestisciSalvaOverrideGlobale}
-                >
-                  Salva come predefinito
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {pannelloOverrideAperto && (
-          <div
-            id="pannello-override-dsa-quiz"
-            style={{
-              padding: '16px',
-              borderRadius: 'var(--radius-lg)',
-              backgroundColor: 'var(--bg-primary)',
-              border: '1px solid var(--border-strong)',
-              display: 'grid',
-              gap: '16px',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'space-between',
-                alignItems: 'flex-start',
-                gap: '10px',
-              }}
-            >
-              <div style={{ display: 'grid', gap: '4px' }}>
-                <strong style={{ fontSize: '0.98rem', color: 'var(--text-primary)' }}>
-                  Personalizzazione temporanea DSA per questo quiz
-                </strong>
-                <span style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-                  Le modifiche valgono solo finché resti in questa pagina e tornano al profilo
-                  globale quando esci, a meno che tu non prema «Salva come predefinito».
-                </span>
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                onClick={() => setPannelloOverrideAperto(false)}
-              >
-                Chiudi pannello
-              </button>
-            </div>
-
-            <div style={{ display: 'grid', gap: '8px' }}>
-              <span className="dsa-label" style={{ fontSize: '0.88rem' }}>
-                Sfondo a basso contrasto
-              </span>
-              <div className="form-row-3" role="group" aria-label="Tema temporaneo del quiz">
-                {OPZIONI_TEMA_QUIZ.map((opzione) => {
-                  const attivo = tema === opzione.id;
-                  return (
-                    <button
-                      key={opzione.id}
-                      type="button"
-                      aria-pressed={attivo}
-                      onClick={() => impostaTemaLocale(opzione.id)}
-                      style={stileToggleOverride(attivo)}
-                    >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                        <span
-                          aria-hidden="true"
-                          style={{
-                            width: '20px',
-                            height: '20px',
-                            borderRadius: '6px',
-                            backgroundColor: opzione.sfondo,
-                            border: '1px solid rgba(15, 23, 42, 0.22)',
-                            flexShrink: 0,
-                          }}
-                        />
-                        <span>{opzione.etichetta}</span>
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        style={{
-                          width: '10px',
-                          height: '10px',
-                          borderRadius: '50%',
-                          backgroundColor: opzione.accento,
-                          flexShrink: 0,
-                        }}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gap: '10px',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-              }}
-            >
-              <button
-                type="button"
-                aria-pressed={righelloAttivo}
-                onClick={() => impostaBooleanoLocale('righelloAttivo', !righelloAttivo)}
-                style={stileToggleOverride(righelloAttivo)}
-              >
-                <span>Righello digitale</span>
-                <span className="mono-code">{righelloAttivo ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={supportoNumericoAttivo}
-                onClick={() =>
-                  impostaBooleanoLocale('supportoNumericoAttivo', !supportoNumericoAttivo)
-                }
-                style={stileToggleOverride(supportoNumericoAttivo)}
-              >
-                <span>Linea dei numeri</span>
-                <span className="mono-code">{supportoNumericoAttivo ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={bordiAltoContrasto}
-                onClick={() =>
-                  impostaBooleanoLocale('bordiAltoContrasto', !bordiAltoContrasto)
-                }
-                style={stileToggleOverride(bordiAltoContrasto)}
-              >
-                <span>Bordi alto contrasto</span>
-                <span className="mono-code">{bordiAltoContrasto ? 'ON' : 'OFF'}</span>
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={sintesiVocaleAutomatica}
-                onClick={() =>
-                  impostaBooleanoLocale('sintesiVocaleAutomatica', !sintesiVocaleAutomatica)
-                }
-                style={stileToggleOverride(sintesiVocaleAutomatica)}
-              >
-                <span>Leggi esiti in automatico</span>
-                <span className="mono-code">{sintesiVocaleAutomatica ? 'ON' : 'OFF'}</span>
-              </button>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gap: '14px',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-              }}
-            >
-              <label style={{ display: 'grid', gap: '6px' }}>
-                <span
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: '0.86rem',
-                    fontWeight: 600,
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  <span>Dimensione testo</span>
-                  <span className="mono-code">{dimensioneTesto.toFixed(1)}px</span>
-                </span>
-                <input
-                  type="range"
-                  min={15}
-                  max={24}
-                  step={0.5}
-                  value={dimensioneTesto}
-                  onChange={(e) => impostaNumeroLocale('dimensioneTesto', Number(e.target.value))}
-                  style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
-                />
-              </label>
-
-              <label style={{ display: 'grid', gap: '6px' }}>
-                <span
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: '0.86rem',
-                    fontWeight: 600,
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  <span>Spaziatura lettere</span>
-                  <span className="mono-code">{spaziaturaLettere.toFixed(2)}em</span>
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={0.4}
-                  step={0.01}
-                  value={spaziaturaLettere}
-                  onChange={(e) =>
-                    impostaNumeroLocale('spaziaturaLettere', Number(e.target.value))
-                  }
-                  style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
-                />
-              </label>
-
-              <label style={{ display: 'grid', gap: '6px' }}>
-                <span
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: '0.86rem',
-                    fontWeight: 600,
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  <span>Spaziatura parole</span>
-                  <span className="mono-code">{spaziaturaParole.toFixed(2)}em</span>
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={0.8}
-                  step={0.02}
-                  value={spaziaturaParole}
-                  onChange={(e) =>
-                    impostaNumeroLocale('spaziaturaParole', Number(e.target.value))
-                  }
-                  style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
-                />
-              </label>
-
-              <label style={{ display: 'grid', gap: '6px' }}>
-                <span
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: '0.86rem',
-                    fontWeight: 600,
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  <span>Interlinea</span>
-                  <span className="mono-code">{interlinea.toFixed(2)}</span>
-                </span>
-                <input
-                  type="range"
-                  min={1.0}
-                  max={3.0}
-                  step={0.05}
-                  value={interlinea}
-                  onChange={(e) => impostaNumeroLocale('interlinea', Number(e.target.value))}
-                  style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
-                />
-              </label>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '10px',
-                paddingTop: '12px',
-                borderTop: '1px solid var(--border-color)',
-              }}
-            >
-              <span
-                role="status"
-                aria-live="polite"
-                style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}
-              >
-                {feedbackOverride ||
-                  (haOverrideLocale
-                    ? `${numeroOverrideAttivi} parametri temporanei diversi dal profilo globale.`
-                    : 'Stai usando il tuo profilo globale.')}
-              </span>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline"
-                  disabled={!haOverrideLocale}
-                  onClick={gestisciRipristinaProfiloGlobale}
-                >
-                  Ripristina profilo globale
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  disabled={!haOverrideLocale}
-                  onClick={gestisciSalvaOverrideGlobale}
-                >
-                  Salva come predefinito
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {mostraBannerSupporto && (
-        <section
-          role="status"
-          aria-live="polite"
-          className="card quiz-feedback warning"
-          style={{
-            marginTop: 0,
-            display: 'grid',
-            gap: '10px',
-            borderWidth: '2px',
-            borderLeft: '6px solid var(--accent-warning-border)',
-          }}
-        >
-          <strong>Piccola pausa di supporto:</strong>
-          <p style={{ margin: 0 }}>
-            Hai incontrato qualche difficoltà consecutiva in{' '}
-            <strong>
-              {avvisoPertinente ? avvisoSupportoMateria : materiaFiltroEffettiva}
-            </strong>
-            . Puoi passare al <strong>Ripasso Libero</strong> per provare senza pressione oppure
-            ascoltare la spiegazione con la sintesi vocale.
-          </p>
-          <div>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              onClick={() => cambiaModalitaQuiz('ripasso')}
-            >
-              Passa a Ripasso Libero
-            </button>
           </div>
         </section>
-      )}
 
-      {domandeFiltrate.length === 0 ? (
-        <section className="card">
-          <div
-            style={{
-              padding: '24px 16px',
-              borderRadius: 'var(--radius-lg)',
-              border: '1px dashed var(--border-strong)',
-              backgroundColor: 'var(--bg-primary)',
-              color: 'var(--text-secondary)',
-              textAlign: 'center',
-            }}
-          >
-            Nessun quesito disponibile per la materia selezionata.
-          </div>
-        </section>
-      ) : (
-        <div style={{ display: 'grid', gap: '18px' }}>
-          {domandeFiltrate.map((domanda, indice) => {
-            const rispostaCorrente = risposteInserite[domanda.id] ?? '';
-            const esito = esitiDomande[domanda.id];
-            const messaggioXp = xpFeedbackPerDomanda[domanda.id];
-            const giaSuperata = haSuperatoDomanda(domanda.id, nomeUtente);
-            const mostraAiutoMatematico =
-              domanda.tipo === 'numerica' || domanda.materia.toLowerCase() === 'matematica';
-            const scalaNumerica = calcolaScalaNumerica(domanda.valoreNumerico);
-
-            return (
-              <article
-                key={domanda.id}
-                className="card"
-                style={{
-                  display: 'grid',
-                  gap: '16px',
-                  boxShadow: 'var(--shadow-xs)',
-                  borderColor: esito
-                    ? esito.corretta
-                      ? 'var(--accent-audio)'
-                      : 'var(--accent-warning-border)'
-                    : 'var(--border-color)',
-                }}
-              >
-                <div
+        {riepiloghiQuizMateria.length === 0 ? (
+          <section className="card">
+            <div
+              style={{
+                padding: '24px 16px',
+                borderRadius: 'var(--radius-lg)',
+                border: '1px dashed var(--border-strong)',
+                backgroundColor: 'var(--bg-primary)',
+                textAlign: 'center',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              Nessun quiz caricato dal docente per {materiaCorrenteStudente} al momento.
+            </div>
+          </section>
+        ) : (
+          <div style={{ display: 'grid', gap: '14px' }}>
+            {riepiloghiQuizMateria.map((item) => {
+              const { quiz } = item;
+              return (
+                <article
+                  key={quiz.id}
+                  className="card"
                   style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '8px',
-                    paddingBottom: '10px',
-                    borderBottom: '1px solid var(--border-color)',
+                    display: 'grid',
+                    gap: '12px',
+                    boxShadow: 'var(--shadow-xs)',
                   }}
                 >
                   <div
                     style={{
                       display: 'flex',
                       flexWrap: 'wrap',
-                      gap: '8px',
-                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      gap: '12px',
                     }}
                   >
-                    <span className="subject-tag">{domanda.materia}</span>
-                    <span
-                      className="user-badge"
-                      style={{
-                        padding: '3px 10px',
-                        borderRadius: '999px',
-                        backgroundColor: 'var(--bg-primary)',
-                        border: '1px solid var(--border-color)',
-                        fontSize: '0.8rem',
-                        fontWeight: 600,
-                      }}
-                    >
-                      Domanda {indice + 1} · {etichettaTipoDomanda(domanda.tipo)}
-                    </span>
-                    {domanda.tolleranzaOrtografica && (
-                      <span className="score-badge">Tolleranza ortografica attiva</span>
-                    )}
-                  </div>
+                    <div style={{ display: 'grid', gap: '6px', flex: '1 1 300px' }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                        <span className="subject-tag">{quiz.materia}</span>
+                        <span className="value-pill mono-num">
+                          {quiz.domande.length}{' '}
+                          {quiz.domande.length === 1 ? 'domanda' : 'domande'}
+                        </span>
+                        <span className="card-meta">
+                          {quiz.accumuloPuntiRipetizione
+                            ? 'Punti accumulabili anche sui ripassi'
+                            : 'Punti solo al 1° completamento'}
+                        </span>
+                        {item.inAttesaRevisioneDocente && (
+                          <span
+                            className="value-pill"
+                            style={{
+                              backgroundColor: 'var(--accent-warning-soft)',
+                              borderColor: 'var(--accent-warning-border)',
+                              color: 'var(--accent-warning-text)',
+                            }}
+                          >
+                            In attesa revisione docente
+                          </span>
+                        )}
+                      </div>
 
-                  {giaSuperata && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          onClick={() => apriQuiz(quiz)}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            padding: 0,
+                            margin: 0,
+                            fontFamily: 'Lexend, sans-serif',
+                            fontSize: '1.2rem',
+                            fontWeight: 700,
+                            color: 'var(--text-primary)',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            textDecoration: 'underline',
+                            textUnderlineOffset: '3px',
+                          }}
+                        >
+                          {quiz.titolo}
+                        </button>
+
+                        {/* Pulsante Ripassa affianco al nome del quiz dopo la prima volta */}
+                        {item.mostraPulsanteRipassa && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline"
+                            onClick={() => apriQuiz(quiz)}
+                            style={{ borderRadius: '999px' }}
+                          >
+                            Ripassa
+                          </button>
+                        )}
+                      </div>
+
+                      <span className="card-meta">
+                        Argomento: {quiz.argomento ?? quiz.titolo}
+                        {quiz.docenteNome ? ` · ${quiz.docenteNome}` : ''}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                      {item.svoltoAlmenoUnaVolta ? (
+                        <>
+                          <span className="score-badge mono-num">
+                            Score: {item.migliorPunteggio}/{item.punteggioMassimo}
+                          </span>
+                          {item.ultimaConsegna && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline"
+                              onClick={() =>
+                                apriConfrontoConsegna(quiz, item.ultimaConsegna!.id)
+                              }
+                            >
+                              Vedi confronto
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => apriQuiz(quiz)}
+                        >
+                          Inizia Quiz
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ---------- FASE 2: SVOLGIMENTO QUIZ ----------
+  if (faseStudente === 'svolgimento') {
+    const strumentiGlobali = ottieniStrumentiGlobaliStudente(studenteId);
+    const overrideStrumenti = ottieniOverrideStrumentiQuiz(studenteId, quizAperto.id);
+    const strumentiEffettivi = ottieniStrumentiEffettiviQuiz(studenteId, quizAperto.id);
+    const haOverrideStrumenti = Object.keys(overrideStrumenti).length > 0;
+
+    const risposteCompilate = quizAperto.domande.filter((d) => {
+      const r = risposteBozza[d.id];
+      if (!r) return false;
+      if (d.tipo === 'chiusa') return typeof r.indiceSelezionato === 'number';
+      return Boolean((r.testoRisposta ?? '').trim());
+    }).length;
+
+    const toggleStrumentoLocale = (chiave: keyof ConfigurazioneStrumentiDsa) => {
+      const nuovoValore = !strumentiEffettivi[chiave];
+      aggiornaOverrideStrumentiQuiz(studenteId, quizAperto.id, {
+        [chiave]: nuovoValore === strumentiGlobali[chiave] ? undefined : nuovoValore,
+      });
+
+      if (chiave === 'evidenziazioneRigaAttiva') {
+        aggiornaOverrideLocale({
+          righelloAttivo: nuovoValore === configGlobale.righelloAttivo ? undefined : nuovoValore,
+        });
+      } else if (chiave === 'lineaDeiNumeriAttiva') {
+        aggiornaOverrideLocale({
+          supportoNumericoAttivo:
+            nuovoValore === configGlobale.supportoNumericoAttivo ? undefined : nuovoValore,
+        });
+      } else if (chiave === 'sintesiVocaleAttiva') {
+        aggiornaOverrideLocale({
+          sintesiVocaleAutomatica:
+            nuovoValore === configGlobale.sintesiVocaleAutomatica ? undefined : nuovoValore,
+        });
+      } else if (chiave === 'dettaturaVocaleAttiva') {
+        aggiornaOverrideLocale({
+          dettaturaAttiva:
+            nuovoValore === configGlobale.dettaturaAttiva ? undefined : nuovoValore,
+        });
+      } else if (chiave === 'tolleranzaOrtograficaAttiva') {
+        aggiornaOverrideLocale({
+          tolleranzaOrtografica:
+            nuovoValore === configGlobale.tolleranzaOrtografica ? undefined : nuovoValore,
+        });
+      } else if (chiave === 'spaziaturaAumentata') {
+        aggiornaOverrideLocale({
+          dimensioneTesto: nuovoValore ? 18 : configGlobale.dimensioneTesto,
+          spaziaturaLettere: nuovoValore ? 0.08 : configGlobale.spaziaturaLettere,
+          spaziaturaParole: nuovoValore ? 0.16 : configGlobale.spaziaturaParole,
+          interlinea: nuovoValore ? 1.8 : configGlobale.interlinea,
+        });
+      }
+      setFeedbackOverride('');
+    };
+
+    const ripristinaStrumentiGlobali = () => {
+      resetOverrideStrumentiQuiz(studenteId, quizAperto.id);
+      azzeraOverrideLocale();
+      setFeedbackOverride('Ripristinate le impostazioni globali del profilo.');
+    };
+
+    const salvaStrumentiComeGlobali = () => {
+      aggiornaStrumentiGlobaliStudente(studenteId, strumentiEffettivi);
+      resetOverrideStrumentiQuiz(studenteId, quizAperto.id);
+      salvaOverrideComeGlobale();
+      setFeedbackOverride('Strumenti salvati anche nelle impostazioni globali del profilo.');
+    };
+
+    return (
+      <div className="page-section">
+        <section className="card" style={{ display: 'grid', gap: '14px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+            <div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                <button type="button" className="btn btn-sm btn-outline" onClick={tornaAllaLista}>
+                  ← Lista quiz
+                </button>
+                <span className="subject-tag">{quizAperto.materia}</span>
+                {isMateriaQuizLinguistica ? (
+                  <span className="value-pill">Materia linguistica (ortografia valutata)</span>
+                ) : (
+                  <span className="score-badge">
+                    Tolleranza ortografica non punitiva disponibile
+                  </span>
+                )}
+              </div>
+              <h1 className="page-title" style={{ marginTop: '8px' }}>
+                {quizAperto.titolo}
+              </h1>
+              <p className="card-meta" style={{ margin: '4px 0 0' }}>
+                Risposte compilate: <strong>{risposteCompilate}</strong> su{' '}
+                <strong>{quizAperto.domande.length}</strong>. Prima di inviare al docente potrai
+                rivedere il riepilogo completo.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className={`btn btn-sm ${
+                pannelloOverrideAperto || haOverrideLocale || haOverrideStrumenti
+                  ? 'btn-primary'
+                  : 'btn-outline'
+              }`}
+              aria-expanded={pannelloOverrideAperto}
+              onClick={() => setPannelloOverrideAperto((p) => !p)}
+              style={{ borderRadius: '999px' }}
+            >
+              Strumenti solo per questo quiz
+            </button>
+          </div>
+
+          {pannelloOverrideAperto && (
+            <div
+              style={{
+                padding: '14px',
+                borderRadius: 'var(--radius-lg)',
+                backgroundColor: 'var(--bg-primary)',
+                border: '1px solid var(--border-strong)',
+                display: 'grid',
+                gap: '12px',
+              }}
+            >
+              <strong style={{ fontSize: '0.96rem' }}>
+                Personalizzazione locale per questo quiz (non modifica il profilo globale)
+              </strong>
+
+              <div className="form-row-3">
+                {OPZIONI_TEMA_QUIZ.map((opz) => (
+                  <button
+                    key={opz.id}
+                    type="button"
+                    aria-pressed={tema === opz.id}
+                    style={stileToggleOverride(tema === opz.id)}
+                    onClick={() =>
+                      aggiornaOverrideLocale({
+                        tema: opz.id === configGlobale.tema ? undefined : opz.id,
+                      })
+                    }
+                  >
+                    <span>{opz.etichetta}</span>
                     <span
-                      className="keyword-pill"
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        backgroundColor: 'var(--accent-audio-soft)',
-                        borderColor: 'var(--accent-audio)',
-                        color: 'var(--accent-audio-text)',
+                        width: '14px',
+                        height: '14px',
+                        borderRadius: '50%',
+                        backgroundColor: opz.sfondo,
+                        border: '1px solid rgba(0,0,0,0.2)',
                       }}
-                    >
-                      <svg
-                        width="13"
-                        height="13"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                      <span>Superata</span>
-                    </span>
-                  )}
+                    />
+                  </button>
+                ))}
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gap: '8px',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                }}
+              >
+                <button
+                  type="button"
+                  style={stileToggleOverride(strumentiEffettivi.spaziaturaAumentata)}
+                  onClick={() => toggleStrumentoLocale('spaziaturaAumentata')}
+                >
+                  <span>Spaziatura aumentata</span>
+                  <span>{strumentiEffettivi.spaziaturaAumentata ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  style={stileToggleOverride(righelloAttivo)}
+                  onClick={() => toggleStrumentoLocale('evidenziazioneRigaAttiva')}
+                >
+                  <span>Righello guida riga</span>
+                  <span>{righelloAttivo ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  style={stileToggleOverride(strumentiEffettivi.sintesiVocaleAttiva)}
+                  onClick={() => toggleStrumentoLocale('sintesiVocaleAttiva')}
+                >
+                  <span>Sintesi vocale</span>
+                  <span>{strumentiEffettivi.sintesiVocaleAttiva ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  style={stileToggleOverride(strumentiEffettivi.dettaturaVocaleAttiva)}
+                  onClick={() => toggleStrumentoLocale('dettaturaVocaleAttiva')}
+                >
+                  <span>Dettatura vocale</span>
+                  <span>{strumentiEffettivi.dettaturaVocaleAttiva ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  style={stileToggleOverride(supportoNumericoAttivo)}
+                  onClick={() => toggleStrumentoLocale('lineaDeiNumeriAttiva')}
+                >
+                  <span>Linea dei numeri</span>
+                  <span>{supportoNumericoAttivo ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  style={stileToggleOverride(strumentiEffettivi.tolleranzaOrtograficaAttiva)}
+                  onClick={() => toggleStrumentoLocale('tolleranzaOrtograficaAttiva')}
+                >
+                  <span>Tolleranza ortografica</span>
+                  <span>{strumentiEffettivi.tolleranzaOrtograficaAttiva ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  style={stileToggleOverride(bordiAltoContrasto)}
+                  onClick={() =>
+                    aggiornaOverrideLocale({
+                      bordiAltoContrasto:
+                        !bordiAltoContrasto === configGlobale.bordiAltoContrasto
+                          ? undefined
+                          : !bordiAltoContrasto,
+                    })
+                  }
+                >
+                  <span>Alto contrasto</span>
+                  <span>{bordiAltoContrasto ? 'ON' : 'OFF'}</span>
+                </button>
+              </div>
+
+              <div className="form-row-2">
+                <label style={{ display: 'grid', gap: '4px', fontSize: '0.84rem' }}>
+                  <span>Dimensione testo ({dimensioneTesto.toFixed(1)}px)</span>
+                  <input
+                    type="range"
+                    min={15}
+                    max={24}
+                    step={0.5}
+                    value={dimensioneTesto}
+                    onChange={(e) =>
+                      aggiornaOverrideLocale({
+                        dimensioneTesto: Number(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+                <label style={{ display: 'grid', gap: '4px', fontSize: '0.84rem' }}>
+                  <span>Interlinea ({interlinea.toFixed(2)})</span>
+                  <input
+                    type="range"
+                    min={1.1}
+                    max={2.6}
+                    step={0.05}
+                    value={interlinea}
+                    onChange={(e) =>
+                      aggiornaOverrideLocale({ interlinea: Number(e.target.value) })
+                    }
+                  />
+                </label>
+                <label style={{ display: 'grid', gap: '4px', fontSize: '0.84rem' }}>
+                  <span>Spaziatura lettere ({spaziaturaLettere.toFixed(2)}em)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={0.35}
+                    step={0.01}
+                    value={spaziaturaLettere}
+                    onChange={(e) =>
+                      aggiornaOverrideLocale({ spaziaturaLettere: Number(e.target.value) })
+                    }
+                  />
+                </label>
+                <label style={{ display: 'grid', gap: '4px', fontSize: '0.84rem' }}>
+                  <span>Spaziatura parole ({spaziaturaParole.toFixed(2)}em)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={0.6}
+                    step={0.02}
+                    value={spaziaturaParole}
+                    onChange={(e) =>
+                      aggiornaOverrideLocale({ spaziaturaParole: Number(e.target.value) })
+                    }
+                  />
+                </label>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="card-meta">
+                  {feedbackOverride ||
+                    'Le modifiche restano attive solo in questo quiz finché non salvi nel profilo globale.'}
+                </span>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={ripristinaStrumentiGlobali}
+                  >
+                    Ripristina globale
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={salvaStrumentiComeGlobali}
+                  >
+                    Salva come globale
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <div style={{ display: 'grid', gap: '16px' }}>
+          {quizAperto.domande.map((domanda, idx) => {
+            const risposta = risposteBozza[domanda.id];
+            const mostraAiutoMate =
+              domanda.tipo === 'numerica' ||
+              generaMateriaId(domanda.materia) === 'matematica';
+            const scala = calcolaScalaNumerica(domanda.valoreNumerico);
+
+            return (
+              <article key={domanda.id} className="card" style={{ display: 'grid', gap: '14px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                  <span className="value-pill">Domanda {idx + 1}</span>
+                  <span className="card-meta">{etichettaTipoDomanda(domanda.tipo)}</span>
+                  <span className="card-meta">Max {domanda.puntiMax ?? 10} pt</span>
                 </div>
 
                 <TtsTextReader
-                  idSorgente={`quiz-domanda-${domanda.id}`}
+                  idSorgente={`quiz-dom-${domanda.id}`}
                   testo={domanda.testo}
                   mostraControllo={true}
                   etichettaAscolta="Ascolta domanda"
                 />
 
-                {mostraAiutoMatematico && (
+                {mostraAiutoMate && (
                   <VisualMathSupport
-                    key={`math-${domanda.id}`}
-                    valoreIniziale={scalaNumerica.valoreIniziale}
-                    minimo={scalaNumerica.minimo}
-                    massimo={scalaNumerica.massimo}
-                    passo={scalaNumerica.passo}
-                    descrizione="Supporto visivo calcolo (linea dei numeri e blocchi):"
+                    valoreIniziale={scala.valoreIniziale}
+                    minimo={scala.minimo}
+                    massimo={scala.massimo}
+                    passo={scala.passo}
+                    descrizione="Supporto visivo calcolo (linea dei numeri):"
                   />
                 )}
 
                 {domanda.tipo === 'chiusa' && domanda.opzioni && (
-                  <div
-                    role="radiogroup"
-                    aria-label={`Opzioni per domanda ${indice + 1}`}
-                    className="quiz-options"
-                  >
-                    {domanda.opzioni.map((opzione, idxOpzione) => {
-                      const selezionata = rispostaCorrente === String(idxOpzione);
-                      const classeEsito =
-                        esito && selezionata ? (esito.corretta ? 'correct' : 'wrong') : '';
+                  <div className="quiz-options" role="radiogroup">
+                    {domanda.opzioni.map((opz, idxOpz) => {
+                      const sel = risposta?.indiceSelezionato === idxOpz;
                       return (
                         <button
-                          key={`${domanda.id}-opz-${idxOpzione}`}
+                          key={idxOpz}
                           type="button"
                           role="radio"
-                          aria-checked={selezionata}
-                          className={`quiz-option ${selezionata ? 'selected' : ''} ${classeEsito}`.trim()}
-                          onClick={() => aggiornaRisposta(domanda.id, String(idxOpzione))}
+                          aria-checked={sel}
+                          className={`quiz-option ${sel ? 'selected' : ''}`}
+                          onClick={() => aggiornaRispostaChiusa(domanda.id, idxOpz)}
                         >
-                          {opzione}
+                          {opz}
                         </button>
                       );
                     })}
@@ -2362,47 +2123,23 @@ export function QuizPage() {
                 )}
 
                 {domanda.tipo === 'aperta' && (
-                  <div
-                    style={{
-                      display: 'grid',
-                      gap: '10px',
-                      padding: '12px 14px',
-                      borderRadius: 'var(--radius-lg)',
-                      backgroundColor: 'var(--bg-primary)',
-                      border: '1px solid var(--border-color)',
-                    }}
-                  >
-                    <label htmlFor={`risposta-aperta-${domanda.id}`} className="dsa-label">
-                      Scrivi oppure detta a voce la tua risposta:
-                    </label>
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        gap: '10px',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <input
-                        id={`risposta-aperta-${domanda.id}`}
-                        type="text"
-                        value={rispostaCorrente}
-                        onChange={(e) => aggiornaRisposta(domanda.id, e.target.value)}
-                        onKeyDown={(e) =>
-                          gestisciInvioDaTastiera(e, domanda, rispostaCorrente)
-                        }
-                        placeholder="Digita o usa il microfono..."
-                        className="form-input"
-                        style={{
-                          flex: '1 1 240px',
-                          minWidth: 0,
-                          backgroundColor: 'var(--bg-card)',
-                        }}
+                  <div style={{ display: 'grid', gap: '8px' }}>
+                    <span className="card-meta">
+                      Questa domanda aperta sarà valutata esclusivamente dal docente.
+                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                      <textarea
+                        rows={2}
+                        className="form-textarea"
+                        placeholder="Scrivi oppure detta la tua risposta..."
+                        value={risposta?.testoRisposta ?? ''}
+                        onChange={(e) => aggiornaRispostaTesto(domanda.id, e.target.value)}
+                        style={{ flex: '1 1 260px', minHeight: '72px' }}
                       />
                       <VoiceDictationButton
                         etichetta="Detta risposta"
                         onTrascrizione={(testoVocale) =>
-                          aggiornaRisposta(domanda.id, testoVocale)
+                          aggiornaRispostaTesto(domanda.id, testoVocale, true)
                         }
                       />
                     </div>
@@ -2410,116 +2147,341 @@ export function QuizPage() {
                 )}
 
                 {domanda.tipo === 'numerica' && (
-                  <div
-                    style={{
-                      display: 'grid',
-                      gap: '10px',
-                      padding: '12px 14px',
-                      borderRadius: 'var(--radius-lg)',
-                      backgroundColor: 'var(--bg-primary)',
-                      border: '1px solid var(--border-color)',
-                    }}
-                  >
-                    <label htmlFor={`risposta-num-${domanda.id}`} className="dsa-label">
-                      Inserisci il numero (anche con virgola o punto) oppure dettalo:
-                    </label>
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        gap: '10px',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <input
-                        id={`risposta-num-${domanda.id}`}
-                        type="text"
-                        inputMode="decimal"
-                        value={rispostaCorrente}
-                        onChange={(e) => aggiornaRisposta(domanda.id, e.target.value)}
-                        onKeyDown={(e) =>
-                          gestisciInvioDaTastiera(e, domanda, rispostaCorrente)
-                        }
-                        placeholder="Es. 25"
-                        className="form-input mono-code"
-                        style={{
-                          width: '180px',
-                          backgroundColor: 'var(--bg-card)',
-                        }}
-                      />
-                      <VoiceDictationButton
-                        etichetta="Detta numero"
-                        onTrascrizione={(testoVocale) =>
-                          aggiornaRisposta(domanda.id, estraiNumeroDaVoce(testoVocale))
-                        }
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={rispostaCorrente.trim().length === 0}
-                    onClick={() => gestisciVerificaRisposta(domanda)}
-                  >
-                    <svg
-                      width="17"
-                      height="17"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                    <span>Verifica risposta</span>
-                  </button>
-                </div>
-
-                {esito && (
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    className={`quiz-feedback ${esito.corretta ? 'correct' : 'warning'}`}
-                    style={{
-                      marginTop: 0,
-                      display: 'grid',
-                      gap: '10px',
-                      borderWidth: '2px',
-                    }}
-                  >
-                    <strong>
-                      {esito.corretta
-                        ? esito.correttaConTolleranza
-                          ? 'Risposta corretta! (Concetto riconosciuto con tolleranza ortografica)'
-                          : 'Risposta corretta! Ottimo lavoro.'
-                        : 'Non ancora corretta — leggi la spiegazione qui sotto e riprova quando vuoi.'}
-                    </strong>
-
-                    {messaggioXp && (
-                      <span style={{ fontSize: '0.92rem', fontWeight: 700 }}>{messaggioXp}</span>
-                    )}
-
-                    {esito.spiegazione && (
-                      <TtsTextReader
-                        idSorgente={`quiz-spiegazione-${domanda.id}`}
-                        testo={esito.spiegazione}
-                        mostraControllo={true}
-                        etichettaAscolta="Ascolta spiegazione"
-                      />
-                    )}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      className="form-input mono-num"
+                      style={{ width: '180px' }}
+                      placeholder="Inserisci numero"
+                      value={risposta?.testoRisposta ?? ''}
+                      onChange={(e) => aggiornaRispostaTesto(domanda.id, e.target.value)}
+                    />
+                    <VoiceDictationButton
+                      etichetta="Detta numero"
+                      onTrascrizione={(testoVocale) =>
+                        aggiornaRispostaTesto(
+                          domanda.id,
+                          estraiNumeroDaVoce(testoVocale),
+                          true
+                        )
+                      }
+                    />
                   </div>
                 )}
               </article>
             );
           })}
         </div>
-      )}
+
+        <section className="card" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+          <span className="card-meta">
+            Quando hai finito, controlla il riepilogo delle tue risposte prima di inoltrarle al
+            docente.
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setFaseStudente('riepilogo');
+              window.scrollTo({ top: 0 });
+            }}
+          >
+            Vai al riepilogo risposte →
+          </button>
+        </section>
+      </div>
+    );
+  }
+
+  // ---------- FASE 3: RIEPILOGO PRE-INVIO ----------
+  if (faseStudente === 'riepilogo') {
+    const vociRiepilogo = ottieniRiepilogoPreInvio({
+      quizId: quizAperto.id,
+      risposte: quizAperto.domande.map((d) => risposteBozza[d.id] ?? { domandaId: d.id }),
+    });
+
+    return (
+      <div className="page-section">
+        <section className="card" style={{ display: 'grid', gap: '8px' }}>
+          <span className="subject-tag">Riepilogo prima dell&apos;invio</span>
+          <h1 className="page-title">Controlla le risposte: {quizAperto.titolo}</h1>
+          <p className="card-meta" style={{ margin: 0 }}>
+            Verifica le tue risposte qui sotto. Dopo l&apos;inoltro al docente potrai confrontarle
+            con le soluzioni corrette e richiedere la spiegazione di ogni domanda.
+          </p>
+        </section>
+
+        <div style={{ display: 'grid', gap: '12px' }}>
+          {vociRiepilogo.map((voce) => (
+            <article
+              key={voce.domandaId}
+              className="card"
+              style={{
+                display: 'grid',
+                gap: '6px',
+                borderLeft: voce.compilata
+                  ? '4px solid var(--accent-primary)'
+                  : '4px solid var(--accent-warning-border)',
+              }}
+            >
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                <span className="value-pill">Domanda {voce.numero}</span>
+                <span className="card-meta">
+                  {voce.valutataDaDocente
+                    ? 'Valutata esclusivamente dal docente'
+                    : 'Punteggio provvisorio poi confermato/revisionato dal docente'}
+                </span>
+              </div>
+              <strong>{voce.testo}</strong>
+              <span style={{ fontSize: '0.95rem' }}>
+                La tua risposta:{' '}
+                <strong
+                  style={{
+                    color: voce.compilata
+                      ? 'var(--accent-primary-text)'
+                      : 'var(--accent-warning-text)',
+                  }}
+                >
+                  {voce.rispostaStudente}
+                </strong>
+              </span>
+            </article>
+          ))}
+        </div>
+
+        <section
+          className="card"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+          }}
+        >
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => setFaseStudente('svolgimento')}
+          >
+            ← Torna alle domande
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={confermaInvioAlDocente}
+          >
+            Inoltra al docente
+          </button>
+        </section>
+      </div>
+    );
+  }
+
+  // ---------- FASE 4: CONFRONTO POST-INVIO + SPIEGAZIONE SU RICHIESTA ----------
+  const confronto = consegnaApertaId ? ottieniConfrontoConsegna(consegnaApertaId) : [];
+  const consegnaCorrente = consegnaApertaId
+    ? consegneQuiz.find((c) => c.id === consegnaApertaId)
+    : undefined;
+
+  return (
+    <div className="page-section">
+      <section className="card" style={{ display: 'grid', gap: '10px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+          <div>
+            <span className="subject-tag">Confronto Risposte · {quizAperto.materia}</span>
+            <h1 className="page-title" style={{ marginTop: '6px' }}>
+              {quizAperto.titolo}
+            </h1>
+            {consegnaCorrente && (
+              <p className="card-meta" style={{ margin: '4px 0 0' }}>
+                Tentativo n° <strong>{consegnaCorrente.numeroTentativo}</strong> ·{' '}
+                {consegnaCorrente.stato === 'revisionato_docente'
+                  ? `Revisionato dal docente (${consegnaCorrente.punteggioDocenteTotale ?? consegnaCorrente.punteggioAutoChiuse}/${consegnaCorrente.punteggioMassimoTotale} pt)`
+                  : `Inviato al docente (punteggio provvisorio chiuse: ${consegnaCorrente.punteggioAutoChiuse}/${consegnaCorrente.punteggioMassimoTotale} pt)`}
+                {' · '}Punti assegnati al percorso:{' '}
+                <strong>+{consegnaCorrente.puntiAssegnati} pt</strong>
+                {consegnaCorrente.isRipasso && !quizAperto.accumuloPuntiRipetizione
+                  ? ' (ripasso senza accumulo punti extra)'
+                  : ''}
+              </p>
+            )}
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            <button type="button" className="btn btn-outline" onClick={() => apriQuiz(quizAperto)}>
+              Ripassa questo quiz
+            </button>
+            <button type="button" className="btn btn-primary" onClick={tornaAllaLista}>
+              Torna ai quiz
+            </button>
+          </div>
+        </div>
+
+        {allerteUltime.length > 0 && (
+          <div
+            role="status"
+            className="quiz-feedback warning"
+            style={{ marginTop: 0, display: 'grid', gap: '4px' }}
+          >
+            <strong>Supporto del docente attivato:</strong>
+            <span>
+              Abbiamo inviato un promemoria al docente di {quizAperto.materia} così potrà
+              aiutarti sui punti più impegnativi.
+            </span>
+          </div>
+        )}
+      </section>
+
+      <div style={{ display: 'grid', gap: '14px' }}>
+        {confronto.map((voce) => {
+          const isEsatta =
+            voce.esitoAutomatico === 'esatta' ||
+            voce.esitoAutomatico === 'esatta_con_avviso';
+          const isAperta = voce.tipo === 'aperta';
+
+          return (
+            <article
+              key={voce.domandaId}
+              className="card"
+              style={{
+                display: 'grid',
+                gap: '10px',
+                borderLeft: isAperta
+                  ? '5px solid var(--accent-primary)'
+                  : isEsatta
+                    ? '5px solid var(--accent-audio)'
+                    : '5px solid var(--accent-warning-border)',
+              }}
+            >
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                  <span className="value-pill">Domanda {voce.numero}</span>
+                  <span className="card-meta">{etichettaTipoDomanda(voce.tipo)}</span>
+                </div>
+
+                <span className="score-badge mono-num">
+                  {voce.statoValutazione === 'confermata_docente' ||
+                  voce.statoValutazione === 'revisionata_docente'
+                    ? `${voce.punteggioFinale ?? 0}/${voce.punteggioMax} pt (${
+                        voce.statoValutazione === 'confermata_docente'
+                          ? 'Confermato dal docente'
+                          : 'Valutato/Revisionato dal docente'
+                      })`
+                    : isAperta
+                      ? 'In attesa valutazione docente'
+                      : `${voce.punteggioProvvisorio ?? 0}/${voce.punteggioMax} pt (Provvisorio)`}
+                </span>
+              </div>
+
+              <strong>{voce.testo}</strong>
+
+              <div className="form-row-2">
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-primary)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                >
+                  <span className="card-meta">La tua risposta</span>
+                  <div style={{ fontWeight: 700, marginTop: '2px' }}>
+                    {voce.rispostaStudente}
+                  </div>
+                </div>
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-primary)',
+                    border: '1px solid var(--border-color)',
+                  }}
+                >
+                  <span className="card-meta">Soluzione di riferimento</span>
+                  <div style={{ fontWeight: 700, marginTop: '2px' }}>
+                    {voce.soluzioneCorretta}
+                  </div>
+                </div>
+              </div>
+
+              {/* Avviso ortografico non punitivo nelle materie non linguistiche */}
+              {voce.avvisoOrtografico && (
+                <div
+                  role="note"
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--accent-primary-soft)',
+                    border: '1px solid var(--accent-primary)',
+                    fontSize: '0.9rem',
+                  }}
+                >
+                  <strong>Avviso non punitivo:</strong> {voce.avvisoOrtografico}
+                  {voce.grafiaCorrettaSuggerita && (
+                    <>
+                      {' '}
+                      Grafia corretta: <strong>{voce.grafiaCorrettaSuggerita}</strong>.
+                    </>
+                  )}
+                </div>
+              )}
+
+              {voce.feedbackDocente && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--accent-audio-soft)',
+                    border: '1px solid var(--accent-audio)',
+                    fontSize: '0.9rem',
+                  }}
+                >
+                  <strong>Feedback del docente:</strong> {voce.feedbackDocente}
+                </div>
+              )}
+
+              {/* Spiegazione testuale SOLO su richiesta esplicita dello studente */}
+              {voce.spiegazioneSbloccata && voce.spiegazione ? (
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-primary)',
+                    border: '1px dashed var(--accent-primary)',
+                    display: 'grid',
+                    gap: '6px',
+                  }}
+                >
+                  <strong style={{ fontSize: '0.88rem', color: 'var(--accent-primary-text)' }}>
+                    Spiegazione del quesito
+                  </strong>
+                  <TtsTextReader
+                    idSorgente={`spieg-${voce.domandaId}`}
+                    testo={voce.spiegazione}
+                    mostraControllo={true}
+                    etichettaAscolta="Ascolta spiegazione"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={() => {
+                      if (consegnaApertaId) {
+                        sbloccaSpiegazioneRisposta(consegnaApertaId, voce.domandaId);
+                      }
+                    }}
+                  >
+                    Mostra spiegazione
+                  </button>
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
     </div>
   );
 }
