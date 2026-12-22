@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
+import type { FormEvent } from 'react';
 import { ISTITUTI_REGISTRATI, useAuth } from '../context/AuthContext';
 import { useDidattica } from '../context/DidatticaContext';
 import type { TipoNotifica } from '../context/DidatticaContext';
@@ -100,7 +100,11 @@ function materialeVisibileAStudente(
   );
 }
 
-export function LezioniPage() {
+export interface LezioniPageProps {
+  materiaAttiva?: string;
+}
+
+export function LezioniPage({ materiaAttiva }: LezioniPageProps = {}) {
   const {
     utente,
     ruolo,
@@ -121,7 +125,6 @@ export function LezioniPage() {
     eliminaGruppoClasse,
     aggiungiStudenteAClasse,
     rimuoviStudenteDaClasse,
-    impostaStudenteDsa,
     haObiettivoCooperativo,
     pubblicaMateriale,
     modificaMateriale,
@@ -129,6 +132,9 @@ export function LezioniPage() {
     eliminaMateriale,
     attivaLikeMateriale,
     attivaConsigliatoDocente,
+    isMaterialeConsigliatoDaDocente,
+    ottieniMaterialiStudente,
+    ottieniStrumentiGlobaliStudente,
     semplificaTestoConIA,
     estraiParoleChiaveIA,
     applicaSemplificazioneAMateriale,
@@ -146,13 +152,11 @@ export function LezioniPage() {
   const autoreCorrenteId = utente?.id ?? 'doc-1';
 
   const formMaterialeRef = useRef<HTMLElement | null>(null);
-  const tabMieiRef = useRef<HTMLButtonElement | null>(null);
-  const tabArchivioRef = useRef<HTMLButtonElement | null>(null);
 
   // Stati condivisi filtri e lettura
-  const [materiaFiltro, setMateriaFiltro] = useState<string>('Tutte');
-  const [schedaArchivioPubblico, setSchedaArchivioPubblico] = useState<boolean>(false);
-  const [soloConsigliatiDocente, setSoloConsigliatiDocente] = useState<boolean>(false);
+  const [filtroOrigineStudente, setFiltroOrigineStudente] = useState<
+    'tutte' | 'docente' | 'archivio_pubblico'
+  >('tutte');
   const [versioneOriginalePerId, setVersioneOriginalePerId] = useState<Record<string, boolean>>({});
 
   // Stati Docente: gruppi classe e secondo istituto
@@ -162,9 +166,6 @@ export function LezioniPage() {
   const [nuovaClasseMateria, setNuovaClasseMateria] = useState(materieAttive[0] ?? 'Scienze');
   const [erroreClasse, setErroreClasse] = useState('');
   const [studentePerGruppo, setStudentePerGruppo] = useState<Record<string, string>>({});
-  const [dsaNuovoStudentePerGruppo, setDsaNuovoStudentePerGruppo] = useState<
-    Record<string, boolean>
-  >({});
   const [gruppoInConfermaElimina, setGruppoInConfermaElimina] = useState<string | null>(null);
 
   // Stati Docente: pubblicazione / modifica materiale + archivio personale + IA
@@ -217,7 +218,7 @@ export function LezioniPage() {
     setRipassoMateria(primaMateria);
     setRipassoMessaggio('');
     setFeedbackRipasso(null);
-    setMateriaFiltro('Tutte');
+    setFiltroOrigineStudente('tutte');
     setErroreClasse('');
   }
 
@@ -2010,7 +2011,7 @@ export function LezioniPage() {
                         >
                           {etichettaVisibilita(mat)}
                         </span>
-                        {mat.pubblico && (
+                        {mat.origine === 'archivio_pubblico' ? (
                           <span
                             className="user-badge"
                             style={{
@@ -2022,11 +2023,27 @@ export function LezioniPage() {
                               fontWeight: 600,
                             }}
                           >
-                            Archivio Pubblico
+                            Archivio Pubblico (altra scuola/docente)
                           </span>
+                        ) : (
+                          mat.pubblico && (
+                            <span
+                              className="user-badge"
+                              style={{
+                                padding: '2px 10px',
+                                borderRadius: '999px',
+                                backgroundColor: 'var(--bg-card)',
+                                border: '1px solid var(--border-color)',
+                                fontSize: '0.78rem',
+                                fontWeight: 600,
+                              }}
+                            >
+                              Condiviso in Archivio Pubblico
+                            </span>
+                          )
                         )}
-                        {mat.consigliatoDalDocente && (
-                          <span className="score-badge">Consigliato dal docente</span>
+                        {isMaterialeConsigliatoDaDocente(mat.id, autoreCorrenteId) && (
+                          <span className="score-badge">Consigliato ai tuoi studenti</span>
                         )}
                       </div>
                       <span
@@ -2074,14 +2091,18 @@ export function LezioniPage() {
 
                       <button
                         type="button"
-                        className="btn btn-sm btn-outline"
+                        className={`btn btn-sm ${
+                          isMaterialeConsigliatoDaDocente(mat.id, autoreCorrenteId)
+                            ? 'btn-primary'
+                            : 'btn-outline'
+                        }`}
                         onClick={() =>
                           attivaConsigliatoDocente(mat.id, autoreCorrenteId, nomeUtente)
                         }
                       >
-                        {mat.consigliatoDalDocente
-                          ? 'Rimuovi Consigliato'
-                          : 'Segna come Consigliato'}
+                        {isMaterialeConsigliatoDaDocente(mat.id, autoreCorrenteId)
+                          ? 'Rimuovi dai Consigliati'
+                          : 'Consiglia agli studenti'}
                       </button>
 
                       <button
@@ -2361,16 +2382,19 @@ export function LezioniPage() {
                             </div>
 
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                              <button
-                                type="button"
-                                className={`btn btn-sm ${isStudenteDsa ? 'btn-primary' : 'btn-outline'}`}
-                                aria-pressed={isStudenteDsa}
-                                onClick={() =>
-                                  impostaStudenteDsa(gruppo.id, studente, !isStudenteDsa)
-                                }
+                              <span
+                                className="card-meta"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  padding: '4px 10px',
+                                  borderRadius: '999px',
+                                  backgroundColor: 'var(--bg-primary)',
+                                  border: '1px solid var(--border-color)',
+                                }}
                               >
-                                {isStudenteDsa ? 'Rimuovi flag DSA' : 'Segna come DSA'}
-                              </button>
+                                Studente DSA (piattaforma esclusiva)
+                              </span>
 
                               <button
                                 type="button"
@@ -2403,18 +2427,10 @@ export function LezioniPage() {
                         return;
                       }
 
-                      aggiungiStudenteAClasse(
-                        gruppo.id,
-                        nomeDaAggiungere,
-                        Boolean(dsaNuovoStudentePerGruppo[gruppo.id])
-                      );
+                      aggiungiStudenteAClasse(gruppo.id, nomeDaAggiungere, true);
                       setStudentePerGruppo((prev) => ({ ...prev, [gruppo.id]: '' }));
-                      setDsaNuovoStudentePerGruppo((prev) => ({
-                        ...prev,
-                        [gruppo.id]: false,
-                      }));
                       setFeedbackDocente({
-                        testo: `${nomeDaAggiungere} abilitato nella classe ${gruppo.nome}.`,
+                        testo: `${nomeDaAggiungere} (studente DSA) abilitato nella classe ${gruppo.nome}.`,
                         tipo: 'correct',
                       });
                     }}
@@ -2446,38 +2462,12 @@ export function LezioniPage() {
                       }}
                     />
 
-                    <label
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        minHeight: '44px',
-                        cursor: 'pointer',
-                        fontSize: '0.9rem',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={Boolean(dsaNuovoStudentePerGruppo[gruppo.id])}
-                        onChange={(e) =>
-                          setDsaNuovoStudentePerGruppo((prev) => ({
-                            ...prev,
-                            [gruppo.id]: e.target.checked,
-                          }))
-                        }
-                        style={{
-                          width: '18px',
-                          height: '18px',
-                          accentColor: 'var(--accent-primary)',
-                          cursor: 'pointer',
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span>Percorso DSA</span>
-                    </label>
+                    <span className="card-meta" style={{ fontSize: '0.84rem' }}>
+                      Ogni studente aggiunto partecipa al percorso DSA.
+                    </span>
 
                     <button type="submit" className="btn btn-sm btn-outline">
-                      Abilita Studente
+                      Abilita Studente DSA
                     </button>
                   </form>
                 </div>
@@ -2529,7 +2519,7 @@ export function LezioniPage() {
   }
 
   // =========================================================================
-  // VISTA STUDENTE: SCHEDE COMPENSATIVE, TTS SINCRONIZZATO E ARCHIVIO PUBBLICO
+  // VISTA STUDENTE: ESCLUSIVAMENTE LEZIONI DEL DOCENTE + CONSIGLIATE DALL'ARCHIVIO PUBBLICO
   // =========================================================================
   const idUtenteStudente = utente?.id;
   const classeStudente =
@@ -2537,72 +2527,40 @@ export function LezioniPage() {
     figlioAttivo?.classe?.trim().toUpperCase() ||
     '2A';
 
-  const cambiaTabArchivio = (vaiAdArchivio: boolean) => {
-    if (vaiAdArchivio === schedaArchivioPubblico) return;
-    setSchedaArchivioPubblico(vaiAdArchivio);
-    setMateriaFiltro('Tutte');
-    if (!vaiAdArchivio) {
-      setSoloConsigliatiDocente(false);
-    }
-  };
+  const materiaCorrenteStudente =
+    materiaAttiva ?? materieAttive[0] ?? 'Scienze';
 
-  const gestisciFrecceTab = (
-    evento: KeyboardEvent<HTMLButtonElement>,
-    vaiAdArchivio: boolean
-  ) => {
-    if (evento.key === 'ArrowLeft' || evento.key === 'ArrowRight') {
-      evento.preventDefault();
-      cambiaTabArchivio(vaiAdArchivio);
-      if (vaiAdArchivio) {
-        tabArchivioRef.current?.focus();
-      } else {
-        tabMieiRef.current?.focus();
-      }
-    }
-  };
-
-  const materialiTabCorrente = materiali.filter((mat) => {
-    if (mat.isBozza) return false;
-    if (schedaArchivioPubblico) {
-      return mat.pubblico && mat.istitutoId === istitutoCorrenteId;
-    }
-    return materialeVisibileAStudente(
-      mat,
-      gruppiClasse,
-      istitutoCorrenteId,
-      classeStudente,
-      nomeUtente
-    );
-  });
-
-  const materieDisponibili = Array.from(
-    new Set(['Tutte', ...materialiTabCorrente.map((m) => m.materia)])
+  const strumentiStudente = idUtenteStudente
+    ? ottieniStrumentiGlobaliStudente(idUtenteStudente)
+    : null;
+  const preferisceSemplificato = Boolean(
+    strumentiStudente?.modalitaTestoSemplificato
   );
 
-  const materiaFiltroEffettiva = materieDisponibili.includes(materiaFiltro)
-    ? materiaFiltro
-    : 'Tutte';
+  // Restituisce ESCLUSIVAMENTE le lezioni caricate dal docente di questa materia
+  // e quelle prese dall'archivio pubblico e consigliate dal docente della materia.
+  const materialiMateria = ottieniMaterialiStudente({
+    istitutoId: istitutoCorrenteId,
+    classe: classeStudente,
+    materia: materiaCorrenteStudente,
+    studenteNome: nomeUtente,
+  });
 
-  const materialiDisponibili = materialiTabCorrente
-    .filter((mat) => {
-      if (schedaArchivioPubblico && soloConsigliatiDocente && !mat.consigliatoDalDocente) {
-        return false;
-      }
-      if (materiaFiltroEffettiva !== 'Tutte' && mat.materia !== materiaFiltroEffettiva) {
-        return false;
-      }
-      return true;
-    })
-    .sort((a, b) => {
-      if (!schedaArchivioPubblico) return 0;
-      if (a.consigliatoDalDocente !== b.consigliatoDalDocente) {
-        return a.consigliatoDalDocente ? -1 : 1;
-      }
-      if (b.likes !== a.likes) {
-        return b.likes - a.likes;
-      }
-      return a.titolo.localeCompare(b.titolo, 'it');
-    });
+  const numeroDelDocente = materialiMateria.filter(
+    (m) => (m.origine ?? 'docente') === 'docente'
+  ).length;
+  const numeroConsigliate = materialiMateria.filter(
+    (m) => m.origine === 'archivio_pubblico'
+  ).length;
+
+  const materialiDisponibili = materialiMateria.filter((mat) => {
+    const origine = mat.origine ?? 'docente';
+    if (filtroOrigineStudente === 'docente') return origine === 'docente';
+    if (filtroOrigineStudente === 'archivio_pubblico') {
+      return origine === 'archivio_pubblico';
+    }
+    return true;
+  });
 
   return (
     <div className="page-section">
@@ -2616,122 +2574,58 @@ export function LezioniPage() {
         }}
       >
         <div className="page-header" style={{ alignItems: 'flex-start' }}>
-          <div style={{ display: 'grid', gap: '6px' }}>
+          <div style={{ display: 'grid', gap: '6px', maxWidth: '680px' }}>
             <div>
               <span className="subject-tag">
-                Classe {classeStudente} · {istitutoAttivo?.nome}
+                {materiaCorrenteStudente} · Classe {classeStudente} · {istitutoAttivo?.nome}
               </span>
             </div>
-            <h1 className="page-title">
-              {schedaArchivioPubblico ? 'Archivio Pubblico Condiviso' : 'Le Mie Lezioni'}
-            </h1>
-            {schedaArchivioPubblico && (
-              <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--text-secondary)' }}>
-                Ordinato automaticamente per schede consigliate dal docente e numero di Mi piace.
-              </p>
-            )}
+            <h1 className="page-title">Lezioni di {materiaCorrenteStudente}</h1>
+            <p style={{ margin: 0, fontSize: '0.94rem', color: 'var(--text-secondary)' }}>
+              In questa sezione trovi esclusivamente le lezioni caricate dal docente di{' '}
+              <strong>{materiaCorrenteStudente}</strong> e quelle selezionate e consigliate
+              dal docente dall&apos;archivio pubblico.
+            </p>
           </div>
 
-          <div
-            className="role-segmented"
-            role="tablist"
-            aria-label="Sorgente materiali didattici"
-            style={{
-              gridTemplateColumns: 'repeat(2, 1fr)',
-              width: 'min(100%, 360px)',
-            }}
-          >
-            <button
-              ref={tabMieiRef}
-              type="button"
-              role="tab"
-              aria-selected={!schedaArchivioPubblico}
-              tabIndex={!schedaArchivioPubblico ? 0 : -1}
-              className={`role-pill ${!schedaArchivioPubblico ? 'active' : ''}`}
-              onClick={() => cambiaTabArchivio(false)}
-              onKeyDown={(e) => gestisciFrecceTab(e, true)}
-              style={{ fontSize: '0.84rem', padding: '8px 10px' }}
-            >
-              I miei materiali
-            </button>
-            <button
-              ref={tabArchivioRef}
-              type="button"
-              role="tab"
-              aria-selected={schedaArchivioPubblico}
-              tabIndex={schedaArchivioPubblico ? 0 : -1}
-              className={`role-pill ${schedaArchivioPubblico ? 'active' : ''}`}
-              onClick={() => cambiaTabArchivio(true)}
-              onKeyDown={(e) => gestisciFrecceTab(e, false)}
-              style={{ fontSize: '0.84rem', padding: '8px 10px' }}
-            >
-              Archivio Pubblico
-            </button>
-          </div>
+          <span className="score-badge mono-code">
+            {materialiMateria.length}{' '}
+            {materialiMateria.length === 1 ? 'lezione' : 'lezioni'}
+          </span>
         </div>
 
         <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '10px',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
+          style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}
+          role="group"
+          aria-label="Filtra origine lezioni"
         >
-          <div
-            style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}
-            role="group"
-            aria-label="Filtra per materia"
+          <button
+            type="button"
+            className={`btn btn-sm ${filtroOrigineStudente === 'tutte' ? 'btn-primary' : 'btn-outline'}`}
+            aria-pressed={filtroOrigineStudente === 'tutte'}
+            onClick={() => setFiltroOrigineStudente('tutte')}
+            style={{ borderRadius: '999px', padding: '6px 14px' }}
           >
-            {materieDisponibili.map((mat) => (
-              <button
-                key={mat}
-                type="button"
-                className={`btn btn-sm ${materiaFiltroEffettiva === mat ? 'btn-primary' : 'btn-outline'}`}
-                aria-pressed={materiaFiltroEffettiva === mat}
-                onClick={() => setMateriaFiltro(mat)}
-                style={{ borderRadius: '999px', padding: '6px 14px' }}
-              >
-                {mat}
-              </button>
-            ))}
-          </div>
-
-          {schedaArchivioPubblico && (
-            <label
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                minHeight: '44px',
-                padding: '6px 14px',
-                borderRadius: '999px',
-                backgroundColor: soloConsigliatiDocente
-                  ? 'var(--accent-primary-soft)'
-                  : 'var(--bg-primary)',
-                border: `1px solid ${
-                  soloConsigliatiDocente ? 'var(--accent-primary)' : 'var(--border-color)'
-                }`,
-                cursor: 'pointer',
-                fontSize: '0.88rem',
-                fontWeight: 600,
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={soloConsigliatiDocente}
-                onChange={(e) => setSoloConsigliatiDocente(e.target.checked)}
-                style={{
-                  width: '17px',
-                  height: '17px',
-                  accentColor: 'var(--accent-primary)',
-                  cursor: 'pointer',
-                }}
-              />
-              <span>Solo consigliati dal docente</span>
-            </label>
-          )}
+            Tutte ({materialiMateria.length})
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${filtroOrigineStudente === 'docente' ? 'btn-primary' : 'btn-outline'}`}
+            aria-pressed={filtroOrigineStudente === 'docente'}
+            onClick={() => setFiltroOrigineStudente('docente')}
+            style={{ borderRadius: '999px', padding: '6px 14px' }}
+          >
+            Caricate dal docente ({numeroDelDocente})
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${filtroOrigineStudente === 'archivio_pubblico' ? 'btn-primary' : 'btn-outline'}`}
+            aria-pressed={filtroOrigineStudente === 'archivio_pubblico'}
+            onClick={() => setFiltroOrigineStudente('archivio_pubblico')}
+            style={{ borderRadius: '999px', padding: '6px 14px' }}
+          >
+            Consigliate dall&apos;archivio pubblico ({numeroConsigliate})
+          </button>
         </div>
       </section>
 
@@ -2747,14 +2641,17 @@ export function LezioniPage() {
               textAlign: 'center',
             }}
           >
-            Nessuna scheda didattica trovata con i filtri selezionati.
+            Nessuna lezione disponibile per {materiaCorrenteStudente} con il filtro selezionato.
           </div>
         </section>
       ) : (
         <div style={{ display: 'grid', gap: '18px' }}>
           {materialiDisponibili.map((mat) => {
             const haVersioneSemplificata = Boolean(mat.contenutoSemplificato);
-            const mostraOriginale = Boolean(versioneOriginalePerId[mat.id]);
+            const mostraOriginale =
+              mat.id in versioneOriginalePerId
+                ? Boolean(versioneOriginalePerId[mat.id])
+                : !preferisceSemplificato;
             const testoAttivo =
               haVersioneSemplificata && !mostraOriginale
                 ? (mat.contenutoSemplificato as string)
@@ -2763,6 +2660,7 @@ export function LezioniPage() {
               idUtenteStudente && Array.isArray(mat.piaciutiDaUtenti)
                 ? mat.piaciutiDaUtenti.includes(idUtenteStudente)
                 : mat.piaciutoDaMe;
+            const isDaArchivioPubblico = mat.origine === 'archivio_pubblico';
 
             return (
               <article
@@ -2794,22 +2692,26 @@ export function LezioniPage() {
                     }}
                   >
                     <span className="subject-tag">{mat.materia}</span>
-                    {mat.consigliatoDalDocente && (
-                      <span className="score-badge">Consigliato dal docente</span>
+                    {isDaArchivioPubblico ? (
+                      <span className="score-badge">
+                        Consigliata dal docente · Archivio pubblico
+                      </span>
+                    ) : (
+                      <span
+                        className="user-badge"
+                        style={{
+                          padding: '3px 10px',
+                          borderRadius: '999px',
+                          backgroundColor: 'var(--accent-primary-soft)',
+                          border: '1px solid var(--accent-primary)',
+                          color: 'var(--accent-primary-text)',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                        }}
+                      >
+                        Caricata dal docente
+                      </span>
                     )}
-                    <span
-                      className="user-badge"
-                      style={{
-                        padding: '3px 10px',
-                        borderRadius: '999px',
-                        backgroundColor: 'var(--bg-primary)',
-                        border: '1px solid var(--border-color)',
-                        fontSize: '0.78rem',
-                        fontWeight: 600,
-                      }}
-                    >
-                      {etichettaVisibilita(mat)}
-                    </span>
                   </div>
 
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
@@ -2848,12 +2750,12 @@ export function LezioniPage() {
                       onClick={() =>
                         setVersioneOriginalePerId((prev) => ({
                           ...prev,
-                          [mat.id]: !prev[mat.id],
+                          [mat.id]: !mostraOriginale,
                         }))
                       }
                       style={{ borderRadius: '999px', padding: '6px 14px' }}
                     >
-                      {mostraOriginale ? 'Torna al testo semplificato' : 'Mostra testo originale'}
+                      {mostraOriginale ? 'Mostra testo semplificato' : 'Mostra testo originale'}
                     </button>
                   )}
                 </div>
