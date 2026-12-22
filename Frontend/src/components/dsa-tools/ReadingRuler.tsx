@@ -33,7 +33,7 @@ export function ReadingRuler() {
       pianificaAggiornamento(evento.clientY);
     };
 
-    const gestisciTouchMove = (evento: TouchEvent) => {
+    const gestisciTouch = (evento: TouchEvent) => {
       const tocco = evento.touches[0];
       if (!tocco) return;
       pianificaAggiornamento(tocco.clientY);
@@ -54,13 +54,15 @@ export function ReadingRuler() {
     pianificaAggiornamento(ultimaYRef.current);
 
     window.addEventListener('pointermove', gestisciPointerMove, { passive: true });
-    window.addEventListener('touchmove', gestisciTouchMove, { passive: true });
+    window.addEventListener('touchstart', gestisciTouch, { passive: true });
+    window.addEventListener('touchmove', gestisciTouch, { passive: true });
     window.addEventListener('focusin', gestisciFocusIn);
     window.addEventListener('resize', gestisciResize);
 
     return () => {
       window.removeEventListener('pointermove', gestisciPointerMove);
-      window.removeEventListener('touchmove', gestisciTouchMove);
+      window.removeEventListener('touchstart', gestisciTouch);
+      window.removeEventListener('touchmove', gestisciTouch);
       window.removeEventListener('focusin', gestisciFocusIn);
       window.removeEventListener('resize', gestisciResize);
 
@@ -85,6 +87,7 @@ export function ReadingRuler() {
         height: `${altezzaRighello}px`,
         transform: `translateY(${topRighello}px)`,
         willChange: 'transform',
+        pointerEvents: 'none',
       }}
     />
   );
