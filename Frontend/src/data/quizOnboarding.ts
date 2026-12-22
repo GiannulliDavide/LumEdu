@@ -51,6 +51,57 @@ export interface EsitoConfigurazioneOnboarding {
   dataCompletamento: string;
 }
 
+/**
+ * Tipi strutturalmente compatibili con DsaContext (evita import circolari).
+ */
+export interface OverrideDsaCompat {
+  tema?: 'crema' | 'azzurro' | 'grigio';
+  tipoFont?: 'sans' | 'mono';
+  dimensioneTesto?: number;
+  spaziaturaLettere?: number;
+  spaziaturaParole?: number;
+  interlinea?: number;
+  righelloAttivo?: boolean;
+  bordiAltoContrasto?: boolean;
+  supportoNumericoAttivo?: boolean;
+  tolleranzaOrtografica?: boolean;
+  sintesiVocaleAutomatica?: boolean;
+  dettaturaAttiva?: boolean;
+}
+
+export interface EsitoOnboardingQuizCompat {
+  completatoIl: string;
+  punteggioLettura: number;
+  punteggioCalcolo: number;
+  tempoMedioRispostaSec: number;
+  erroriOrtograficiRilevati: number;
+  risposteCorrette: number;
+  totaleDomande: number;
+  supportiSuggeriti: string[];
+  risposte?: Record<string, string | number>;
+  motivazioni?: string[];
+  suggerisciDettatura?: boolean;
+  configurazioneConsigliata?: OverrideDsaCompat;
+}
+
+export interface PreferenzeDsaCompat {
+  difficoltaLettura: boolean;
+  difficoltaCalcolo: boolean;
+  temaPreferito: 'crema' | 'azzurro' | 'grigio';
+  attivaRighello: boolean;
+  difficoltaOrtografia?: boolean;
+  tolleranzaOrtografica?: boolean;
+  preferenzaAudio?: boolean;
+  bordiAltoContrasto?: boolean;
+  tipoFont?: 'sans' | 'mono';
+  dettaturaAttiva?: boolean;
+  dimensioneTesto?: number;
+  spaziaturaLettere?: number;
+  spaziaturaParole?: number;
+  interlinea?: number;
+  esitoQuiz?: EsitoOnboardingQuizCompat;
+}
+
 export const CONFIGURAZIONE_STRUMENTI_DEFAULT: ConfigurazioneStrumentiDsa = {
   fontAltaLeggibilita: true,
   spaziaturaAumentata: false,
@@ -73,25 +124,26 @@ export const DOMANDE_ONBOARDING_CULTURA_GENERALE: DomandaOnboarding[] = [
       'Il Mediterraneo è un mare quasi completamente chiuso che collega Europa, Africa e Asia. Nel corso dei secoli ha favorito scambi commerciali, incontri tra popoli e la diffusione della scrittura.',
     testo: 'Secondo il breve brano, cosa ha favorito il Mar Mediterraneo?',
     opzioni: [
-      'Scambi commerciali e incontri tra popoli',
       'La chiusura totale dei confini tra continenti',
+      'Scambi commerciali e incontri tra popoli',
       'La formazione di oceani glaciali',
     ],
-    indiceCorretto: 0,
+    indiceCorretto: 1,
   },
   {
     id: 'onb-ortografia-2',
     area: 'ortografia',
     tipo: 'chiusa',
     testo: 'Quale tra queste parole di uso quotidiano è scritta correttamente?',
-    opzioni: ['Scienza', 'Scenza', 'Scenzza'],
-    indiceCorretto: 0,
+    opzioni: ['Scenza', 'Scenzza', 'Scienza'],
+    indiceCorretto: 2,
   },
   {
     id: 'onb-calcolo-3',
     area: 'calcolo',
     tipo: 'chiusa',
-    testo: 'Se acquisti 3 quaderni da 2 euro ciascuno e paghi con una banconota da 10 euro, quanto resto ricevi?',
+    testo:
+      'Se acquisti 3 quaderni da 2 euro ciascuno e paghi con una banconota da 10 euro, quanto resto ricevi?',
     opzioni: ['4 euro', '5 euro', '6 euro'],
     indiceCorretto: 0,
   },
@@ -101,19 +153,19 @@ export const DOMANDE_ONBOARDING_CULTURA_GENERALE: DomandaOnboarding[] = [
     tipo: 'chiusa',
     testo: 'Qual è l’ordine cronologico corretto delle stagioni partendo dall’estate?',
     opzioni: [
-      'Estate, autunno, inverno, primavera',
       'Estate, inverno, autunno, primavera',
+      'Estate, autunno, inverno, primavera',
       'Estate, primavera, autunno, inverno',
     ],
-    indiceCorretto: 0,
+    indiceCorretto: 1,
   },
   {
     id: 'onb-comprensione-5',
     area: 'comprensione',
     tipo: 'chiusa',
     testo: 'Qual è il pianeta del sistema solare più vicino al Sole?',
-    opzioni: ['Mercurio', 'Marte', 'Saturno'],
-    indiceCorretto: 0,
+    opzioni: ['Marte', 'Saturno', 'Mercurio'],
+    indiceCorretto: 2,
   },
   {
     id: 'onb-scrittura-6',
@@ -121,7 +173,7 @@ export const DOMANDE_ONBOARDING_CULTURA_GENERALE: DomandaOnboarding[] = [
     tipo: 'aperta',
     testo: 'Scrivi il nome del gas fondamentale che respiriamo dall’aria per vivere.',
     rispostaAttesa: 'Ossigeno',
-    sinonimiAccettati: ['ossigeno', 'l ossigeno'],
+    sinonimiAccettati: ['ossigeno', 'l ossigeno', "l'ossigeno", 'o2'],
   },
 ];
 
@@ -201,7 +253,6 @@ export function calcolaConfigurazioneDaOnboarding(
       continue;
     }
 
-    // Domanda aperta: sfrutta direttamente il motore ortografico
     const testo = (risp?.testoRisposta ?? '').trim();
     if (!testo) {
       config.dettaturaVocaleAttiva = true;
@@ -265,15 +316,172 @@ export function calcolaConfigurazioneDaOnboarding(
 
 /**
  * Unisce le impostazioni globali del profilo studente con gli eventuali
- * override attivati localmente mentre svolge un singolo quiz.
+ * override locali del singolo quiz, ignorando chiavi undefined.
  */
 export function risolviStrumentiEffettivi(
   configurazioneGlobale: ConfigurazioneStrumentiDsa,
   overrideLocale?: OverrideLocaleStrumentiQuiz
 ): ConfigurazioneStrumentiDsa {
   if (!overrideLocale) return configurazioneGlobale;
+  const pulito: OverrideLocaleStrumentiQuiz = {};
+  (Object.keys(overrideLocale) as Array<keyof ConfigurazioneStrumentiDsa>).forEach(
+    (chiave) => {
+      const valore = overrideLocale[chiave];
+      if (typeof valore === 'boolean') {
+        pulito[chiave] = valore;
+      }
+    }
+  );
   return {
     ...configurazioneGlobale,
-    ...overrideLocale,
+    ...pulito,
+  };
+}
+
+/**
+ * Converte una patch di strumenti didattici nella patch corrispondente per DsaContext.
+ * Passa `configEffettiva` per calcolare correttamente `supportoNumericoAttivo`
+ * quando solo uno tra linea dei numeri e calcolatrice viene modificato.
+ */
+export function mappaConfigStrumentiToOverrideDsa(
+  parziale: OverrideLocaleStrumentiQuiz,
+  configEffettiva?: ConfigurazioneStrumentiDsa
+): OverrideDsaCompat {
+  const out: OverrideDsaCompat = {};
+
+  if (parziale.spaziaturaAumentata === true) {
+    out.dimensioneTesto = 18;
+    out.spaziaturaLettere = 0.08;
+    out.spaziaturaParole = 0.16;
+    out.interlinea = 1.8;
+  } else if (parziale.spaziaturaAumentata === false) {
+    out.dimensioneTesto = 16.5;
+    out.spaziaturaLettere = 0.03;
+    out.spaziaturaParole = 0.08;
+    out.interlinea = 1.58;
+  }
+
+  if (typeof parziale.sintesiVocaleAttiva === 'boolean') {
+    out.sintesiVocaleAutomatica = parziale.sintesiVocaleAttiva;
+  }
+  if (typeof parziale.dettaturaVocaleAttiva === 'boolean') {
+    out.dettaturaAttiva = parziale.dettaturaVocaleAttiva;
+  }
+  if (typeof parziale.evidenziazioneRigaAttiva === 'boolean') {
+    out.righelloAttivo = parziale.evidenziazioneRigaAttiva;
+  }
+  if (typeof parziale.tolleranzaOrtograficaAttiva === 'boolean') {
+    out.tolleranzaOrtografica = parziale.tolleranzaOrtograficaAttiva;
+  }
+  if (
+    typeof parziale.lineaDeiNumeriAttiva === 'boolean' ||
+    typeof parziale.calcolatriceSupporto === 'boolean'
+  ) {
+    out.supportoNumericoAttivo = configEffettiva
+      ? Boolean(
+          configEffettiva.lineaDeiNumeriAttiva || configEffettiva.calcolatriceSupporto
+        )
+      : Boolean(parziale.lineaDeiNumeriAttiva || parziale.calcolatriceSupporto);
+  }
+
+  return out;
+}
+
+/**
+ * Converte l'esito di `completaOnboardingQuiz` nell'oggetto richiesto da
+ * `DsaContext.applicaConfigurazioneIniziale(...)`.
+ */
+export function mappaEsitoOnboardingToPreferenzeDsa(
+  esito: EsitoConfigurazioneOnboarding,
+  opzioni?: {
+    temaPreferito?: 'crema' | 'azzurro' | 'grigio';
+    risposte?: RispostaOnboarding[];
+  }
+): PreferenzeDsaCompat {
+  const cfg = esito.configurazione;
+  const temaPreferito = opzioni?.temaPreferito ?? 'crema';
+  const configurazioneConsigliata = mappaConfigStrumentiToOverrideDsa(cfg, cfg);
+
+  const domandaLettura = DOMANDE_ONBOARDING_CULTURA_GENERALE.find(
+    (d) => d.area === 'lettura'
+  );
+  const domandaCalcolo = DOMANDE_ONBOARDING_CULTURA_GENERALE.find(
+    (d) => d.area === 'calcolo'
+  );
+  const domandaOrtografia = DOMANDE_ONBOARDING_CULTURA_GENERALE.find(
+    (d) => d.area === 'ortografia'
+  );
+
+  const risposte = opzioni?.risposte ?? [];
+  const rLettura = domandaLettura
+    ? risposte.find((r) => r.domandaId === domandaLettura.id)
+    : undefined;
+  const rCalcolo = domandaCalcolo
+    ? risposte.find((r) => r.domandaId === domandaCalcolo.id)
+    : undefined;
+  const rOrto = domandaOrtografia
+    ? risposte.find((r) => r.domandaId === domandaOrtografia.id)
+    : undefined;
+
+  const letturaOk = rLettura
+    ? rLettura.indiceSelezionato === domandaLettura?.indiceCorretto
+    : !cfg.spaziaturaAumentata;
+  const calcoloOk = rCalcolo
+    ? rCalcolo.indiceSelezionato === domandaCalcolo?.indiceCorretto
+    : !(cfg.lineaDeiNumeriAttiva || cfg.calcolatriceSupporto);
+  const erroreOrtografia = rOrto
+    ? rOrto.indiceSelezionato !== domandaOrtografia?.indiceCorretto
+    : cfg.dettaturaVocaleAttiva && cfg.tolleranzaOrtograficaAttiva;
+
+  const supportiSuggeriti: string[] = [];
+  if (cfg.spaziaturaAumentata) supportiSuggeriti.push('Spaziatura aumentata');
+  if (cfg.evidenziazioneRigaAttiva) supportiSuggeriti.push('Righello guida riga');
+  if (cfg.sintesiVocaleAttiva) supportiSuggeriti.push('Sintesi vocale');
+  if (cfg.dettaturaVocaleAttiva) supportiSuggeriti.push('Dettatura vocale');
+  if (cfg.mappaConcettualeRapida) supportiSuggeriti.push('Mappa concettuale rapida');
+  if (cfg.lineaDeiNumeriAttiva) supportiSuggeriti.push('Linea dei numeri');
+  if (cfg.calcolatriceSupporto) supportiSuggeriti.push('Calcolatrice di supporto');
+  if (cfg.tolleranzaOrtograficaAttiva) supportiSuggeriti.push('Tolleranza ortografica');
+  if (cfg.modalitaTestoSemplificato) supportiSuggeriti.push('Testo semplificato');
+
+  let mappaRisposte: Record<string, string | number> | undefined;
+  if (risposte.length > 0) {
+    mappaRisposte = {};
+    for (const r of risposte) {
+      if (typeof r.indiceSelezionato === 'number') {
+        mappaRisposte[r.domandaId] = r.indiceSelezionato;
+      } else if (typeof r.testoRisposta === 'string') {
+        mappaRisposte[r.domandaId] = r.testoRisposta;
+      }
+    }
+  }
+
+  return {
+    difficoltaLettura: cfg.spaziaturaAumentata,
+    difficoltaCalcolo: cfg.lineaDeiNumeriAttiva || cfg.calcolatriceSupporto,
+    temaPreferito,
+    attivaRighello: cfg.evidenziazioneRigaAttiva,
+    difficoltaOrtografia: erroreOrtografia,
+    tolleranzaOrtografica: cfg.tolleranzaOrtograficaAttiva,
+    preferenzaAudio: cfg.sintesiVocaleAttiva,
+    dettaturaAttiva: cfg.dettaturaVocaleAttiva,
+    dimensioneTesto: configurazioneConsigliata.dimensioneTesto,
+    spaziaturaLettere: configurazioneConsigliata.spaziaturaLettere,
+    spaziaturaParole: configurazioneConsigliata.spaziaturaParole,
+    interlinea: configurazioneConsigliata.interlinea,
+    esitoQuiz: {
+      completatoIl: esito.dataCompletamento,
+      punteggioLettura: letturaOk ? 100 : 0,
+      punteggioCalcolo: calcoloOk ? 100 : 0,
+      tempoMedioRispostaSec: 0,
+      erroriOrtograficiRilevati: erroreOrtografia ? 1 : 0,
+      risposteCorrette: esito.punteggioCorrette,
+      totaleDomande: esito.totaleDomande,
+      supportiSuggeriti,
+      ...(mappaRisposte ? { risposte: mappaRisposte } : {}),
+      motivazioni: esito.motivazioni,
+      suggerisciDettatura: cfg.dettaturaVocaleAttiva,
+      configurazioneConsigliata,
+    },
   };
 }
