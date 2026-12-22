@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import models  # registra le 9 tabelle prima di crearle
 from .database import Base, engine
-from .routers import auth
+from .routers import auth, famiglia
 
 # Crea il file lumedu.db e le tabelle se non esistono ancora
 Base.metadata.create_all(bind=engine)
@@ -25,8 +25,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Collega tutte le rotte di autenticazione (/auth/...)
+# Collega le rotte divise per argomento
 app.include_router(auth.router)
+app.include_router(famiglia.router)
 
 
 @app.get("/")
