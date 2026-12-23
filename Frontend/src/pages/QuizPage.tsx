@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties, FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { generaMateriaId, useDidattica } from '../context/DidatticaContext';
 import type {
@@ -12,7 +12,14 @@ import { TtsTextReader } from '../components/dsa-tools/TtsTextReader';
 import { VoiceDictationButton } from '../components/dsa-tools/VoiceDictationButton';
 import { VisualMathSupport } from '../components/dsa-tools/VisualMathSupport';
 import type { ConfigurazioneStrumentiDsa } from '../data/quizOnboarding';
-import type { DomandaQuiz, QuizDidattico, TemaDsa, TipoDomanda } from '../types/models';
+import type { DomandaQuiz, QuizDidattico, TipoDomanda } from '../types/models';
+import {
+  OPZIONI_TEMA_QUIZ,
+  calcolaScalaNumerica,
+  estraiNumeroDaVoce,
+  etichettaTipoDomanda,
+  stileToggleOverride,
+} from '../utils/quizHelpers';
 
 export interface QuizPageProps {
   materiaAttiva?: string;
@@ -24,42 +31,6 @@ export interface QuizPageProps {
 type FaseQuizStudente = 'lista' | 'svolgimento' | 'riepilogo' | 'confronto';
 type TabDocenteQuiz = 'consegne' | 'quiz' | 'domande';
 
-const OPZIONI_TEMA_QUIZ: {
-  id: TemaDsa;
-  etichetta: string;
-  sfondo: string;
-  accento: string;
-}[] = [
-  { id: 'crema', etichetta: 'Crema Caldo', sfondo: '#f6f1e6', accento: '#2563eb' },
-  { id: 'azzurro', etichetta: 'Azzurro Tenue', sfondo: '#e7f1fb', accento: '#1d4ed8' },
-  { id: 'grigio', etichetta: 'Grigio Neutro', sfondo: '#eaedf2', accento: '#2f4f8f' },
-];
-
-const NUMERI_PARLATI_IT: Record<string, number> = {
-  zero: 0,
-  uno: 1,
-  una: 1,
-  due: 2,
-  tre: 3,
-  quattro: 4,
-  cinque: 5,
-  sei: 6,
-  sette: 7,
-  otto: 8,
-  nove: 9,
-  dieci: 10,
-  undici: 11,
-  dodici: 12,
-  tredici: 13,
-  quattordici: 14,
-  quindici: 15,
-  sedici: 16,
-  diciassette: 17,
-  diciotto: 18,
-  diciannove: 19,
-  venti: 20,
-};
-
 function normalizzaNome(valore: string): string {
   return valore
     .trim()
@@ -68,70 +39,6 @@ function normalizzaNome(valore: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[.,;:!?()«»"’']/g, '')
     .replace(/\s+/g, ' ');
-}
-
-function estraiNumeroDaVoce(testoVocale: string): string {
-  const pulito = testoVocale
-    .trim()
-    .toLowerCase()
-    .replace(/[.,;:!?]+$/, '')
-    .trim();
-  const isNegativo = pulito.startsWith('meno ');
-  const senzaSegno = isNegativo ? pulito.slice(5).trim() : pulito;
-
-  if (senzaSegno in NUMERI_PARLATI_IT) {
-    const valore = NUMERI_PARLATI_IT[senzaSegno];
-    return String(isNegativo ? -valore : valore);
-  }
-
-  const soloNumero = pulito
-    .replace(/\s+/g, '')
-    .replace(/\./g, ',')
-    .replace(/[^\d,-]/g, '');
-  return soloNumero || testoVocale.trim();
-}
-
-function calcolaScalaNumerica(valoreAtteso?: number) {
-  if (typeof valoreAtteso !== 'number' || !Number.isFinite(valoreAtteso)) {
-    return { minimo: 0, massimo: 12, passo: 1, valoreIniziale: 3 };
-  }
-  const absVal = Math.abs(valoreAtteso);
-  if (valoreAtteso < 0) {
-    if (absVal <= 10) return { minimo: -10, massimo: 10, passo: 1, valoreIniziale: 0 };
-    if (absVal <= 20) return { minimo: -20, massimo: 20, passo: 2, valoreIniziale: 0 };
-    return { minimo: -100, massimo: 100, passo: 10, valoreIniziale: 0 };
-  }
-  if (absVal <= 12) return { minimo: 0, massimo: 12, passo: 1, valoreIniziale: 3 };
-  if (absVal <= 20) return { minimo: 0, massimo: 20, passo: 2, valoreIniziale: 4 };
-  if (absVal <= 100) return { minimo: 0, massimo: 100, passo: 10, valoreIniziale: 10 };
-  return { minimo: 0, massimo: 500, passo: 50, valoreIniziale: 50 };
-}
-
-function stileToggleOverride(attivo: boolean): CSSProperties {
-  return {
-    width: '100%',
-    minHeight: '46px',
-    padding: '8px 12px',
-    borderRadius: 'var(--radius-md)',
-    border: attivo ? '2px solid var(--accent-primary)' : '1px solid var(--border-strong)',
-    backgroundColor: attivo ? 'var(--accent-primary-soft)' : 'var(--bg-card)',
-    color: attivo ? 'var(--accent-primary-text)' : 'var(--text-primary)',
-    fontFamily: 'inherit',
-    fontSize: '0.86rem',
-    fontWeight: attivo ? 700 : 600,
-    textAlign: 'left',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: '8px',
-    cursor: 'pointer',
-  };
-}
-
-function etichettaTipoDomanda(tipo: TipoDomanda): string {
-  if (tipo === 'chiusa') return 'Scelta multipla';
-  if (tipo === 'numerica') return 'Calcolo numerico';
-  return 'Risposta aperta (valutata dal docente)';
 }
 
 function formattaDataBreve(iso: string): string {
@@ -251,6 +158,7 @@ export function QuizPage({
   const [materiaNuovoQuiz, setMateriaNuovoQuiz] = useState(materieAttive[0] ?? 'Scienze');
   const [classeNuovoQuiz, setClasseNuovoQuiz] = useState('2A');
   const [accumuloRipetizioneNuovo, setAccumuloRipetizioneNuovo] = useState(false);
+  const [condividiInArchivioNuovo, setCondividiInArchivioNuovo] = useState(true);
   const [sogliaAllertaNuova, setSogliaAllertaNuova] = useState(3);
   const [domandeSelezionateIds, setDomandeSelezionateIds] = useState<string[]>([]);
   const [feedbackNuovoQuiz, setFeedbackNuovoQuiz] = useState('');
@@ -487,7 +395,8 @@ export function QuizPage({
         titolo,
         argomento,
         domande: domandeScelte,
-        pubblico: true,
+        pubblico: condividiInArchivioNuovo,
+        pubblicato: true,
         isCompitoInClasse: false,
         accumuloPuntiRipetizione: accumuloRipetizioneNuovo,
         sogliaErroriAllerta: Math.max(1, sogliaAllertaNuova),
@@ -498,6 +407,7 @@ export function QuizPage({
         setArgomentoNuovoQuiz('');
         setDomandeSelezionateIds([]);
         setAccumuloRipetizioneNuovo(false);
+        setCondividiInArchivioNuovo(true);
         setSogliaAllertaNuova(3);
         setFeedbackNuovoQuiz(
           `Quiz "${creato.titolo}" pubblicato per ${creato.classeId} (${creato.materia}). ${
@@ -1060,6 +970,31 @@ export function QuizPage({
                   </span>
                 </label>
 
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-primary)',
+                    border: '1px solid var(--border-color)',
+                    cursor: 'pointer',
+                    fontSize: '0.92rem',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={condividiInArchivioNuovo}
+                    onChange={(e) => setCondividiInArchivioNuovo(e.target.checked)}
+                    style={{ width: '18px', height: '18px', accentColor: 'var(--accent-primary)' }}
+                  />
+                  <span>
+                    Condividi anche nell&apos;Archivio Pubblico (visibile come solo ripasso
+                    a tutti gli studenti della piattaforma)
+                  </span>
+                </label>
+
                 <div style={{ display: 'grid', gap: '8px' }}>
                   <span className="dsa-label">
                     Seleziona le domande di {materiaNuovoQuiz} ({domandeSelezionateIds.length}{' '}
@@ -1157,6 +1092,19 @@ export function QuizPage({
                     </div>
 
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'center' }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.88rem' }}>
+                        <input
+                          type="checkbox"
+                          checked={quiz.pubblico}
+                          onChange={(e) =>
+                            aggiornaConfigurazioneQuiz(quiz.id, {
+                              pubblico: e.target.checked,
+                            })
+                          }
+                        />
+                        <span>Condiviso in Archivio Pubblico</span>
+                      </label>
+
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.88rem' }}>
                         <input
                           type="checkbox"

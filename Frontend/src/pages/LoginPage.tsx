@@ -1,7 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
-import { ISTITUTI_REGISTRATI, useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext';
 import { useDsa } from '../context/DsaContext';
+import { cercaSuggerimentiEmailIstituzionale } from '../services/istitutiService';
+import type { SuggerimentoEmailIstituzionale } from '../services/istitutiService';
 
 type ModalitaAccesso = 'istituzionale' | 'famiglia_token' | 'famiglia_login';
 
@@ -58,6 +60,14 @@ export function LoginPage() {
   const [ruoloIstituzionale, setRuoloIstituzionale] = useState<'studente' | 'docente'>('studente');
   const [nomeIstituzionale, setNomeIstituzionale] = useState('');
   const [emailIstituzionale, setEmailIstituzionale] = useState('');
+  const [suggerimentiEmail, setSuggerimentiEmail] = useState<SuggerimentoEmailIstituzionale[]>(
+    []
+  );
+  const [ricercaSuggerimentiInCorso, setRicercaSuggerimentiInCorso] = useState(false);
+  const [dropdownEmailAperto, setDropdownEmailAperto] = useState(false);
+  const [indiceSuggerimentoAttivo, setIndiceSuggerimentoAttivo] = useState(-1);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const autocompleteWrapRef = useRef<HTMLDivElement | null>(null);
 
   // Stati per attivazione Famiglia con token
   const [codiceToken, setCodiceToken] = useState('');
@@ -76,6 +86,122 @@ export function LoginPage() {
     setMessaggioErrore('');
     setMostraPwdToken(false);
     setMostraPwdLogin(false);
+    setDropdownEmailAperto(false);
+  };
+
+  useEffect(() => {
+    if (modalita !== 'istituzionale' || !dropdownEmailAperto) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setRicercaSuggerimentiInCorso(true);
+      try {
+        const risultati = await cercaSuggerimentiEmailIstituzionale({
+          query: emailIstituzionale,
+          ruolo: ruoloIstituzionale,
+          nomeInserito: nomeIstituzionale,
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) {
+          setSuggerimentiEmail(risultati);
+          setIndiceSuggerimentoAttivo((prev) =>
+            risultati.length > 0 ? Math.min(Math.max(prev, 0), risultati.length - 1) : -1
+          );
+          setRicercaSuggerimentiInCorso(false);
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (!controller.signal.aborted) {
+          setSuggerimentiEmail([]);
+          setRicercaSuggerimentiInCorso(false);
+        }
+      }
+    }, 80);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [
+    modalita,
+    dropdownEmailAperto,
+    emailIstituzionale,
+    ruoloIstituzionale,
+    nomeIstituzionale,
+  ]);
+
+  useEffect(() => {
+    if (!dropdownEmailAperto) return;
+    const gestisciClickEsterno = (evento: MouseEvent) => {
+      if (
+        autocompleteWrapRef.current &&
+        !autocompleteWrapRef.current.contains(evento.target as Node)
+      ) {
+        setDropdownEmailAperto(false);
+        setIndiceSuggerimentoAttivo(-1);
+      }
+    };
+    document.addEventListener('mousedown', gestisciClickEsterno);
+    return () => document.removeEventListener('mousedown', gestisciClickEsterno);
+  }, [dropdownEmailAperto]);
+
+  const selezionaSuggerimentoEmail = (sugg: SuggerimentoEmailIstituzionale) => {
+    setEmailIstituzionale(sugg.emailSuggerita);
+    setMessaggioErrore('');
+    setDropdownEmailAperto(false);
+    setIndiceSuggerimentoAttivo(-1);
+
+    if (sugg.completaSoloDominio) {
+      window.requestAnimationFrame(() => {
+        const input = emailInputRef.current;
+        if (input) {
+          input.focus();
+          input.setSelectionRange(0, 0);
+        }
+      });
+    }
+  };
+
+  const gestisciTastiAutocomplete = (evento: KeyboardEvent<HTMLInputElement>) => {
+    if (evento.key === 'ArrowDown') {
+      evento.preventDefault();
+      if (!dropdownEmailAperto) {
+        setDropdownEmailAperto(true);
+        return;
+      }
+      if (suggerimentiEmail.length > 0) {
+        setIndiceSuggerimentoAttivo((prev) => (prev + 1) % suggerimentiEmail.length);
+      }
+      return;
+    }
+
+    if (evento.key === 'ArrowUp') {
+      if (!dropdownEmailAperto || suggerimentiEmail.length === 0) return;
+      evento.preventDefault();
+      setIndiceSuggerimentoAttivo((prev) =>
+        prev <= 0 ? suggerimentiEmail.length - 1 : prev - 1
+      );
+      return;
+    }
+
+    if (evento.key === 'Escape') {
+      if (dropdownEmailAperto) {
+        evento.preventDefault();
+        setDropdownEmailAperto(false);
+        setIndiceSuggerimentoAttivo(-1);
+      }
+      return;
+    }
+
+    if (
+      evento.key === 'Enter' &&
+      dropdownEmailAperto &&
+      indiceSuggerimentoAttivo >= 0 &&
+      indiceSuggerimentoAttivo < suggerimentiEmail.length
+    ) {
+      evento.preventDefault();
+      selezionaSuggerimentoEmail(suggerimentiEmail[indiceSuggerimentoAttivo]);
+    }
   };
 
   const gestisciFrecceModalita = (
@@ -533,60 +659,100 @@ export function LoginPage() {
                 />
               </div>
 
-              <div style={{ display: 'grid', gap: '6px' }}>
+              <div ref={autocompleteWrapRef} className="autocomplete-wrap" style={{ display: 'grid', gap: '6px' }}>
                 <label htmlFor="login-email-ist" className="dsa-label">
                   E-mail istituzionale *
                 </label>
-                <input
-                  id="login-email-ist"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={emailIstituzionale}
-                  onChange={(e) => setEmailIstituzionale(e.target.value)}
-                  placeholder="nome.cognome@salvemini.edu.it"
-                  className="form-input"
-                />
-              </div>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    ref={emailInputRef}
+                    id="login-email-ist"
+                    type="text"
+                    inputMode="email"
+                    autoComplete="off"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={dropdownEmailAperto}
+                    aria-controls="lista-suggerimenti-email"
+                    aria-activedescendant={
+                      dropdownEmailAperto &&
+                      indiceSuggerimentoAttivo >= 0 &&
+                      suggerimentiEmail[indiceSuggerimentoAttivo]
+                        ? `opzione-email-${suggerimentiEmail[indiceSuggerimentoAttivo].id}`
+                        : undefined
+                    }
+                    required
+                    value={emailIstituzionale}
+                    onFocus={() => setDropdownEmailAperto(true)}
+                    onChange={(e) => {
+                      setEmailIstituzionale(e.target.value);
+                      setDropdownEmailAperto(true);
+                      setIndiceSuggerimentoAttivo(0);
+                    }}
+                    onKeyDown={gestisciTastiAutocomplete}
+                    placeholder="nome.cognome@salvemini.edu.it"
+                    className="form-input"
+                  />
 
-              <div
-                style={{
-                  display: 'grid',
-                  gap: '8px',
-                  padding: '12px',
-                  borderRadius: 'var(--radius-md)',
-                  backgroundColor: 'var(--bg-primary)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                <span className="dsa-label" style={{ fontSize: '0.82rem' }}>
-                  Compila rapidamente con un istituto registrato:
-                </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                  {ISTITUTI_REGISTRATI.map((ist) => (
-                    <button
-                      key={ist.id}
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      onClick={() => {
-                        setEmailIstituzionale(
-                          ruoloIstituzionale === 'docente'
-                            ? `elena.bianchi@${ist.dominio}`
-                            : `marco.rossi@${ist.dominio}`
-                        );
-                        if (!nomeIstituzionale.trim()) {
-                          setNomeIstituzionale(
-                            ruoloIstituzionale === 'docente'
-                              ? 'Prof.ssa Elena Bianchi'
-                              : 'Marco Rossi'
-                          );
-                        }
-                      }}
+                  {dropdownEmailAperto && (
+                    <div
+                      id="lista-suggerimenti-email"
+                      role="listbox"
+                      aria-label="Suggerimenti istituti ed e-mail istituzionali"
+                      className="autocomplete-listbox"
                     >
-                      {ist.nome} (@{ist.dominio})
-                    </button>
-                  ))}
+                      {ricercaSuggerimentiInCorso ? (
+                        <div className="autocomplete-status">
+                          Ricerca istituti registrati in corso...
+                        </div>
+                      ) : suggerimentiEmail.length === 0 ? (
+                        <div className="autocomplete-status">
+                          Nessun istituto trovato per &laquo;{emailIstituzionale.trim()}&raquo;.
+                          Prova a cercare per nome scuola, città o dominio (es. salvemini, bari,
+                          fermi).
+                        </div>
+                      ) : (
+                        suggerimentiEmail.map((sugg, idx) => {
+                          const attivo = idx === indiceSuggerimentoAttivo;
+                          return (
+                            <button
+                              key={sugg.id}
+                              id={`opzione-email-${sugg.id}`}
+                              type="button"
+                              role="option"
+                              aria-selected={attivo}
+                              className={`autocomplete-option ${attivo ? 'active' : ''}`}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onMouseEnter={() => setIndiceSuggerimentoAttivo(idx)}
+                              onClick={() => selezionaSuggerimentoEmail(sugg)}
+                            >
+                              <span className="autocomplete-option-main">
+                                <strong className="autocomplete-email">
+                                  {sugg.completaSoloDominio
+                                    ? `nome.cognome${sugg.emailSuggerita}`
+                                    : sugg.emailSuggerita}
+                                </strong>
+                                <span className="autocomplete-institute">
+                                  {sugg.istituto.nome} · {sugg.istituto.citta}
+                                  {sugg.nomeContatto ? ` (${sugg.nomeContatto})` : ''}
+                                </span>
+                              </span>
+                              <span className="autocomplete-badge">
+                                {sugg.tipo === 'account_registrato'
+                                  ? 'Account'
+                                  : `@${sugg.istituto.dominio}`}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
                 </div>
+                <span className="card-meta" style={{ fontSize: '0.8rem' }}>
+                  Inizia a scrivere il tuo nome o quello dell&apos;istituto per visualizzare i
+                  suggerimenti dinamici.
+                </span>
               </div>
 
               <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>

@@ -13,6 +13,7 @@ import type {
   OverrideDsaLocale,
   QuizDidattico,
   RiepilogoPeriodicoStudente,
+  RipassoQuizArchivioPubblico,
   RispostaDataStudente,
   RuoloUtente,
   TentativoQuiz as ConsegnaQuiz,
@@ -98,9 +99,34 @@ export interface NuovoQuizInput {
   argomento: string;
   domande: DomandaQuiz[];
   pubblico?: boolean;
+  pubblicato?: boolean;
   isCompitoInClasse?: boolean;
   accumuloPuntiRipetizione?: boolean;
   sogliaErroriAllerta?: number;
+}
+
+export interface VoceEsitoRipassoArchivio {
+  domandaId: string;
+  numero: number;
+  testo: string;
+  tipo: TipoDomanda;
+  rispostaStudente: string;
+  soluzioneCorretta: string;
+  esito: 'esatta' | 'esatta_con_avviso' | 'errata' | 'autovalutazione';
+  puntiOttenutiAuto: number;
+  puntiMaxAuto: number;
+  avvisoOrtografico?: string;
+  grafiaCorrettaSuggerita?: string;
+  spiegazione: string;
+}
+
+export interface EsitoRipassoArchivioPubblico {
+  quizId: string;
+  punteggioAuto: number;
+  punteggioAutoMax: number;
+  numeroDomandeAperte: number;
+  numeroRipassiTotali: number;
+  voci: VoceEsitoRipassoArchivio[];
 }
 
 export interface EsitoValutazioneQuiz {
@@ -292,6 +318,7 @@ interface StatoDidattica {
   domandeQuiz: DomandaQuiz[];
   quizDidattici: QuizDidattico[];
   consegneQuiz: ConsegnaQuiz[];
+  ripassiArchivioPubblico: Record<string, RipassoQuizArchivioPubblico>;
   tracciamentoErroriEsercizi: Record<string, TracciamentoErroriEsercizio>;
   storicoTentativi: TentativoQuiz[];
   erroriConsecutiviPerStudenteMateria: Record<string, Record<string, number>>;
@@ -315,6 +342,7 @@ interface DidatticaContextType {
   domandeQuiz: DomandaQuiz[];
   quizDidattici: QuizDidattico[];
   consegneQuiz: ConsegnaQuiz[];
+  ripassiArchivioPubblico: Record<string, RipassoQuizArchivioPubblico>;
   tracciamentoErroriEsercizi: Record<string, TracciamentoErroriEsercizio>;
   storicoTentativi: TentativoQuiz[];
   erroriConsecutiviPerMateria: Record<string, number>;
@@ -397,7 +425,12 @@ interface DidatticaContextType {
   pubblicaQuiz: (dati: NuovoQuizInput) => QuizDidattico | null;
   aggiornaConfigurazioneQuiz: (
     quizId: string,
-    config: Partial<Pick<QuizDidattico, 'accumuloPuntiRipetizione' | 'sogliaErroriAllerta'>>
+    config: Partial<
+      Pick<
+        QuizDidattico,
+        'accumuloPuntiRipetizione' | 'sogliaErroriAllerta' | 'pubblico' | 'pubblicato'
+      >
+    >
   ) => void;
   ottieniQuizStudente: (params: {
     istitutoId: string;
@@ -410,6 +443,18 @@ interface DidatticaContextType {
     materia: string;
     studenteId: string;
   }) => RiepilogoQuizStudente[];
+  ottieniQuizArchivioPubblico: (params?: { materia?: string }) => QuizDidattico[];
+  ottieniMaterieArchivioPubblico: () => string[];
+  ottieniRipassoArchivioPubblico: (
+    quizId: string,
+    studenteId: string
+  ) => RipassoQuizArchivioPubblico | null;
+  valutaRipassoArchivioPubblico: (params: {
+    quizId: string;
+    studenteId: string;
+    risposte: InputRispostaQuiz[];
+    tolleranzaOrtograficaAttiva?: boolean;
+  }) => EsitoRipassoArchivioPubblico | null;
   ottieniRiepilogoPreInvio: (params: {
     quizId: string;
     risposte: InputRispostaQuiz[];
@@ -1192,6 +1237,232 @@ const QUIZ_DIDATTICI_INIZIALI: QuizDidattico[] = [
   },
 ];
 
+/** Quiz condivisi pubblicamente nell'archivio piattaforma da docenti di altri istituti. */
+const QUIZ_ARCHIVIO_PUBBLICO_EXT_INIZIALI: QuizDidattico[] = [
+  {
+    id: 'qz-pub-panetti-mate-1',
+    istitutoId: 'ist-panetti',
+    classeId: '2C',
+    materia: 'Matematica',
+    materiaId: 'matematica',
+    docenteId: 'doc-4',
+    docenteNome: 'Prof. Paolo Nardi',
+    isMateriaLinguistica: false,
+    titolo: 'Equazioni di Primo Grado — Ripasso Guidato',
+    argomento: 'Equazioni lineari',
+    pubblico: true,
+    pubblicato: true,
+    isCompitoInClasse: false,
+    accumuloPuntiRipetizione: false,
+    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
+    dataPubblicazione: dataIsoGiorniFa(6),
+    domande: [
+      {
+        id: 'q-pub-mat-1',
+        materia: 'Matematica',
+        tipo: 'numerica',
+        testo: 'Risolvi l’equazione x + 7 = 15. Quanto vale x?',
+        valoreNumerico: 8,
+        puntiMax: 10,
+        spiegazione: 'Sottraendo 7 da entrambi i membri si ottiene x = 15 - 7 = 8.',
+        tolleranzaOrtografica: false,
+      },
+      {
+        id: 'q-pub-mat-2',
+        materia: 'Matematica',
+        tipo: 'chiusa',
+        sottotipoChiusa: 'scelta_multipla',
+        testo: 'Qual è la soluzione dell’equazione 2x = 18?',
+        opzioni: ['x = 9', 'x = 16', 'x = 36'],
+        indiceCorretto: 0,
+        puntiMax: 10,
+        spiegazione: 'Dividendo entrambi i membri per 2 si trova x = 18 / 2 = 9.',
+        tolleranzaOrtografica: false,
+      },
+      {
+        id: 'q-pub-mat-3',
+        materia: 'Matematica',
+        tipo: 'aperta',
+        testo: 'Spiega con parole tue cosa significa spostare un termine da un membro all’altro cambiando segno.',
+        rispostaAttesa: 'Applicare il primo principio di equivalenza sommando o sottraendo la stessa quantità a entrambi i membri.',
+        puntiMax: 10,
+        spiegazione: 'La regola del trasporto deriva dal primo principio di equivalenza delle equazioni.',
+        tolleranzaOrtografica: true,
+      },
+    ],
+  },
+  {
+    id: 'qz-pub-duni-ita-1',
+    istitutoId: 'ist-duni',
+    classeId: '3A',
+    materia: 'Italiano',
+    materiaId: 'italiano',
+    docenteId: 'doc-duni-1',
+    docenteNome: 'Prof.ssa Chiara Greco',
+    isMateriaLinguistica: true,
+    titolo: 'Figure Retoriche nel Testo Poetico',
+    argomento: 'Similitudine e Metafora',
+    pubblico: true,
+    pubblicato: true,
+    isCompitoInClasse: false,
+    accumuloPuntiRipetizione: false,
+    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
+    dataPubblicazione: dataIsoGiorniFa(4),
+    domande: [
+      {
+        id: 'q-pub-ita-1',
+        materia: 'Italiano',
+        tipo: 'chiusa',
+        sottotipoChiusa: 'scelta_multipla',
+        testo: 'La frase «Sei veloce come un fulmine» quale figura retorica contiene?',
+        opzioni: ['Similitudine', 'Metafora', 'Anafora'],
+        indiceCorretto: 0,
+        puntiMax: 10,
+        spiegazione: 'La similitudine mette a confronto due elementi usando parole di collegamento come "come" o "sembra".',
+        tolleranzaOrtografica: false,
+      },
+      {
+        id: 'q-pub-ita-2',
+        materia: 'Italiano',
+        tipo: 'aperta',
+        testo: 'Scrivi un breve esempio di metafora (senza usare la parola "come").',
+        rispostaAttesa: 'Sei un fulmine / Quel ragazzo è un leone',
+        puntiMax: 10,
+        spiegazione: 'La metafora è una similitudine abbreviata che sostituisce direttamente un termine con un altro.',
+        tolleranzaOrtografica: false,
+      },
+    ],
+  },
+  {
+    id: 'qz-pub-duni-storia-1',
+    istitutoId: 'ist-duni',
+    classeId: '3A',
+    materia: 'Storia',
+    materiaId: 'storia',
+    docenteId: 'doc-duni-2',
+    docenteNome: 'Prof. Matteo Pellegrini',
+    isMateriaLinguistica: false,
+    titolo: 'La Prima Rivoluzione Industriale',
+    argomento: 'Macchina a vapore e fabbriche',
+    pubblico: true,
+    pubblicato: true,
+    isCompitoInClasse: false,
+    accumuloPuntiRipetizione: false,
+    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
+    dataPubblicazione: dataIsoGiorniFa(7),
+    domande: [
+      {
+        id: 'q-pub-sto-1',
+        materia: 'Storia',
+        tipo: 'chiusa',
+        sottotipoChiusa: 'scelta_multipla',
+        testo: 'In quale Paese ebbe inizio la Prima Rivoluzione Industriale nel XVIII secolo?',
+        opzioni: ['Gran Bretagna', 'Francia', 'Spagna'],
+        indiceCorretto: 0,
+        puntiMax: 10,
+        spiegazione: 'La Prima Rivoluzione Industriale iniziò in Gran Bretagna attorno al 1760.',
+        tolleranzaOrtografica: false,
+      },
+      {
+        id: 'q-pub-sto-2',
+        materia: 'Storia',
+        tipo: 'chiusa',
+        sottotipoChiusa: 'risposta_breve',
+        testo: 'Quale combustibile fossile alimentava principalmente la macchina a vapore?',
+        rispostaAttesa: 'carbone',
+        sinonimiAccettati: ['carbon fossile'],
+        puntiMax: 10,
+        spiegazione: 'Il carbone permetteva di generare il calore necessario per produrre vapore nelle caldaie.',
+        tolleranzaOrtografica: true,
+      },
+    ],
+  },
+  {
+    id: 'qz-pub-fermi-sci-1',
+    istitutoId: 'ist-fermi',
+    classeId: '2A',
+    materia: 'Scienze',
+    materiaId: 'scienze',
+    docenteId: 'doc-fermi-1',
+    docenteNome: 'Prof.ssa Laura Santoro',
+    isMateriaLinguistica: false,
+    titolo: 'Il Sistema Solare e i Pianeti',
+    argomento: 'Astronomia di base',
+    pubblico: true,
+    pubblicato: true,
+    isCompitoInClasse: false,
+    accumuloPuntiRipetizione: false,
+    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
+    dataPubblicazione: dataIsoGiorniFa(3),
+    domande: [
+      {
+        id: 'q-pub-sci-1',
+        materia: 'Scienze',
+        tipo: 'numerica',
+        testo: 'Quanti sono i pianeti principali del Sistema Solare?',
+        valoreNumerico: 8,
+        puntiMax: 10,
+        spiegazione: 'I pianeti principali sono 8: Mercurio, Venere, Terra, Marte, Giove, Saturno, Urano e Nettuno.',
+        tolleranzaOrtografica: false,
+      },
+      {
+        id: 'q-pub-sci-2',
+        materia: 'Scienze',
+        tipo: 'chiusa',
+        sottotipoChiusa: 'risposta_breve',
+        testo: 'Qual è il pianeta più vicino al Sole?',
+        rispostaAttesa: 'Mercurio',
+        puntiMax: 10,
+        spiegazione: 'Mercurio orbita più vicino al Sole rispetto a tutti gli altri pianeti.',
+        tolleranzaOrtografica: true,
+      },
+    ],
+  },
+  {
+    id: 'qz-pub-galilei-ing-1',
+    istitutoId: 'ist-galilei',
+    classeId: '2B',
+    materia: 'Inglese',
+    materiaId: 'inglese',
+    docenteId: 'doc-galilei-1',
+    docenteNome: 'Prof.ssa Elena Moretti',
+    isMateriaLinguistica: true,
+    titolo: 'Past Simple — Verbi Regolari e Irregolari',
+    argomento: 'Past Simple',
+    pubblico: true,
+    pubblicato: true,
+    isCompitoInClasse: false,
+    accumuloPuntiRipetizione: false,
+    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
+    dataPubblicazione: dataIsoGiorniFa(2),
+    domande: [
+      {
+        id: 'q-pub-ing-1',
+        materia: 'Inglese',
+        tipo: 'chiusa',
+        sottotipoChiusa: 'scelta_multipla',
+        testo: 'Scegli il Past Simple corretto del verbo «go»: «Yesterday I ___ to the cinema.»',
+        opzioni: ['went', 'goed', 'going'],
+        indiceCorretto: 0,
+        puntiMax: 10,
+        spiegazione: 'Il verbo "go" è irregolare: il suo Past Simple è "went".',
+        tolleranzaOrtografica: false,
+      },
+      {
+        id: 'q-pub-ing-2',
+        materia: 'Inglese',
+        tipo: 'chiusa',
+        sottotipoChiusa: 'risposta_breve',
+        testo: 'Scrivi il Past Simple del verbo regolare «play».',
+        rispostaAttesa: 'played',
+        puntiMax: 10,
+        spiegazione: 'I verbi regolari aggiungono -ed alla forma base: play diventa played.',
+        tolleranzaOrtografica: false,
+      },
+    ],
+  },
+];
+
 function creaConsegneIniziali(): ConsegnaQuiz[] {
   return [
     {
@@ -1889,8 +2160,9 @@ function creaStatoIniziale(): StatoDidattica {
     materiali: MATERIALI_INIZIALI,
     consigliatiPerDocente: costruisciConsigliatiDaMateriali(MATERIALI_INIZIALI),
     domandeQuiz: DOMANDE_QUIZ_INIZIALI,
-    quizDidattici: QUIZ_DIDATTICI_INIZIALI,
+    quizDidattici: [...QUIZ_DIDATTICI_INIZIALI, ...QUIZ_ARCHIVIO_PUBBLICO_EXT_INIZIALI],
     consegneQuiz: creaConsegneIniziali(),
+    ripassiArchivioPubblico: {},
     tracciamentoErroriEsercizi: {},
     storicoTentativi: TENTATIVI_INIZIALI,
     erroriConsecutiviPerStudenteMateria: {},
@@ -2010,12 +2282,17 @@ function caricaStatoDidattica(): StatoDidattica {
       ? (parsed.consigliatiPerDocente as Record<string, string[]>)
       : costruisciConsigliatiDaMateriali(materialiSalvati);
 
-    const quizSalvati = Array.isArray(parsed.quizDidattici)
+    const quizSalvatiBase = Array.isArray(parsed.quizDidattici)
       ? (parsed.quizDidattici as QuizDidattico[]).map((quiz) => ({
           ...quiz,
           docenteNome: normalizzaNomeDocenteDemo(quiz.docenteNome) ?? quiz.docenteNome,
         }))
       : base.quizDidattici;
+
+    const haSeedArchivioEsterno = quizSalvatiBase.some((q) => q.id.startsWith('qz-pub-'));
+    const quizSalvati = haSeedArchivioEsterno
+      ? quizSalvatiBase
+      : [...quizSalvatiBase, ...QUIZ_ARCHIVIO_PUBBLICO_EXT_INIZIALI];
 
     const messaggiSalvati = Array.isArray(parsed.messaggiChat)
       ? (parsed.messaggiChat as MessaggioChat[]).map((msg) => ({
@@ -2057,6 +2334,9 @@ function caricaStatoDidattica(): StatoDidattica {
       consegneQuiz: Array.isArray(parsed.consegneQuiz)
         ? (parsed.consegneQuiz as ConsegnaQuiz[])
         : base.consegneQuiz,
+      ripassiArchivioPubblico: isRecord(parsed.ripassiArchivioPubblico)
+        ? (parsed.ripassiArchivioPubblico as Record<string, RipassoQuizArchivioPubblico>)
+        : base.ripassiArchivioPubblico,
       tracciamentoErroriEsercizi: isRecord(parsed.tracciamentoErroriEsercizi)
         ? (parsed.tracciamentoErroriEsercizi as Record<string, TracciamentoErroriEsercizio>)
         : base.tracciamentoErroriEsercizi,
@@ -3024,6 +3304,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       titolo: titoloPulito,
       argomento: argomentoPulito,
       pubblico: dati.pubblico ?? true,
+      pubblicato: dati.pubblicato ?? true,
       isCompitoInClasse: Boolean(dati.isCompitoInClasse),
       accumuloPuntiRipetizione: Boolean(dati.accumuloPuntiRipetizione),
       sogliaErroriAllerta: soglia,
@@ -3061,7 +3342,12 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
 
   const aggiornaConfigurazioneQuiz = (
     quizId: string,
-    config: Partial<Pick<QuizDidattico, 'accumuloPuntiRipetizione' | 'sogliaErroriAllerta'>>
+    config: Partial<
+      Pick<
+        QuizDidattico,
+        'accumuloPuntiRipetizione' | 'sogliaErroriAllerta' | 'pubblico' | 'pubblicato'
+      >
+    >
   ) => {
     setStato((prev) => ({
       ...prev,
@@ -3079,6 +3365,12 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
             typeof config.accumuloPuntiRipetizione === 'boolean'
               ? config.accumuloPuntiRipetizione
               : quiz.accumuloPuntiRipetizione,
+          pubblico:
+            typeof config.pubblico === 'boolean' ? config.pubblico : quiz.pubblico,
+          pubblicato:
+            typeof config.pubblicato === 'boolean'
+              ? config.pubblicato
+              : quiz.pubblicato,
           sogliaErroriAllerta: sogliaValida,
         };
       }),
@@ -3102,7 +3394,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     const docenteGruppoId = gruppo?.docenteId;
 
     return stato.quizDidattici.filter((quiz) => {
-      if (quiz.pubblico === false) return false;
+      if (quiz.pubblicato === false) return false;
       const quizMateriaId = quiz.materiaId ?? generaMateriaId(quiz.materia);
       if (quizMateriaId !== materiaIdTarget) return false;
       if (quiz.istitutoId && quiz.istitutoId !== params.istitutoId) return false;
@@ -3112,6 +3404,236 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       }
       return true;
     });
+  };
+
+  const ottieniQuizArchivioPubblico = (params?: {
+    materia?: string;
+  }): QuizDidattico[] => {
+    const materiaFiltroId = params?.materia
+      ? generaMateriaId(params.materia)
+      : null;
+
+    return stato.quizDidattici.filter((quiz) => {
+      if (!quiz.pubblico || quiz.pubblicato === false) return false;
+      if (!materiaFiltroId) return true;
+      const quizMateriaId = quiz.materiaId ?? generaMateriaId(quiz.materia);
+      return quizMateriaId === materiaFiltroId;
+    });
+  };
+
+  const ottieniMaterieArchivioPubblico = (): string[] => {
+    const mappa = new Map<string, string>();
+    for (const quiz of ottieniQuizArchivioPubblico()) {
+      const matId = quiz.materiaId ?? generaMateriaId(quiz.materia);
+      if (!mappa.has(matId)) {
+        mappa.set(matId, quiz.materia);
+      }
+    }
+    return Array.from(mappa.values()).sort((a, b) => a.localeCompare(b, 'it'));
+  };
+
+  const ottieniRipassoArchivioPubblico = (
+    quizId: string,
+    studenteId: string
+  ): RipassoQuizArchivioPubblico | null => {
+    return stato.ripassiArchivioPubblico[`${studenteId}::${quizId}`] ?? null;
+  };
+
+  /**
+   * Valuta un quiz dell'Archivio Pubblico esclusivamente in modalità ripasso:
+   * non assegna XP, non aggiorna le statistiche/badge/obiettivi e non invia notifiche o consegne al docente.
+   */
+  const valutaRipassoArchivioPubblico = (params: {
+    quizId: string;
+    studenteId: string;
+    risposte: InputRispostaQuiz[];
+    tolleranzaOrtograficaAttiva?: boolean;
+  }): EsitoRipassoArchivioPubblico | null => {
+    const quiz = stato.quizDidattici.find((q) => q.id === params.quizId);
+    if (!quiz) return null;
+
+    const linguistica =
+      typeof quiz.isMateriaLinguistica === 'boolean'
+        ? quiz.isMateriaLinguistica
+        : controllaMateriaLinguistica(quiz.materia, stato.gruppiClasse);
+
+    const strumentiEffettivi = ottieniStrumentiEffettiviQuiz(params.studenteId, quiz.id);
+    const tolleranzaAttivaEffettiva =
+      params.tolleranzaOrtograficaAttiva ?? strumentiEffettivi.tolleranzaOrtograficaAttiva;
+
+    let punteggioAuto = 0;
+    let punteggioAutoMax = 0;
+    let numeroDomandeAperte = 0;
+    const voci: VoceEsitoRipassoArchivio[] = [];
+
+    quiz.domande.forEach((domanda, idx) => {
+      const puntiMax = domanda.puntiMax ?? PUNTI_MAX_DOMANDA_DEFAULT;
+      const input = params.risposte.find((r) => r.domandaId === domanda.id);
+      const soluzioneCorretta = formattaSoluzioneDomanda(domanda);
+
+      if (domanda.tipo === 'chiusa') {
+        const isRispostaBreve =
+          domanda.sottotipoChiusa === 'risposta_breve' ||
+          (!domanda.opzioni?.length && Boolean(domanda.rispostaAttesa));
+
+        if (isRispostaBreve) {
+          const testoPulito = (input?.testoRisposta ?? '').trim();
+          const check = valutaRispostaTestuale({
+            rispostaStudente: testoPulito,
+            soluzioneAttesa: domanda.rispostaAttesa ?? '',
+            isMateriaLinguistica: linguistica,
+            tolleranzaAttiva:
+              !linguistica &&
+              domanda.tolleranzaOrtografica &&
+              tolleranzaAttivaEffettiva,
+            sinonimiAccettati: domanda.sinonimiAccettati,
+          });
+          const ottenuti = check.punteggioPieno ? puntiMax : 0;
+          punteggioAuto += ottenuti;
+          punteggioAutoMax += puntiMax;
+
+          voci.push({
+            domandaId: domanda.id,
+            numero: idx + 1,
+            testo: domanda.testo,
+            tipo: domanda.tipo,
+            rispostaStudente: testoPulito || 'Nessuna risposta',
+            soluzioneCorretta,
+            esito: check.esito,
+            puntiOttenutiAuto: ottenuti,
+            puntiMaxAuto: puntiMax,
+            avvisoOrtografico: check.avvisoNonPunitivo,
+            grafiaCorrettaSuggerita: check.grafiaCorretta,
+            spiegazione: domanda.spiegazione,
+          });
+          return;
+        }
+
+        const sel = input?.indiceSelezionato;
+        const rispostaStudente =
+          typeof sel === 'number'
+            ? (domanda.opzioni?.[sel] ?? `Opzione ${sel + 1}`)
+            : 'Nessuna risposta';
+        const esatta =
+          typeof sel === 'number' && sel === (domanda.indiceCorretto ?? 0);
+        const ottenuti = esatta ? puntiMax : 0;
+        punteggioAuto += ottenuti;
+        punteggioAutoMax += puntiMax;
+
+        voci.push({
+          domandaId: domanda.id,
+          numero: idx + 1,
+          testo: domanda.testo,
+          tipo: domanda.tipo,
+          rispostaStudente,
+          soluzioneCorretta,
+          esito: esatta ? 'esatta' : 'errata',
+          puntiOttenutiAuto: ottenuti,
+          puntiMaxAuto: puntiMax,
+          spiegazione: domanda.spiegazione,
+        });
+        return;
+      }
+
+      if (domanda.tipo === 'numerica') {
+        const testoPulito = (input?.testoRisposta ?? '').trim();
+        const atteso =
+          typeof domanda.valoreNumerico === 'number'
+            ? domanda.valoreNumerico
+            : Number((domanda.rispostaAttesa ?? '').trim().replace(',', '.'));
+        const inserito = Number(testoPulito.replace(',', '.'));
+        const esatta =
+          testoPulito.length > 0 &&
+          Number.isFinite(atteso) &&
+          Number.isFinite(inserito) &&
+          Math.abs(atteso - inserito) < 0.0001;
+        const ottenuti = esatta ? puntiMax : 0;
+        punteggioAuto += ottenuti;
+        punteggioAutoMax += puntiMax;
+
+        voci.push({
+          domandaId: domanda.id,
+          numero: idx + 1,
+          testo: domanda.testo,
+          tipo: domanda.tipo,
+          rispostaStudente: testoPulito || 'Nessuna risposta',
+          soluzioneCorretta,
+          esito: esatta ? 'esatta' : 'errata',
+          puntiOttenutiAuto: ottenuti,
+          puntiMaxAuto: puntiMax,
+          spiegazione: domanda.spiegazione,
+        });
+        return;
+      }
+
+      numeroDomandeAperte += 1;
+      const testoPulito = (input?.testoRisposta ?? '').trim();
+      let avvisoOrtografico: string | undefined;
+      let grafiaCorrettaSuggerita: string | undefined;
+
+      if (
+        testoPulito &&
+        domanda.rispostaAttesa &&
+        !linguistica &&
+        domanda.tolleranzaOrtografica &&
+        tolleranzaAttivaEffettiva
+      ) {
+        const checkOrt = valutaRispostaTestuale({
+          rispostaStudente: testoPulito,
+          soluzioneAttesa: domanda.rispostaAttesa,
+          isMateriaLinguistica: linguistica,
+          tolleranzaAttiva: true,
+          sinonimiAccettati: domanda.sinonimiAccettati,
+        });
+        if (checkOrt.esito === 'esatta_con_avviso') {
+          avvisoOrtografico = checkOrt.avvisoNonPunitivo;
+          grafiaCorrettaSuggerita = checkOrt.grafiaCorretta;
+        }
+      }
+
+      voci.push({
+        domandaId: domanda.id,
+        numero: idx + 1,
+        testo: domanda.testo,
+        tipo: domanda.tipo,
+        rispostaStudente: testoPulito || 'Nessuna risposta',
+        soluzioneCorretta,
+        esito: 'autovalutazione',
+        puntiOttenutiAuto: 0,
+        puntiMaxAuto: 0,
+        avvisoOrtografico,
+        grafiaCorrettaSuggerita,
+        spiegazione: domanda.spiegazione,
+      });
+    });
+
+    const chiave = `${params.studenteId}::${quiz.id}`;
+    const numeroRipassiTotali =
+      (stato.ripassiArchivioPubblico[chiave]?.numeroRipassi ?? 0) + 1;
+
+    setStato((prev) => ({
+      ...prev,
+      ripassiArchivioPubblico: {
+        ...prev.ripassiArchivioPubblico,
+        [chiave]: {
+          quizId: quiz.id,
+          studenteId: params.studenteId,
+          numeroRipassi: numeroRipassiTotali,
+          ultimoSvolgimentoIso: new Date().toISOString(),
+          ultimoPunteggioAuto: punteggioAuto,
+          punteggioAutoMax,
+        },
+      },
+    }));
+
+    return {
+      quizId: quiz.id,
+      punteggioAuto,
+      punteggioAutoMax,
+      numeroDomandeAperte,
+      numeroRipassiTotali,
+      voci,
+    };
   };
 
   const ottieniConsegneStudenteQuiz = (
@@ -4849,6 +5371,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         domandeQuiz: stato.domandeQuiz,
         quizDidattici: stato.quizDidattici,
         consegneQuiz: stato.consegneQuiz,
+        ripassiArchivioPubblico: stato.ripassiArchivioPubblico,
         tracciamentoErroriEsercizi: stato.tracciamentoErroriEsercizi,
         storicoTentativi: stato.storicoTentativi,
         erroriConsecutiviPerMateria,
@@ -4895,6 +5418,10 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         aggiornaConfigurazioneQuiz,
         ottieniQuizStudente,
         ottieniQuizMateriaStudente,
+        ottieniQuizArchivioPubblico,
+        ottieniMaterieArchivioPubblico,
+        ottieniRipassoArchivioPubblico,
+        valutaRipassoArchivioPubblico,
         ottieniRiepilogoPreInvio,
         ottieniConfrontoConsegna,
         inviaConsegnaQuiz,
