@@ -8,6 +8,7 @@ import { OnboardingDsaModal } from './components/dsa-tools/OnboardingDsaModal';
 import { Topbar } from './components/dsa-tools/Topbar';
 import type { SezioneAttiva } from './components/dsa-tools/Topbar';
 import { BadgeView } from './components/dsa-tools/BadgeView';
+import { ArchivioPubblicoView } from './components/dsa-tools/ArchivioPubblicoView';
 import { ProfiloStudenteView } from './components/dsa-tools/ProfiloStudenteView';
 import { AvvisiDocenteView } from './components/dsa-tools/AvvisiDocenteView';
 import { LoginPage } from './pages/LoginPage';
@@ -52,6 +53,7 @@ function AreaAutenticata() {
     listaMaterieStudente[0]
   );
   const [badgeStudenteAttivi, setBadgeStudenteAttivi] = useState(false);
+  const [archivioPubblicoAttivo, setArchivioPubblicoAttivo] = useState(false);
   const [profiloStudenteAttivo, setProfiloStudenteAttivo] = useState(false);
   const [avvisiDocenteAttivi, setAvvisiDocenteAttivi] = useState(false);
   const [tabDocenteQuizRichiesto, setTabDocenteQuizRichiesto] = useState<
@@ -87,6 +89,7 @@ function AreaAutenticata() {
     chiudiSidebarSuMobile();
     fermaLettura();
     setBadgeStudenteAttivi(nuovaSezione === 'badge');
+    setArchivioPubblicoAttivo(nuovaSezione === 'archivio_pubblico');
     setProfiloStudenteAttivo(false);
     setAvvisiDocenteAttivi(false);
     if (nuovaSezione !== 'quiz') {
@@ -99,6 +102,7 @@ function AreaAutenticata() {
   const gestisciSelezionaMateria = (materia: string) => {
     setMateriaSelezionata(materia);
     setBadgeStudenteAttivi(false);
+    setArchivioPubblicoAttivo(false);
     setProfiloStudenteAttivo(false);
     setAvvisiDocenteAttivi(false);
   };
@@ -107,9 +111,21 @@ function AreaAutenticata() {
     chiudiSidebarSuMobile();
     fermaLettura();
     setBadgeStudenteAttivi(true);
+    setArchivioPubblicoAttivo(false);
     setProfiloStudenteAttivo(false);
     setAvvisiDocenteAttivi(false);
     setSezioneAttiva('badge');
+    window.scrollTo({ top: 0 });
+  };
+
+  const gestisciApriArchivioPubblico = () => {
+    chiudiSidebarSuMobile();
+    fermaLettura();
+    setBadgeStudenteAttivi(false);
+    setArchivioPubblicoAttivo(true);
+    setProfiloStudenteAttivo(false);
+    setAvvisiDocenteAttivi(false);
+    setSezioneAttiva('archivio_pubblico');
     window.scrollTo({ top: 0 });
   };
 
@@ -117,6 +133,7 @@ function AreaAutenticata() {
     chiudiSidebarSuMobile();
     fermaLettura();
     setBadgeStudenteAttivi(false);
+    setArchivioPubblicoAttivo(false);
     setProfiloStudenteAttivo(true);
     setAvvisiDocenteAttivi(false);
     window.scrollTo({ top: 0 });
@@ -154,6 +171,13 @@ function AreaAutenticata() {
           onRiapriOnboarding={riapriOnboardingStudente}
         />
       );
+    }
+
+    if (
+      ruolo === 'studente' &&
+      (archivioPubblicoAttivo || sezioneAttiva === 'archivio_pubblico')
+    ) {
+      return <ArchivioPubblicoView />;
     }
 
     if (ruolo === 'studente' && (badgeStudenteAttivi || sezioneAttiva === 'badge')) {
@@ -209,6 +233,8 @@ function AreaAutenticata() {
         onSelezionaMateria={gestisciSelezionaMateria}
         badgeStudenteAttivi={badgeStudenteAttivi}
         onApriBadgeStudente={gestisciApriBadgeStudente}
+        archivioPubblicoAttivo={archivioPubblicoAttivo}
+        onApriArchivioPubblico={gestisciApriArchivioPubblico}
         profiloStudenteAttivo={profiloStudenteAttivo}
         onApriProfiloStudente={gestisciApriProfiloStudente}
         avvisiDocenteAttivi={avvisiDocenteAttivi}
@@ -226,6 +252,7 @@ function AreaAutenticata() {
           onApriImpostazioni={gestisciApriImpostazioni}
           materiaAttiva={ruolo === 'studente' ? materiaAttiva : null}
           badgeStudenteAttivi={badgeStudenteAttivi}
+          archivioPubblicoAttivo={archivioPubblicoAttivo}
           profiloStudenteAttivo={profiloStudenteAttivo}
           onApriProfiloStudente={
             ruolo === 'studente' ? gestisciApriProfiloStudente : undefined

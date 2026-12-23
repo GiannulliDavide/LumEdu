@@ -16,6 +16,8 @@ interface SidebarProps {
   onSelezionaMateria?: (materia: string) => void;
   badgeStudenteAttivi?: boolean;
   onApriBadgeStudente?: () => void;
+  archivioPubblicoAttivo?: boolean;
+  onApriArchivioPubblico?: () => void;
   profiloStudenteAttivo?: boolean;
   onApriProfiloStudente?: () => void;
   avvisiDocenteAttivi?: boolean;
@@ -251,6 +253,8 @@ export function Sidebar({
   onSelezionaMateria,
   badgeStudenteAttivi = false,
   onApriBadgeStudente,
+  archivioPubblicoAttivo = false,
+  onApriArchivioPubblico,
   profiloStudenteAttivo = false,
   onApriProfiloStudente,
   avvisiDocenteAttivi = false,
@@ -334,7 +338,10 @@ export function Sidebar({
 
   const pannelloImpostazioniVisibile = aperta && mostraImpostazioni;
   const isBadgeAttivo = badgeStudenteAttivi || sezioneAttiva === 'badge';
-  const vistaEsternaStudenteAttiva = profiloStudenteAttivo || isBadgeAttivo;
+  const isArchivioPubblicoAttivo =
+    archivioPubblicoAttivo || sezioneAttiva === 'archivio_pubblico';
+  const vistaEsternaStudenteAttiva =
+    profiloStudenteAttivo || isBadgeAttivo || isArchivioPubblicoAttivo;
 
   if (focusProfiloTrigger !== ultimoFocusTrigger) {
     setUltimoFocusTrigger(focusProfiloTrigger);
@@ -562,6 +569,17 @@ export function Sidebar({
       return;
     }
     gestisciNav('badge');
+  };
+
+  const gestisciClickArchivioPubblico = () => {
+    if (window.innerWidth <= 960) {
+      setMostraImpostazioni(false);
+    }
+    if (onApriArchivioPubblico) {
+      onApriArchivioPubblico();
+      return;
+    }
+    gestisciNav('archivio_pubblico');
   };
 
   const gestisciClickProfiloStudente = () => {
@@ -888,6 +906,41 @@ export function Sidebar({
                         </div>
                       );
                     })}
+
+                    <p
+                      className="sidebar-section-label hide-on-collapse"
+                      style={{ marginTop: '8px' }}
+                    >
+                      Archivio
+                    </p>
+
+                    <button
+                      type="button"
+                      className={`nav-item ${isArchivioPubblicoAttivo ? 'active' : ''}`}
+                      aria-current={isArchivioPubblicoAttivo ? 'page' : undefined}
+                      aria-label="Archivio Pubblico quiz di ripasso"
+                      title="Archivio Pubblico — Quiz condivisi per ripasso"
+                      onClick={gestisciClickArchivioPubblico}
+                    >
+                      <span className="nav-item-left">
+                        <svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="4" width="18" height="4" rx="1" />
+                          <path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8" />
+                          <path d="M10 12h4" />
+                        </svg>
+                        <span className="hide-on-collapse">Archivio Pubblico</span>
+                      </span>
+                    </button>
 
                     <p
                       className="sidebar-section-label hide-on-collapse"

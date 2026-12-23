@@ -3,7 +3,12 @@ import { useAuth } from '../../context/AuthContext';
 import { useDidattica } from '../../context/DidatticaContext';
 import type { TipoNotifica } from '../../context/DidatticaContext';
 
-export type SezioneAttiva = 'lezioni' | 'quiz' | 'chat' | 'badge';
+export type SezioneAttiva =
+  | 'lezioni'
+  | 'quiz'
+  | 'chat'
+  | 'archivio_pubblico'
+  | 'badge';
 
 interface TopbarProps {
   sezioneAttiva: SezioneAttiva;
@@ -12,6 +17,7 @@ interface TopbarProps {
   onApriImpostazioni: () => void;
   materiaAttiva?: string | null;
   badgeStudenteAttivi?: boolean;
+  archivioPubblicoAttivo?: boolean;
   profiloStudenteAttivo?: boolean;
   onApriProfiloStudente?: () => void;
   avvisiDocenteAttivi?: boolean;
@@ -60,6 +66,7 @@ export function Topbar({
   onApriImpostazioni,
   materiaAttiva,
   badgeStudenteAttivi = false,
+  archivioPubblicoAttivo = false,
   profiloStudenteAttivo = false,
   onApriProfiloStudente,
   avvisiDocenteAttivi = false,
@@ -135,6 +142,8 @@ export function Topbar({
   }, [pannelloNotificheAperto]);
 
   const isBadgeAttivo = badgeStudenteAttivi || sezioneAttiva === 'badge';
+  const isArchivioPubblicoAttivo =
+    archivioPubblicoAttivo || sezioneAttiva === 'archivio_pubblico';
 
   const etichettaSezioneBase =
     sezioneAttiva === 'lezioni'
@@ -143,20 +152,24 @@ export function Topbar({
         : 'Lezioni'
       : sezioneAttiva === 'quiz'
         ? 'Quiz'
-        : sezioneAttiva === 'badge'
-          ? 'Badge'
-          : 'Chat';
+        : sezioneAttiva === 'archivio_pubblico'
+          ? 'Archivio Pubblico'
+          : sezioneAttiva === 'badge'
+            ? 'Badge'
+            : 'Chat';
 
   const titoloSezione =
     ruolo === 'studente' && profiloStudenteAttivo
       ? 'Il mio profilo'
-      : ruolo === 'studente' && isBadgeAttivo
-        ? 'Badge'
-        : ruolo === 'docente' && avvisiDocenteAttivi
-          ? 'Avvisi'
-          : ruolo === 'studente' && materiaAttiva
-            ? `${materiaAttiva} · ${etichettaSezioneBase}`
-            : etichettaSezioneBase;
+      : ruolo === 'studente' && isArchivioPubblicoAttivo
+        ? 'Archivio Pubblico'
+        : ruolo === 'studente' && isBadgeAttivo
+          ? 'Badge'
+          : ruolo === 'docente' && avvisiDocenteAttivi
+            ? 'Avvisi'
+            : ruolo === 'studente' && materiaAttiva
+              ? `${materiaAttiva} · ${etichettaSezioneBase}`
+              : etichettaSezioneBase;
 
   const classeStudente = utente?.classe || figlioAttivo?.classe;
 

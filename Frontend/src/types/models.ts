@@ -10,6 +10,7 @@ export type SezioneMateria = 'lezioni' | 'quiz' | 'chat';
 /** Tutte le viste principali dell'applicazione (materie + voci allo stesso livello). */
 export type SezioneApplicazione =
   | SezioneMateria
+  | 'archivio_pubblico'
   | 'badge'
   | 'profilo'
   | 'avvisi';
@@ -221,6 +222,15 @@ export interface QuizDidattico {
   sogliaErroriAllerta?: number;
   dataPubblicazione?: string;
   domande: DomandaQuiz[];
+}
+
+export interface RipassoQuizArchivioPubblico {
+  quizId: string;
+  studenteId: string;
+  numeroRipassi: number;
+  ultimoSvolgimentoIso: string;
+  ultimoPunteggioAuto: number;
+  punteggioAutoMax: number;
 }
 
 export type StatoValutazioneRisposta =
