@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { ISTITUTI_REGISTRATI } from '../services/istitutiService';
 import type {
   AccountUtente,
   CadenzaRiepilogo,
@@ -9,26 +10,7 @@ import type {
   RuoloUtente,
 } from '../types/models';
 
-export const ISTITUTI_REGISTRATI: Istituto[] = [
-  {
-    id: 'ist-salvemini',
-    nome: 'Liceo Scientifico G. Salvemini',
-    citta: 'Bari',
-    dominio: 'salvemini.edu.it',
-  },
-  {
-    id: 'ist-panetti',
-    nome: 'I.I.S.S. Panetti-Pitagora',
-    citta: 'Bari',
-    dominio: 'panettipitagora.edu.it',
-  },
-  {
-    id: 'ist-duni',
-    nome: 'Liceo Classico E. Duni',
-    citta: 'Matera',
-    dominio: 'liceoduni.edu.it',
-  },
-];
+export { ISTITUTI_REGISTRATI };
 
 export const CLASSI_PER_ISTITUTO: Record<string, string[]> = {
   'ist-salvemini': ['2A', '3B'],

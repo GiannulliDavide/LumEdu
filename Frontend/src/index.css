@@ -2413,6 +2413,94 @@ html[data-high-contrast='true'] .mini-avatar-btn {
   border-color: var(--border-strong);
 }
 
+/* ===== Autocompletamento e-mail istituzionale ===== */
+.autocomplete-wrap {
+  position: relative;
+}
+
+.autocomplete-listbox {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 90;
+  max-height: 280px;
+  overflow-y: auto;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  padding: 6px;
+  display: grid;
+  gap: 4px;
+}
+
+.autocomplete-status {
+  padding: 12px;
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+
+.autocomplete-option {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.autocomplete-option:hover,
+.autocomplete-option.active {
+  background-color: var(--accent-primary-soft);
+  border-color: var(--accent-primary);
+}
+
+.autocomplete-option-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.autocomplete-email {
+  font-size: 0.92rem;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.autocomplete-institute {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.autocomplete-badge {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background-color: var(--bg-surface-2);
+  border: 1px solid var(--border-color);
+  color: var(--accent-primary-text);
+}
+
+html[data-high-contrast='true'] .autocomplete-listbox {
+  border-width: 2px;
+  border-color: var(--border-strong);
+}
+
 html[data-high-contrast='true'] .visual-math-box {
   border-width: 2px !important;
   border-color: var(--border-strong) !important;
