@@ -138,6 +138,10 @@ class RispostaOut(BaseModel):
     tipo: str
     indice_selezionato: int | None
     testo_risposta: str | None
+    opzioni: list[str] | None = None
+    indice_corretto: int | None = None
+    risposta_corretta: str | None = None
+    valore_numerico_corretto: float | None = None
     usata_dettatura: bool
     esito_automatico: str
     stato_valutazione: str
