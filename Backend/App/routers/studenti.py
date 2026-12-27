@@ -149,6 +149,25 @@ def ottieni_preferenze_dsa_studente(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Studente non trovato nel tuo istituto attivo.",
             )
+        associato = (
+            db.query(models.IscrizioneGruppo.studente_id)
+            .join(
+                models.GruppoClasse,
+                models.GruppoClasse.id == models.IscrizioneGruppo.gruppo_id,
+            )
+            .filter(
+                models.GruppoClasse.istituto_id == contesto.istituto_attivo_id,
+                models.GruppoClasse.docente_id == contesto.utente.id,
+                models.IscrizioneGruppo.studente_id == studente.id,
+            )
+            .first()
+            is not None
+        )
+        if not associato:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Puoi consultare le preferenze DSA solo degli studenti dei tuoi gruppi classe.",
+            )
     elif isinstance(contesto.utente, models.Famiglia):
         collegamento = (
             db.query(models.FamigliaStudente)
