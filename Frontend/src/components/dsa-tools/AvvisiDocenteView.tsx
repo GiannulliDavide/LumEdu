@@ -5,6 +5,7 @@ import type { NotificaDidattica, TipoNotifica } from '../../types/models';
 
 interface AvvisiDocenteViewProps {
   onApriConsegneQuiz?: () => void;
+  onApriComunicazioniFamiglia?: () => void;
 }
 
 type FiltroAvvisi = 'tutti' | 'allerta_errori' | 'consegna_quiz' | 'non_letti';
@@ -30,7 +31,10 @@ function etichettaTipo(tipo: TipoNotifica): string {
   }
 }
 
-export function AvvisiDocenteView({ onApriConsegneQuiz }: AvvisiDocenteViewProps) {
+export function AvvisiDocenteView({
+  onApriConsegneQuiz,
+  onApriComunicazioniFamiglia,
+}: AvvisiDocenteViewProps) {
   const { utente, istitutoAttivo } = useAuth();
   const {
     notifiche,
@@ -385,6 +389,15 @@ export function AvvisiDocenteView({ onApriConsegneQuiz }: AvvisiDocenteViewProps
                         onClick={onApriConsegneQuiz}
                       >
                         Apri revisione quiz
+                      </button>
+                    )}
+                    {notifica.tipo === 'allerta_errori' && onApriComunicazioniFamiglia && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={onApriComunicazioniFamiglia}
+                      >
+                        Invia suggerimento alla famiglia
                       </button>
                     )}
                   </div>
