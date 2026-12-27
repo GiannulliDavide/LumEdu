@@ -3,15 +3,35 @@ import os
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-# Se esiste la variabile d'ambiente DATABASE_URL usa quella (es. PostgreSQL di Docker),
+DEFAULT_SQLITE_URL = "sqlite:///./lumedu.db"
+APP_ENV = os.getenv("ENVIRONMENT", "development").strip().lower()
+_raw_database_url = os.getenv("DATABASE_URL", "").strip()
+
+if APP_ENV in {"production", "prod"} and not _raw_database_url:
+    raise RuntimeError(
+        "In produzione devi impostare la variabile d'ambiente DATABASE_URL "
+        "(es. l'indirizzo del database PostgreSQL)."
+    )
+
+# Se esiste DATABASE_URL usa quella (es. PostgreSQL),
 # altrimenti usa il file SQLite locale lumedu.db dentro Backend/
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./lumedu.db")
-is_sqlite = DATABASE_URL.startswith("sqlite")
+DATABASE_URL = _raw_database_url or DEFAULT_SQLITE_URL
+
+# Alcuni provider forniscono "postgres://", ma SQLAlchemy 2 richiede "postgresql://"
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+is_sqlite = DATABASE_URL.lower().startswith("sqlite")
 
 # check_same_thread=False serve solo con SQLite per gestire più richieste insieme
 connect_args = {"check_same_thread": False} if is_sqlite else {}
 
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
+# pool_pre_ping controlla che la connessione PostgreSQL sia ancora viva prima di usarla
+engine = create_engine(
+    DATABASE_URL,
+    connect_args=connect_args,
+    pool_pre_ping=not is_sqlite,
+)
 
 
 # SQLite di default non controlla i collegamenti tra tabelle: li attiviamo solo per SQLite
