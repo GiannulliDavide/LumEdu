@@ -2544,6 +2544,8 @@ export function LezioniPage({ materiaAttiva }: LezioniPageProps = {}) {
     classe: classeStudente,
     materia: materiaCorrenteStudente,
     studenteNome: nomeUtente,
+    studenteId: idUtenteStudente,
+    studenteEmail: utente?.email,
   });
 
   const numeroDelDocente = materialiMateria.filter(
