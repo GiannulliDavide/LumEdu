@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import models  # registra le 9 tabelle prima di crearle
 from .database import Base, engine
-from .routers import auth, classi_materiali, comunicazione_progressi, famiglia, istituti, quiz, studenti
+from .routers import ai, auth, classi_materiali, comunicazione_progressi, famiglia, istituti, quiz, studenti
 
 
 # Crea il file lumedu.db e le tabelle se non esistono ancora
@@ -34,6 +34,7 @@ app.include_router(studenti.router)
 app.include_router(classi_materiali.router)
 app.include_router(quiz.router)
 app.include_router(comunicazione_progressi.router)
+app.include_router(ai.router)
 
 
 @app.get("/")
