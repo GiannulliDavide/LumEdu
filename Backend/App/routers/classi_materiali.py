@@ -146,6 +146,25 @@ def _verifica_docente(contesto: ContestoAutenticato) -> models.Docente:
     return contesto.utente
 
 
+def _docente_insegna_materia(
+    db: Session,
+    docente_id: int,
+    istituto_id: int,
+    materia: models.Materia,
+) -> bool:
+    nomi_validi = {materia.id.strip().lower(), materia.nome.strip().lower()}
+    riga = (
+        db.query(models.DocenteMateria)
+        .filter(
+            models.DocenteMateria.docente_id == docente_id,
+            models.DocenteMateria.istituto_id == istituto_id,
+            func.lower(models.DocenteMateria.materia).in_(nomi_validi),
+        )
+        .first()
+    )
+    return riga is not None
+
+
 def _recupera_studente_per_famiglia(
     famiglia: models.Famiglia,
     studente_id: int | None,
@@ -188,15 +207,18 @@ def _materiale_visibile_a_studente(
     if not gruppi_materia:
         return False
 
-    if materiale.origine == "archivio_pubblico":
-        if not materiale.pubblico:
-            return False
-        return any(
-            materiale.id in consigliati_per_docente.get(g.docente_id, set())
-            for g in gruppi_materia
-        )
+    consigliato_da_mio_docente = any(
+        materiale.id in consigliati_per_docente.get(g.docente_id, set())
+        for g in gruppi_materia
+    )
 
-    # materiale.origine == "docente"
+    if materiale.origine == "archivio_pubblico":
+        return bool(materiale.pubblico and consigliato_da_mio_docente)
+
+    # materiale.origine == "docente": se pubblico e consigliato dal docente della materia è visibile
+    if materiale.pubblico and consigliato_da_mio_docente:
+        return True
+
     if materiale.istituto_id != studente.istituto_id:
         return False
 
@@ -364,6 +386,7 @@ def _serializza_gruppi(
         .all()
     )
     studenti_per_gruppo: dict[int, list[StudenteMinOut]] = {}
+    dsa_per_gruppo: dict[int, int] = {}
     for gid, stu in righe_studenti:
         studenti_per_gruppo.setdefault(gid, []).append(
             StudenteMinOut(
@@ -373,6 +396,8 @@ def _serializza_gruppi(
                 classe=stu.classe,
             )
         )
+        if stu.profilo_dsa:
+            dsa_per_gruppo[gid] = dsa_per_gruppo.get(gid, 0) + 1
 
     out: list[GruppoClasseOut] = []
     for g in gruppi:
@@ -395,7 +420,7 @@ def _serializza_gruppi(
                 is_linguistica=is_ling,
                 soglia_punti_cooperativa=g.soglia_punti_cooperativa,
                 num_studenti=len(iscritti),
-                is_cooperativo_attivo=len(iscritti) >= 2,
+                is_cooperativo_attivo=dsa_per_gruppo.get(g.id, 0) >= 2,
                 studenti=iscritti,
             )
         )
@@ -469,7 +494,7 @@ def _valida_destinatario_materiale(
             )
         return destinatario_classe.strip().upper(), None
 
-    # singola_studente
+    # singolo_studente
     if destinatario_studente_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -573,6 +598,15 @@ def crea_gruppo(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Materia non trovata.",
+        )
+
+    if not _docente_insegna_materia(db, docente.id, contesto.istituto_attivo_id, materia):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"La materia '{materia.nome}' non risulta tra quelle attribuite "
+                "al tuo profilo nell'istituto attivo."
+            ),
         )
 
     duplicato = (
@@ -751,7 +785,6 @@ def elenco_materiali(
     if isinstance(utente, models.Docente):
         if archivio:
             query = db.query(models.MaterialeDidattico).filter(
-                models.MaterialeDidattico.origine == "archivio_pubblico",
                 models.MaterialeDidattico.is_bozza.is_(False),
                 models.MaterialeDidattico.pubblico.is_(True),
             )
@@ -781,8 +814,8 @@ def elenco_materiali(
             )
             .filter(
                 models.MaterialeConsigliato.docente_id == utente.id,
-                models.MaterialeDidattico.origine == "archivio_pubblico",
                 models.MaterialeDidattico.is_bozza.is_(False),
+                models.MaterialeDidattico.pubblico.is_(True),
             )
         )
         if materia_id:
@@ -1021,7 +1054,18 @@ def toggle_like_materiale(
         )
 
     utente = contesto.utente
-    if isinstance(utente, models.Studente):
+    if isinstance(utente, models.Docente):
+        e_proprietario = (
+            materiale.origine == "docente"
+            and materiale.autore_id == utente.id
+            and materiale.istituto_id == contesto.istituto_attivo_id
+        )
+        if not e_proprietario and not materiale.pubblico:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Non hai accesso a questo materiale.",
+            )
+    elif isinstance(utente, models.Studente):
         gruppi = (
             db.query(models.GruppoClasse)
             .join(
@@ -1043,6 +1087,50 @@ def toggle_like_materiale(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Non hai accesso a questo materiale.",
             )
+    elif isinstance(utente, models.Famiglia):
+        figli = (
+            db.query(models.Studente)
+            .join(
+                models.FamigliaStudente,
+                models.FamigliaStudente.studente_id == models.Studente.id,
+            )
+            .filter(
+                models.FamigliaStudente.famiglia_id == utente.id,
+                models.Studente.istituto_id == models.FamigliaStudente.istituto_id,
+            )
+            .all()
+        )
+        visibile = False
+        for figlio in figli:
+            gruppi = (
+                db.query(models.GruppoClasse)
+                .join(
+                    models.IscrizioneGruppo,
+                    models.IscrizioneGruppo.gruppo_id == models.GruppoClasse.id,
+                )
+                .filter(
+                    models.IscrizioneGruppo.studente_id == figlio.id,
+                    models.GruppoClasse.istituto_id == figlio.istituto_id,
+                )
+                .all()
+            )
+            consigliati = _costruisci_mappa_consigliati(
+                db,
+                {g.docente_id for g in gruppi if g.docente_id is not None},
+            )
+            if _materiale_visibile_a_studente(materiale, figlio, gruppi, consigliati):
+                visibile = True
+                break
+        if not visibile:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Non hai accesso a questo materiale.",
+            )
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Accesso non consentito.",
+        )
 
     esistente = (
         db.query(models.MaterialeLike)
@@ -1084,7 +1172,6 @@ def toggle_consiglia_materiale(
         db.query(models.MaterialeDidattico)
         .filter(
             models.MaterialeDidattico.id == materiale_id,
-            models.MaterialeDidattico.origine == "archivio_pubblico",
             models.MaterialeDidattico.is_bozza.is_(False),
             models.MaterialeDidattico.pubblico.is_(True),
         )
