@@ -11,10 +11,24 @@ import { BadgeView } from './components/dsa-tools/BadgeView';
 import { ArchivioPubblicoView } from './components/dsa-tools/ArchivioPubblicoView';
 import { ProfiloStudenteView } from './components/dsa-tools/ProfiloStudenteView';
 import { AvvisiDocenteView } from './components/dsa-tools/AvvisiDocenteView';
+import { DocenteCreaClasseView } from './components/docente/DocenteCreaClasseView';
+import { DocenteClasseMaterialiView } from './components/docente/DocenteClasseMaterialiView';
+import { DocenteClasseQuizView } from './components/docente/DocenteClasseQuizView';
+import { DocenteBozzeView } from './components/docente/DocenteBozzeView';
+import { DocenteCreaMaterialeView } from './components/docente/DocenteCreaMaterialeView';
+import { DocenteCreaQuizView } from './components/docente/DocenteCreaQuizView';
+import { DocenteArchivioPubblicoView } from './components/docente/DocenteArchivioPubblicoView';
+import { DocenteComunicazioniView } from './components/docente/DocenteComunicazioniView';
+import { FamigliaDashboardView } from './components/famiglia/FamigliaDashboardView';
+import { FamigliaAndamentoView } from './components/famiglia/FamigliaAndamentoView';
+import { FamigliaComunicazioniView } from './components/famiglia/FamigliaComunicazioniView';
+import { FamigliaAggiungiStudenteView } from './components/famiglia/FamigliaAggiungiStudenteView';
 import { LoginPage } from './pages/LoginPage';
 import { LezioniPage } from './pages/LezioniPage';
 import { QuizPage } from './pages/QuizPage';
 import { ChatPage } from './pages/ChatPage';
+import { generaMateriaId } from './context/DidatticaContext';
+import type { NavigazioneDocente, NavigazioneFamiglia } from './types/models';
 import type {
   ConfigurazioneStrumentiDsa,
   EsitoConfigurazioneOnboarding,
@@ -30,14 +44,21 @@ function AreaAutenticata() {
     figlioAttivo,
     riapriOnboardingStudente,
   } = useAuth();
-  const { ottieniMaterieStudente } = useDidattica();
-  const { fermaLettura } = useDsa();
+  const {
+    gruppiClasse,
+    ottieniMaterieStudente,
+    registraSessioneStrumentiCompensativi,
+  } = useDidattica();
+  const { fermaLettura, sessioniConsecutiveDsa } = useDsa();
 
   const vociMaterieStudente =
-    ruolo === 'studente' && istitutoAttivo?.id && (classeAttiva ?? utente?.classe)
+    ruolo === 'studente' && istitutoAttivo?.id && (classeAttiva ?? utente?.classe ?? utente?.id)
       ? ottieniMaterieStudente({
           istitutoId: istitutoAttivo.id,
-          classe: (classeAttiva ?? utente?.classe ?? '2A'),
+          classe: classeAttiva ?? utente?.classe ?? '2A',
+          studenteId: utente?.id,
+          studenteNome: utente?.nome,
+          studenteEmail: utente?.email,
         })
       : [];
 
@@ -59,6 +80,58 @@ function AreaAutenticata() {
   const [tabDocenteQuizRichiesto, setTabDocenteQuizRichiesto] = useState<
     'consegne' | null
   >(null);
+
+  const istitutoDocenteId = istitutoAttivo?.id ?? 'ist-salvemini';
+  const docenteId = utente?.id ?? 'doc-1';
+  const gruppiDocenteIstituto = gruppiClasse.filter(
+    (g) =>
+      g.istitutoId === istitutoDocenteId &&
+      (!g.docenteId || g.docenteId === docenteId)
+  );
+  const primaMateriaDocente =
+    materieAttive[0] ?? gruppiDocenteIstituto[0]?.materia ?? 'Scienze';
+  const primoGruppoDocente = gruppiDocenteIstituto.find(
+    (g) =>
+      (g.materiaId ?? generaMateriaId(g.materia)) ===
+      generaMateriaId(primaMateriaDocente)
+  );
+
+  const [navigazioneDocente, setNavigazioneDocente] = useState<NavigazioneDocente>(() =>
+    primoGruppoDocente
+      ? {
+          materia: primaMateriaDocente,
+          vista: 'classe_materiale',
+          classeId: primoGruppoDocente.nome,
+          gruppoId: primoGruppoDocente.id,
+        }
+      : {
+          materia: primaMateriaDocente,
+          vista: 'crea_classe',
+        }
+  );
+  const [istitutoDocentePrec, setIstitutoDocentePrec] = useState(istitutoDocenteId);
+  if (ruolo === 'docente' && istitutoDocentePrec !== istitutoDocenteId) {
+    setIstitutoDocentePrec(istitutoDocenteId);
+    setNavigazioneDocente(
+      primoGruppoDocente
+        ? {
+            materia: primaMateriaDocente,
+            vista: 'classe_materiale',
+            classeId: primoGruppoDocente.nome,
+            gruppoId: primoGruppoDocente.id,
+          }
+        : {
+            materia: primaMateriaDocente,
+            vista: 'crea_classe',
+          }
+    );
+  }
+  const [navigazioneFamiglia, setNavigazioneFamiglia] = useState<NavigazioneFamiglia>(
+    () => ({
+      figlioId: figlioAttivo?.id,
+      vista: 'dashboard',
+    })
+  );
   const [sidebarAperta, setSidebarAperta] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth > 960 : true
   );
@@ -78,6 +151,33 @@ function AreaAutenticata() {
       fermaLetturaRef.current();
     };
   }, []);
+
+  useEffect(() => {
+    if (ruolo !== 'studente' || !utente?.id || sessioniConsecutiveDsa < 3) return;
+    const idStud = utente.id;
+    const nomeStud = utente.nome;
+    const emailStud = utente.email;
+    const istStud = istitutoAttivo?.id;
+    const timer = window.setTimeout(() => {
+      registraSessioneStrumentiCompensativi({
+        studenteId: idStud,
+        studenteNome: nomeStud,
+        studenteEmail: emailStud,
+        istitutoId: istStud,
+        sessioniConsecutive: sessioniConsecutiveDsa,
+        sogliaK: 3,
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [
+    ruolo,
+    utente?.id,
+    utente?.nome,
+    utente?.email,
+    istitutoAttivo?.id,
+    sessioniConsecutiveDsa,
+    registraSessioneStrumentiCompensativi,
+  ]);
 
   const chiudiSidebarSuMobile = () => {
     if (window.innerWidth <= 960) {
@@ -139,20 +239,45 @@ function AreaAutenticata() {
     window.scrollTo({ top: 0 });
   };
 
+  const gestisciCambiaNavigazioneDocente = (nuovaNav: NavigazioneDocente) => {
+    chiudiSidebarSuMobile();
+    fermaLettura();
+    setAvvisiDocenteAttivi(nuovaNav.vista === 'avvisi');
+    setNavigazioneDocente(nuovaNav);
+    window.scrollTo({ top: 0 });
+  };
+
+  const gestisciCambiaNavigazioneFamiglia = (nuovaNav: NavigazioneFamiglia) => {
+    chiudiSidebarSuMobile();
+    fermaLettura();
+    setNavigazioneFamiglia(nuovaNav);
+    window.scrollTo({ top: 0 });
+  };
+
   const gestisciApriAvvisiDocente = () => {
     chiudiSidebarSuMobile();
     fermaLettura();
     setBadgeStudenteAttivi(false);
     setProfiloStudenteAttivo(false);
     setAvvisiDocenteAttivi(true);
+    setNavigazioneDocente((prev) => ({ ...prev, vista: 'avvisi' }));
     window.scrollTo({ top: 0 });
   };
 
   const gestisciApriConsegneQuizDocente = () => {
     fermaLettura();
     setAvvisiDocenteAttivi(false);
-    setTabDocenteQuizRichiesto('consegne');
-    setSezioneAttiva('quiz');
+    if (primoGruppoDocente) {
+      setNavigazioneDocente({
+        materia: primoGruppoDocente.materia,
+        vista: 'classe_quiz',
+        classeId: primoGruppoDocente.nome,
+        gruppoId: primoGruppoDocente.id,
+      });
+    } else {
+      setTabDocenteQuizRichiesto('consegne');
+      setSezioneAttiva('quiz');
+    }
     window.scrollTo({ top: 0 });
   };
 
@@ -184,9 +309,255 @@ function AreaAutenticata() {
       return <BadgeView onApriProfilo={gestisciApriProfiloStudente} />;
     }
 
-    if (ruolo === 'docente' && avvisiDocenteAttivi) {
+    if (ruolo === 'docente') {
+      if (avvisiDocenteAttivi || navigazioneDocente.vista === 'avvisi') {
+        return (
+          <AvvisiDocenteView
+            onApriConsegneQuiz={gestisciApriConsegneQuizDocente}
+            onApriComunicazioniFamiglia={() =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'comunicazioni',
+              })
+            }
+          />
+        );
+      }
+
+      if (navigazioneDocente.vista === 'archivio_pubblico') {
+        return (
+          <DocenteArchivioPubblicoView
+            modalita="archivio_pubblico"
+            onApriMieiPost={() =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'i_miei_post',
+              })
+            }
+          />
+        );
+      }
+
+      if (navigazioneDocente.vista === 'i_miei_post') {
+        return (
+          <DocenteArchivioPubblicoView
+            modalita="i_miei_post"
+            onApriArchivioPubblico={() =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'archivio_pubblico',
+              })
+            }
+          />
+        );
+      }
+
+      if (navigazioneDocente.vista === 'comunicazioni') {
+        return (
+          <DocenteComunicazioniView materia={navigazioneDocente.materia} />
+        );
+      }
+
+      if (navigazioneDocente.vista === 'crea_classe') {
+        return (
+          <DocenteCreaClasseView
+            key={`crea-cls-${istitutoDocenteId}-${navigazioneDocente.materia}`}
+            materia={navigazioneDocente.materia}
+            onClasseCreata={(gruppo) =>
+              gestisciCambiaNavigazioneDocente({
+                materia: gruppo.materia,
+                vista: 'classe_materiale',
+                classeId: gruppo.nome,
+                gruppoId: gruppo.id,
+              })
+            }
+          />
+        );
+      }
+
+      if (navigazioneDocente.vista === 'classe_chat') {
+        return (
+          <ChatPage
+            materiaAttiva={navigazioneDocente.materia}
+            classeDocenteAttiva={navigazioneDocente.classeId}
+            studenteChatIniziale={navigazioneDocente.studenteChatNome}
+          />
+        );
+      }
+
+      if (navigazioneDocente.vista === 'classe_materiale') {
+        return (
+          <DocenteClasseMaterialiView
+            key={`mat-${istitutoDocenteId}-${navigazioneDocente.materia}-${navigazioneDocente.classeId ?? ''}`}
+            materia={navigazioneDocente.materia}
+            classeId={navigazioneDocente.classeId ?? primoGruppoDocente?.nome ?? '2A'}
+            onModificaMateriale={(materialeId) =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'crea_materiale',
+                materialeDaModificareId: materialeId,
+              })
+            }
+            onApriCreaMateriale={() =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'crea_materiale',
+              })
+            }
+          />
+        );
+      }
+
+      if (navigazioneDocente.vista === 'classe_quiz') {
+        return (
+          <DocenteClasseQuizView
+            key={`qz-${istitutoDocenteId}-${navigazioneDocente.materia}-${navigazioneDocente.classeId ?? ''}`}
+            materia={navigazioneDocente.materia}
+            classeId={navigazioneDocente.classeId ?? primoGruppoDocente?.nome ?? '2A'}
+            onApriCreaQuiz={() =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'crea_quiz',
+              })
+            }
+            onModificaQuiz={(quizId) =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'crea_quiz',
+                quizDaModificareId: quizId,
+              })
+            }
+            onApriChatPrivataStudente={(studenteNome) =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'classe_chat',
+                classeId:
+                  navigazioneDocente.classeId ?? primoGruppoDocente?.nome ?? '2A',
+                gruppoId: navigazioneDocente.gruppoId,
+                studenteChatNome: studenteNome,
+              })
+            }
+          />
+        );
+      }
+
+      if (navigazioneDocente.vista === 'bozze_materiali') {
+        return (
+          <DocenteBozzeView
+            key={`boz-mat-${istitutoDocenteId}-${navigazioneDocente.materia}`}
+            materia={navigazioneDocente.materia}
+            tipo="materiali"
+            onModificaMateriale={(materialeId) =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'crea_materiale',
+                materialeDaModificareId: materialeId,
+              })
+            }
+            onApriCrea={() =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'crea_materiale',
+              })
+            }
+          />
+        );
+      }
+
+      if (navigazioneDocente.vista === 'bozze_quiz') {
+        return (
+          <DocenteBozzeView
+            key={`boz-qz-${istitutoDocenteId}-${navigazioneDocente.materia}`}
+            materia={navigazioneDocente.materia}
+            tipo="quiz"
+            onModificaQuiz={(quizId) =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'crea_quiz',
+                quizDaModificareId: quizId,
+              })
+            }
+            onApriCrea={() =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'crea_quiz',
+              })
+            }
+          />
+        );
+      }
+
+      if (navigazioneDocente.vista === 'crea_materiale') {
+        return (
+          <DocenteCreaMaterialeView
+            key={
+              navigazioneDocente.materialeDaModificareId ??
+              `new-mat-${navigazioneDocente.materia}`
+            }
+            materia={navigazioneDocente.materia}
+            materialeIdIniziale={navigazioneDocente.materialeDaModificareId}
+            onApriBozze={() =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'bozze_materiali',
+              })
+            }
+          />
+        );
+      }
+
       return (
-        <AvvisiDocenteView onApriConsegneQuiz={gestisciApriConsegneQuizDocente} />
+        <DocenteCreaQuizView
+          key={
+            navigazioneDocente.quizDaModificareId ??
+            `new-quiz-${navigazioneDocente.materia}`
+          }
+          materia={navigazioneDocente.materia}
+          quizIdIniziale={navigazioneDocente.quizDaModificareId}
+          onApriBozze={() =>
+            gestisciCambiaNavigazioneDocente({
+              materia: navigazioneDocente.materia,
+              vista: 'bozze_quiz',
+            })
+          }
+        />
+      );
+    }
+
+    if (ruolo === 'famiglia') {
+      if (navigazioneFamiglia.vista === 'aggiungi_studente') {
+        return (
+          <FamigliaAggiungiStudenteView
+            onStudenteAggiunto={(figlioId) =>
+              gestisciCambiaNavigazioneFamiglia({
+                figlioId,
+                vista: 'dashboard',
+              })
+            }
+          />
+        );
+      }
+      if (navigazioneFamiglia.vista === 'andamento') {
+        return <FamigliaAndamentoView />;
+      }
+      if (navigazioneFamiglia.vista === 'comunicazioni') {
+        return <FamigliaComunicazioniView />;
+      }
+      return (
+        <FamigliaDashboardView
+          onApriAndamento={() =>
+            gestisciCambiaNavigazioneFamiglia({
+              figlioId: figlioAttivo?.id,
+              vista: 'andamento',
+            })
+          }
+          onApriComunicazioni={() =>
+            gestisciCambiaNavigazioneFamiglia({
+              figlioId: figlioAttivo?.id,
+              vista: 'comunicazioni',
+            })
+          }
+        />
       );
     }
 
@@ -197,6 +568,11 @@ function AreaAutenticata() {
           tabDocenteIniziale={tabDocenteQuizRichiesto ?? undefined}
           onConsumaTabDocente={() => setTabDocenteQuizRichiesto(null)}
           onApriBadge={gestisciApriBadgeStudente}
+          onApriChatDocente={
+            ruolo === 'studente'
+              ? () => gestisciCambioSezione('chat')
+              : undefined
+          }
         />
       );
     }
@@ -239,6 +615,14 @@ function AreaAutenticata() {
         onApriProfiloStudente={gestisciApriProfiloStudente}
         avvisiDocenteAttivi={avvisiDocenteAttivi}
         onApriAvvisiDocente={gestisciApriAvvisiDocente}
+        navigazioneDocente={ruolo === 'docente' ? navigazioneDocente : undefined}
+        onCambiaNavigazioneDocente={
+          ruolo === 'docente' ? gestisciCambiaNavigazioneDocente : undefined
+        }
+        navigazioneFamiglia={ruolo === 'famiglia' ? navigazioneFamiglia : undefined}
+        onCambiaNavigazioneFamiglia={
+          ruolo === 'famiglia' ? gestisciCambiaNavigazioneFamiglia : undefined
+        }
         onRiapriOnboarding={
           ruolo === 'studente' ? riapriOnboardingStudente : undefined
         }
@@ -261,6 +645,8 @@ function AreaAutenticata() {
           onApriAvvisiDocente={
             ruolo === 'docente' ? gestisciApriAvvisiDocente : undefined
           }
+          navigazioneDocente={ruolo === 'docente' ? navigazioneDocente : undefined}
+          navigazioneFamiglia={ruolo === 'famiglia' ? navigazioneFamiglia : undefined}
         />
         <ReadingRuler />
 
