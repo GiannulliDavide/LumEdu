@@ -26,6 +26,7 @@ export interface QuizPageProps {
   tabDocenteIniziale?: 'consegne' | 'quiz' | 'domande';
   onConsumaTabDocente?: () => void;
   onApriBadge?: () => void;
+  onApriChatDocente?: () => void;
 }
 
 type FaseQuizStudente = 'lista' | 'svolgimento' | 'riepilogo' | 'confronto';
@@ -57,6 +58,7 @@ export function QuizPage({
   tabDocenteIniziale,
   onConsumaTabDocente,
   onApriBadge,
+  onApriChatDocente,
 }: QuizPageProps = {}) {
   const { utente, ruolo, nomeUtente, istitutoAttivo, classeAttiva, materieAttive, figlioAttivo } =
     useAuth();
@@ -87,6 +89,7 @@ export function QuizPage({
     ottieniStrumentiEffettiviQuiz,
     aggiornaStrumentiGlobaliStudente,
     ottieniAllerteDocente,
+    registraSessioneStrumentiCompensativi,
   } = useDidattica();
 
   const {
@@ -105,6 +108,8 @@ export function QuizPage({
     azzeraOverrideLocale,
     salvaOverrideComeGlobale,
     fermaLettura,
+    utilizziStrumenti,
+    registraSessioneStudioConStrumenti,
   } = useDsa();
 
   const studenteId = utente?.id ?? 'stu-marco';
@@ -1371,6 +1376,8 @@ export function QuizPage({
     classe: classeStudente,
     materia: materiaCorrenteStudente,
     studenteId,
+    studenteNome: nomeUtente,
+    studenteEmail: utente?.email,
   });
 
   const progressoMateria = ottieniProgressoIndividuale({
@@ -1469,6 +1476,32 @@ export function QuizPage({
     });
 
     if (!risultato) return;
+    const usatoCompensativo =
+      righelloAttivo ||
+      supportoNumericoAttivo ||
+      Boolean(configGlobale.dettaturaAttiva) ||
+      Boolean(configGlobale.sintesiVocaleAutomatica) ||
+      strumentiEffettivi.sintesiVocaleAttiva ||
+      strumentiEffettivi.lineaDeiNumeriAttiva ||
+      strumentiEffettivi.evidenziazioneRigaAttiva ||
+      strumentiEffettivi.mappaConcettualeRapida ||
+      strumentiEffettivi.calcolatriceSupporto ||
+      strumentiEffettivi.modalitaTestoSemplificato ||
+      risposteArray.some((r) => Boolean(r.usataDettatura)) ||
+      utilizziStrumenti.tts > 0;
+    const nuovoConteggioSessioni = registraSessioneStudioConStrumenti(
+      usatoCompensativo
+    );
+    if (nuovoConteggioSessioni >= 3) {
+      registraSessioneStrumentiCompensativi({
+        studenteId,
+        studenteNome: nomeUtente,
+        studenteEmail: utente?.email,
+        istitutoId: istitutoCorrenteId,
+        sessioniConsecutive: nuovoConteggioSessioni,
+        sogliaK: 3,
+      });
+    }
     setConsegnaApertaId(risultato.consegna.id);
     setAllerteUltime(risultato.allerteAttivate);
     setFaseStudente('confronto');
@@ -1611,11 +1644,17 @@ export function QuizPage({
                           {quiz.domande.length}{' '}
                           {quiz.domande.length === 1 ? 'domanda' : 'domande'}
                         </span>
-                        <span className="card-meta">
-                          {quiz.accumuloPuntiRipetizione
-                            ? 'Punti accumulabili anche sui ripassi'
-                            : 'Punti solo al 1° completamento'}
-                        </span>
+                        {quiz.isCompitoInClasse ? (
+                          <span className="inline-pill-warn">
+                            Compito in classe · Solo valutazione docente
+                          </span>
+                        ) : (
+                          <span className="card-meta">
+                            {quiz.accumuloPuntiRipetizione
+                              ? 'Punti accumulabili anche sui ripassi'
+                              : 'Punti solo al 1° completamento'}
+                          </span>
+                        )}
                         {item.inAttesaRevisioneDocente && (
                           <span
                             className="value-pill"
@@ -1625,35 +1664,48 @@ export function QuizPage({
                               color: 'var(--accent-warning-text)',
                             }}
                           >
-                            In attesa revisione docente
+                            In attesa valutazione docente
                           </span>
                         )}
                       </div>
 
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
-                        <button
-                          type="button"
-                          onClick={() => apriQuiz(quiz)}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            padding: 0,
-                            margin: 0,
-                            fontFamily: 'Lexend, sans-serif',
-                            fontSize: '1.2rem',
-                            fontWeight: 700,
-                            color: 'var(--text-primary)',
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                            textDecoration: 'underline',
-                            textUnderlineOffset: '3px',
-                          }}
-                        >
-                          {quiz.titolo}
-                        </button>
+                        {quiz.isCompitoInClasse && item.svoltoAlmenoUnaVolta ? (
+                          <strong
+                            style={{
+                              fontFamily: 'Lexend, sans-serif',
+                              fontSize: '1.2rem',
+                              fontWeight: 700,
+                              color: 'var(--text-primary)',
+                            }}
+                          >
+                            {quiz.titolo}
+                          </strong>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => apriQuiz(quiz)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              margin: 0,
+                              fontFamily: 'Lexend, sans-serif',
+                              fontSize: '1.2rem',
+                              fontWeight: 700,
+                              color: 'var(--text-primary)',
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                              textDecoration: 'underline',
+                              textUnderlineOffset: '3px',
+                            }}
+                          >
+                            {quiz.titolo}
+                          </button>
+                        )}
 
-                        {/* Pulsante Ripassa affianco al nome del quiz dopo la prima volta */}
-                        {item.mostraPulsanteRipassa && (
+                        {/* Pulsante Ripassa affianco al nome del quiz dopo la prima volta (non per compiti in classe) */}
+                        {item.mostraPulsanteRipassa && !quiz.isCompitoInClasse && (
                           <button
                             type="button"
                             className="btn btn-sm btn-outline"
@@ -1672,7 +1724,38 @@ export function QuizPage({
                     </div>
 
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                      {item.svoltoAlmenoUnaVolta ? (
+                      {quiz.isCompitoInClasse ? (
+                        item.svoltoAlmenoUnaVolta ? (
+                          item.ultimaConsegna?.stato === 'revisionato_docente' ? (
+                            <>
+                              <span className="inline-pill-ok">
+                                Valutato · Risultato in chat
+                              </span>
+                              {onApriChatDocente && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-primary"
+                                  onClick={onApriChatDocente}
+                                >
+                                  Vai alla chat con il docente
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <span className="inline-pill-warn">
+                              Consegnato (nessun responso immediato)
+                            </span>
+                          )
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => apriQuiz(quiz)}
+                          >
+                            Svolgi compito
+                          </button>
+                        )
+                      ) : item.svoltoAlmenoUnaVolta ? (
                         <>
                           <span className="score-badge mono-num">
                             Score: {item.migliorPunteggio}/{item.punteggioMassimo}
@@ -1719,7 +1802,11 @@ export function QuizPage({
     const risposteCompilate = quizAperto.domande.filter((d) => {
       const r = risposteBozza[d.id];
       if (!r) return false;
-      if (d.tipo === 'chiusa') return typeof r.indiceSelezionato === 'number';
+      const hasMultipla =
+        d.tipo === 'chiusa' &&
+        Boolean(d.opzioni && d.opzioni.length > 0) &&
+        d.sottotipoChiusa !== 'risposta_breve';
+      if (hasMultipla) return typeof r.indiceSelezionato === 'number';
       return Boolean((r.testoRisposta ?? '').trim());
     }).length;
 
@@ -1787,6 +1874,11 @@ export function QuizPage({
                   ← Lista quiz
                 </button>
                 <span className="subject-tag">{quizAperto.materia}</span>
+                {quizAperto.isCompitoInClasse && (
+                  <span className="inline-pill-warn">
+                    Compito in classe · Valutazione esclusiva docente
+                  </span>
+                )}
                 {isMateriaQuizLinguistica ? (
                   <span className="value-pill">Materia linguistica (ortografia valutata)</span>
                 ) : (
@@ -2050,7 +2142,10 @@ export function QuizPage({
                   />
                 )}
 
-                {domanda.tipo === 'chiusa' && domanda.opzioni && (
+                {domanda.tipo === 'chiusa' &&
+                  domanda.opzioni &&
+                  domanda.opzioni.length > 0 &&
+                  domanda.sottotipoChiusa !== 'risposta_breve' && (
                   <div className="quiz-options" role="radiogroup">
                     {domanda.opzioni.map((opz, idxOpz) => {
                       const sel = risposta?.indiceSelezionato === idxOpz;
@@ -2069,6 +2164,37 @@ export function QuizPage({
                     })}
                   </div>
                 )}
+
+                {domanda.tipo === 'chiusa' &&
+                  (!domanda.opzioni ||
+                    domanda.opzioni.length === 0 ||
+                    domanda.sottotipoChiusa === 'risposta_breve') && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '10px',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Scrivi o detta la risposta breve..."
+                        value={risposta?.testoRisposta ?? ''}
+                        onChange={(e) =>
+                          aggiornaRispostaTesto(domanda.id, e.target.value)
+                        }
+                        style={{ flex: '1 1 260px' }}
+                      />
+                      <VoiceDictationButton
+                        etichetta="Detta risposta"
+                        onTrascrizione={(testoVocale) =>
+                          aggiornaRispostaTesto(domanda.id, testoVocale, true)
+                        }
+                      />
+                    </div>
+                  )}
 
                 {domanda.tipo === 'aperta' && (
                   <div style={{ display: 'grid', gap: '8px' }}>
@@ -2176,7 +2302,7 @@ export function QuizPage({
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
                 <span className="value-pill">Domanda {voce.numero}</span>
                 <span className="card-meta">
-                  {voce.valutataDaDocente
+                  {quizAperto.isCompitoInClasse || voce.valutataDaDocente
                     ? 'Valutata esclusivamente dal docente'
                     : 'Punteggio provvisorio poi confermato/revisionato dal docente'}
                 </span>
@@ -2232,6 +2358,72 @@ export function QuizPage({
   const consegnaCorrente = consegnaApertaId
     ? consegneQuiz.find((c) => c.id === consegnaApertaId)
     : undefined;
+
+  // Compito in classe: nessun responso immediato allo studente
+  if (quizAperto.isCompitoInClasse) {
+    const giaValutato = consegnaCorrente?.stato === 'revisionato_docente';
+    return (
+      <div className="page-section">
+        <section className="card" style={{ display: 'grid', gap: '14px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+            <span className="subject-tag">Compito in classe · {quizAperto.materia}</span>
+            <span className={giaValutato ? 'inline-pill-ok' : 'inline-pill-warn'}>
+              {giaValutato
+                ? 'Valutato dal docente'
+                : 'Consegnato · In attesa di valutazione'}
+            </span>
+          </div>
+
+          <h1 className="page-title" style={{ margin: 0 }}>
+            {quizAperto.titolo}
+          </h1>
+
+          <div
+            role="status"
+            className={`quiz-feedback ${giaValutato ? 'correct' : 'warning'}`}
+            style={{ marginTop: 0, display: 'grid', gap: '6px' }}
+          >
+            {giaValutato ? (
+              <>
+                <strong>Compito in classe valutato dal docente!</strong>
+                <span>
+                  Il docente ha inviato il risultato dettagliato ed eventuali correzioni
+                  nella tua chat individuale (controlla anche i tuoi avvisi). Questo
+                  compito in classe non incide sul punteggio XP né sull&apos;acquisizione di
+                  badge.
+                </span>
+              </>
+            ) : (
+              <>
+                <strong>Compito in classe inviato con successo!</strong>
+                <span>
+                  Non è previsto un responso immediato: il docente valuterà personalmente
+                  tutte le tue risposte e ti comunicherà risultati ed eventuali errori
+                  nella chat individuale tramite un avviso. Questo compito non influisce
+                  sul punteggio della piattaforma né sull&apos;acquisizione di badge.
+                </span>
+              </>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+            {giaValutato && onApriChatDocente && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={onApriChatDocente}
+              >
+                Apri chat individuale con il docente
+              </button>
+            )}
+            <button type="button" className="btn btn-outline" onClick={tornaAllaLista}>
+              Torna ai quiz di {quizAperto.materia}
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="page-section">
