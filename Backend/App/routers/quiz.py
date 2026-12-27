@@ -136,10 +136,10 @@ class RispostaOut(BaseModel):
     ordine: int | None
     testo_domanda: str
     tipo: str
-    indice_selezionato: int | None
-    testo_risposta: str | None
     opzioni: list[str] | None = None
+    indice_selezionato: int | None
     indice_corretto: int | None = None
+    testo_risposta: str | None
     risposta_corretta: str | None = None
     valore_numerico_corretto: float | None = None
     usata_dettatura: bool
@@ -263,6 +263,7 @@ def _quiz_visibile_a_studente(
     )
     return gruppo is not None
 
+
 def _quiz_fruibile_da_studente(
     db: Session,
     quiz: models.QuizDidattico,
@@ -271,6 +272,7 @@ def _quiz_fruibile_da_studente(
     if _quiz_visibile_a_studente(db, quiz, studente):
         return True
     return bool(quiz.pubblico and quiz.pubblicato)
+
 
 def _parse_numero(testo: str | None) -> float | None:
     if testo is None:
@@ -632,32 +634,52 @@ def _serializza_tentativo_dettaglio(
     )
     righe_risposte.sort(key=lambda pair: (ordine_map.get(pair[1].id, 9999), pair[0].id))
 
-    risposte_out = [
-        RispostaOut(
-            id=r.id,
-            domanda_id=r.domanda_id,
-            ordine=ordine_map.get(r.domanda_id),
-            testo_domanda=d.testo,
-            tipo=r.tipo,
-            indice_selezionato=r.indice_selezionato,
-            testo_risposta=r.testo_risposta,
-            usata_dettatura=r.usata_dettatura,
-            esito_automatico=r.esito_automatico,
-            stato_valutazione=r.stato_valutazione,
-            punteggio_max=r.punteggio_max,
-            punteggio_automatico=r.punteggio_automatico,
-            punteggio_finale=r.punteggio_finale,
-            tipo_errore_ortografico=r.tipo_errore_ortografico,
-            avviso_ortografico=r.avviso_ortografico,
-            grafia_corretta_suggerita=r.grafia_corretta_suggerita,
-            feedback_docente=r.feedback_docente,
-            spiegazione_sbloccata=r.spiegazione_sbloccata,
-            spiegazione=(
-                d.spiegazione if (is_docente or r.spiegazione_sbloccata) else None
-            ),
+    risposte_out: list[RispostaOut] = []
+    for r, d in righe_risposte:
+        mostra_soluzione = is_docente or r.spiegazione_sbloccata
+        sol_testuale: str | None = None
+        if mostra_soluzione:
+            if (
+                d.tipo == "chiusa"
+                and d.opzioni
+                and d.indice_corretto is not None
+                and 0 <= d.indice_corretto < len(d.opzioni)
+            ):
+                sol_testuale = d.opzioni[d.indice_corretto]
+            elif d.risposta_attesa:
+                sol_testuale = d.risposta_attesa
+            elif d.valore_numerico is not None:
+                sol_testuale = f"{d.valore_numerico:g}"
+
+        risposte_out.append(
+            RispostaOut(
+                id=r.id,
+                domanda_id=r.domanda_id,
+                ordine=ordine_map.get(r.domanda_id),
+                testo_domanda=d.testo,
+                tipo=r.tipo,
+                opzioni=list(d.opzioni) if d.opzioni is not None else None,
+                indice_selezionato=r.indice_selezionato,
+                indice_corretto=d.indice_corretto if mostra_soluzione else None,
+                testo_risposta=r.testo_risposta,
+                risposta_corretta=sol_testuale,
+                valore_numerico_corretto=(
+                    d.valore_numerico if mostra_soluzione else None
+                ),
+                usata_dettatura=r.usata_dettatura,
+                esito_automatico=r.esito_automatico,
+                stato_valutazione=r.stato_valutazione,
+                punteggio_max=r.punteggio_max,
+                punteggio_automatico=r.punteggio_automatico,
+                punteggio_finale=r.punteggio_finale,
+                tipo_errore_ortografico=r.tipo_errore_ortografico,
+                avviso_ortografico=r.avviso_ortografico,
+                grafia_corretta_suggerita=r.grafia_corretta_suggerita,
+                feedback_docente=r.feedback_docente,
+                spiegazione_sbloccata=r.spiegazione_sbloccata,
+                spiegazione=d.spiegazione if mostra_soluzione else None,
+            )
         )
-        for r, d in righe_risposte
-    ]
 
     return TentativoDettaglioOut(
         id=tentativo.id,
@@ -817,6 +839,26 @@ def elenco_quiz(
     return _serializza_quiz(db, visibili)
 
 
+@router.get("/quiz/archivio-pubblico", response_model=list[QuizOut])
+def archivio_pubblico_quiz(
+    materia_id: str | None = Query(default=None),
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    query = db.query(models.QuizDidattico).filter(
+        models.QuizDidattico.pubblico.is_(True),
+        models.QuizDidattico.pubblicato.is_(True),
+    )
+    if materia_id:
+        query = query.filter(models.QuizDidattico.materia_id == materia_id)
+
+    quizzes = query.order_by(
+        models.QuizDidattico.data_pubblicazione.desc(),
+        models.QuizDidattico.id.desc(),
+    ).all()
+    return _serializza_quiz(db, quizzes)
+
+
 @router.get("/quiz/{quiz_id}", response_model=QuizDettaglioOut)
 def dettaglio_quiz(
     quiz_id: int,
@@ -831,15 +873,19 @@ def dettaglio_quiz(
     utente = contesto.utente
     is_docente = False
     if isinstance(utente, models.Docente):
-        if quiz.istituto_id != contesto.istituto_attivo_id or quiz.docente_id != utente.id:
+        e_proprietario = (
+            quiz.istituto_id == contesto.istituto_attivo_id
+            and quiz.docente_id == utente.id
+        )
+        if not e_proprietario and not (quiz.pubblico and quiz.pubblicato):
             raise HTTPException(status_code=403, detail="Non hai accesso a questo quiz.")
         is_docente = True
     elif isinstance(utente, models.Studente):
-        if not _quiz_visibile_a_studente(db, quiz, utente):
+        if not _quiz_fruibile_da_studente(db, quiz, utente):
             raise HTTPException(status_code=403, detail="Non hai accesso a questo quiz.")
     elif isinstance(utente, models.Famiglia):
         figlio = _recupera_studente_per_famiglia(utente, studente_id, db)
-        if figlio is None or not _quiz_visibile_a_studente(db, quiz, figlio):
+        if figlio is None or not _quiz_fruibile_da_studente(db, quiz, figlio):
             raise HTTPException(status_code=403, detail="Non hai accesso a questo quiz.")
     else:
         raise HTTPException(status_code=403, detail="Accesso non consentito.")
@@ -998,7 +1044,24 @@ def ottieni_override_dsa_quiz(
     elif isinstance(utente, models.Docente):
         if studente_id is None:
             raise HTTPException(status_code=400, detail="Specifica studente_id.")
-        target_id = studente_id
+        quiz = db.query(models.QuizDidattico).filter_by(id=quiz_id).first()
+        if (
+            quiz is None
+            or quiz.istituto_id != contesto.istituto_attivo_id
+            or quiz.docente_id != utente.id
+        ):
+            raise HTTPException(status_code=403, detail="Non hai accesso a questo quiz.")
+        studente = (
+            db.query(models.Studente)
+            .filter_by(id=studente_id, istituto_id=contesto.istituto_attivo_id)
+            .first()
+        )
+        if studente is None or not _quiz_visibile_a_studente(db, quiz, studente):
+            raise HTTPException(
+                status_code=403,
+                detail="Studente non associato a questo quiz nel tuo istituto attivo.",
+            )
+        target_id = studente.id
     else:
         raise HTTPException(status_code=403, detail="Accesso non consentito.")
 
@@ -1020,7 +1083,7 @@ def salva_override_dsa_quiz(
         raise HTTPException(status_code=403, detail="Funzione riservata agli studenti.")
 
     quiz = db.query(models.QuizDidattico).filter_by(id=quiz_id).first()
-    if quiz is None or not _quiz_visibile_a_studente(db, quiz, contesto.utente):
+    if quiz is None or not _quiz_fruibile_da_studente(db, quiz, contesto.utente):
         raise HTTPException(status_code=404, detail="Quiz non trovato.")
 
     record = (
@@ -1067,7 +1130,10 @@ def consegna_tentativo_quiz(
     studente = contesto.utente
 
     quiz = db.query(models.QuizDidattico).filter_by(id=quiz_id).first()
-    if quiz is None or not _quiz_visibile_a_studente(db, quiz, studente):
+    if quiz is None:
+        raise HTTPException(status_code=404, detail="Quiz non trovato.")
+    assegnato = _quiz_visibile_a_studente(db, quiz, studente)
+    if not assegnato and not (quiz.pubblico and quiz.pubblicato):
         raise HTTPException(status_code=404, detail="Quiz non disponibile per questo studente.")
 
     righe_quiz = (
@@ -1109,12 +1175,12 @@ def consegna_tentativo_quiz(
     tentativo = models.TentativoQuiz(
         quiz_id=quiz.id,
         studente_id=studente.id,
-        classe_id=quiz.classe_id,
+        classe_id=quiz.classe_id if assegnato else studente.classe,
         materia_id=quiz.materia_id,
         numero_tentativo=numero_tentativo,
         is_ripasso=is_ripasso,
         conteggia_nel_percorso=True,
-        inviato_al_docente=True,
+        inviato_al_docente=assegnato,
         stato="inviato_in_attesa",
         punteggio_auto_chiuse=0.0,
         punteggio_docente_totale=None,
@@ -1182,7 +1248,8 @@ def consegna_tentativo_quiz(
             punteggio_auto_tot += punteggio_auto
             stato_val = "provvisoria_automatica"
             spiegazione_sbloccata = True
-            _aggiorna_tracciamento_errori(db, studente, quiz, domanda.id, ordine, corretta)
+            if assegnato:
+                _aggiorna_tracciamento_errori(db, studente, quiz, domanda.id, ordine, corretta)
 
         else:
             # domanda.tipo == "chiusa"
@@ -1213,7 +1280,8 @@ def consegna_tentativo_quiz(
             punteggio_auto_tot += punteggio_auto
             stato_val = "provvisoria_automatica"
             spiegazione_sbloccata = True
-            _aggiorna_tracciamento_errori(db, studente, quiz, domanda.id, ordine, corretta)
+            if assegnato:
+                _aggiorna_tracciamento_errori(db, studente, quiz, domanda.id, ordine, corretta)
 
         db.add(
             models.RispostaQuiz(
@@ -1243,7 +1311,7 @@ def consegna_tentativo_quiz(
         tentativo.stato = "revisionato_docente"
         tentativo.punteggio_docente_totale = punteggio_auto_tot
 
-    if ha_aperte:
+    if ha_aperte and assegnato:
         db.add(
             models.NotificaDidattica(
                 tipo="consegna_quiz",
@@ -1259,6 +1327,22 @@ def consegna_tentativo_quiz(
                     f"{studente.nome} ha consegnato il quiz '{quiz.titolo}' "
                     f"(tentativo n° {numero_tentativo}). Sono presenti risposte aperte in attesa."
                 ),
+                letta=False,
+            )
+        )
+
+    if numero_tentativo == 1:
+        db.add(
+            models.NotificaDidattica(
+                tipo="traguardo_raggiunto",
+                destinatario_ruolo="famiglia",
+                istituto_id=studente.istituto_id,
+                studente_id=studente.id,
+                classe_id=studente.classe,
+                materia_id=quiz.materia_id,
+                quiz_id=quiz.id,
+                titolo=f"Quiz completato da {studente.nome}",
+                messaggio=f"{studente.nome} ha completato il quiz '{quiz.titolo}'.",
                 letta=False,
             )
         )
@@ -1292,6 +1376,7 @@ def elenco_tentativi(
         query = query.filter(
             models.QuizDidattico.istituto_id == contesto.istituto_attivo_id,
             models.QuizDidattico.docente_id == utente.id,
+            models.TentativoQuiz.inviato_al_docente.is_(True),
         )
         if studente_id is not None:
             query = query.filter(models.TentativoQuiz.studente_id == studente_id)
@@ -1373,6 +1458,7 @@ def dettaglio_tentativo(
             quiz is None
             or quiz.istituto_id != contesto.istituto_attivo_id
             or quiz.docente_id != utente.id
+            or not tentativo.inviato_al_docente
         ):
             raise HTTPException(status_code=403, detail="Non hai accesso a questo tentativo.")
         is_docente = True
@@ -1410,6 +1496,7 @@ def revisiona_tentativo(
         quiz is None
         or quiz.istituto_id != contesto.istituto_attivo_id
         or quiz.docente_id != docente.id
+        or not tentativo.inviato_al_docente
     ):
         raise HTTPException(status_code=403, detail="Non puoi revisionare questo tentativo.")
 
