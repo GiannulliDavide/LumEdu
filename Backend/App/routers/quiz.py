@@ -263,6 +263,14 @@ def _quiz_visibile_a_studente(
     )
     return gruppo is not None
 
+def _quiz_fruibile_da_studente(
+    db: Session,
+    quiz: models.QuizDidattico,
+    studente: models.Studente,
+) -> bool:
+    if _quiz_visibile_a_studente(db, quiz, studente):
+        return True
+    return bool(quiz.pubblico and quiz.pubblicato)
 
 def _parse_numero(testo: str | None) -> float | None:
     if testo is None:
