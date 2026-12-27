@@ -3,6 +3,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useDidattica } from '../../context/DidatticaContext';
 import type { TipoNotifica } from '../../context/DidatticaContext';
 
+import type { NavigazioneDocente, NavigazioneFamiglia } from '../../types/models';
+
 export type SezioneAttiva =
   | 'lezioni'
   | 'quiz'
@@ -22,6 +24,8 @@ interface TopbarProps {
   onApriProfiloStudente?: () => void;
   avvisiDocenteAttivi?: boolean;
   onApriAvvisiDocente?: () => void;
+  navigazioneDocente?: NavigazioneDocente;
+  navigazioneFamiglia?: NavigazioneFamiglia;
 }
 
 function normalizzaNome(valore: string): string {
@@ -71,6 +75,8 @@ export function Topbar({
   onApriProfiloStudente,
   avvisiDocenteAttivi = false,
   onApriAvvisiDocente,
+  navigazioneDocente,
+  navigazioneFamiglia,
 }: TopbarProps) {
   const { utente, ruolo, nomeUtente, istitutoAttivo, figlioAttivo } = useAuth();
 
@@ -158,6 +164,40 @@ export function Topbar({
             ? 'Badge'
             : 'Chat';
 
+  const etichettaVistaDocente = (() => {
+    if (!navigazioneDocente) return null;
+    const { materia, vista, classeId } = navigazioneDocente;
+    if (vista === 'avvisi') return 'Avvisi';
+    if (vista === 'crea_classe') return `${materia} · Crea nuova classe`;
+    if (vista === 'classe_chat') return `${materia} · Classe ${classeId ?? ''} · Chat`;
+    if (vista === 'classe_materiale') {
+      return `${materia} · Classe ${classeId ?? ''} · Materiale`;
+    }
+    if (vista === 'classe_quiz') return `${materia} · Classe ${classeId ?? ''} · Quiz`;
+    if (vista === 'archivio_pubblico') return 'Archivio Pubblico · Docenti';
+    if (vista === 'i_miei_post') return 'I miei post pubblicati';
+    if (vista === 'comunicazioni') return 'Comunicazioni Famiglie';
+    if (vista === 'bozze_materiali') return `${materia} · Bozze materiali`;
+    if (vista === 'bozze_quiz') return `${materia} · Bozze quiz`;
+    if (vista === 'crea_materiale') return `${materia} · Crea materiale`;
+    if (vista === 'crea_quiz') return `${materia} · Crea quiz`;
+    return null;
+  })();
+
+  const etichettaVistaFamiglia = (() => {
+    if (!navigazioneFamiglia) return null;
+    if (navigazioneFamiglia.vista === 'aggiungi_studente') {
+      return 'Aggiungi Studente';
+    }
+    if (navigazioneFamiglia.vista === 'andamento') {
+      return 'Andamento e Badge';
+    }
+    if (navigazioneFamiglia.vista === 'comunicazioni') {
+      return 'Comunicazioni Docenti';
+    }
+    return 'Dashboard Famiglia';
+  })();
+
   const titoloSezione =
     ruolo === 'studente' && profiloStudenteAttivo
       ? 'Il mio profilo'
@@ -167,9 +207,13 @@ export function Topbar({
           ? 'Badge'
           : ruolo === 'docente' && avvisiDocenteAttivi
             ? 'Avvisi'
-            : ruolo === 'studente' && materiaAttiva
-              ? `${materiaAttiva} · ${etichettaSezioneBase}`
-              : etichettaSezioneBase;
+            : ruolo === 'docente' && etichettaVistaDocente
+              ? etichettaVistaDocente
+              : ruolo === 'famiglia' && etichettaVistaFamiglia
+                ? etichettaVistaFamiglia
+                : ruolo === 'studente' && materiaAttiva
+                  ? `${materiaAttiva} · ${etichettaSezioneBase}`
+                  : etichettaSezioneBase;
 
   const classeStudente = utente?.classe || figlioAttivo?.classe;
 
@@ -206,6 +250,9 @@ export function Topbar({
             if (n.istitutoId && istitutoAttivo?.id && n.istitutoId !== istitutoAttivo.id) {
               return false;
             }
+            if (n.studenteId && figlioAttivo?.id) {
+              return n.studenteId === figlioAttivo.id;
+            }
             if (!n.studenteRiferimento || !nomeFiglioNorm) return true;
             return normalizzaNome(n.studenteRiferimento) === nomeFiglioNorm;
           })
@@ -217,12 +264,22 @@ export function Topbar({
               if (n.istitutoId && istitutoAttivo?.id && n.istitutoId !== istitutoAttivo.id) {
                 return false;
               }
+              const haDestinatarioSpecifico = Boolean(
+                n.studenteEmail || n.studenteId || n.studenteRiferimento
+              );
               if (
+                !haDestinatarioSpecifico &&
                 n.classeId &&
                 classeStudenteUpper &&
                 n.classeId.trim().toUpperCase() !== classeStudenteUpper
               ) {
                 return false;
+              }
+              if (n.studenteEmail && utente?.email) {
+                return (
+                  n.studenteEmail.trim().toLowerCase() ===
+                  utente.email.trim().toLowerCase()
+                );
               }
               if (n.studenteId && utente?.id) {
                 return n.studenteId === utente.id;
