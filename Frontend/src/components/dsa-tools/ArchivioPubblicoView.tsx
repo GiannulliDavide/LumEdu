@@ -52,6 +52,7 @@ export function ArchivioPubblicoView() {
     resetOverrideStrumentiQuiz,
     ottieniStrumentiEffettiviQuiz,
     aggiornaStrumentiGlobaliStudente,
+    registraSessioneStrumentiCompensativi,
   } = useDidattica();
 
   const {
@@ -69,6 +70,8 @@ export function ArchivioPubblicoView() {
     azzeraOverrideLocale,
     salvaOverrideComeGlobale,
     fermaLettura,
+    utilizziStrumenti,
+    registraSessioneStudioConStrumenti,
   } = useDsa();
 
   const studenteId = utente?.id ?? 'stu-marco';
@@ -226,6 +229,32 @@ export function ArchivioPubblicoView() {
         strumentiEffettivi.tolleranzaOrtograficaAttiva,
     });
     if (!risultato) return;
+    const usatoCompensativo =
+      righelloAttivo ||
+      supportoNumericoAttivo ||
+      Boolean(configGlobale.dettaturaAttiva) ||
+      Boolean(configGlobale.sintesiVocaleAutomatica) ||
+      strumentiEffettivi.sintesiVocaleAttiva ||
+      strumentiEffettivi.lineaDeiNumeriAttiva ||
+      strumentiEffettivi.evidenziazioneRigaAttiva ||
+      strumentiEffettivi.mappaConcettualeRapida ||
+      strumentiEffettivi.calcolatriceSupporto ||
+      strumentiEffettivi.modalitaTestoSemplificato ||
+      risposteArray.some((r) => Boolean(r.usataDettatura)) ||
+      utilizziStrumenti.tts > 0;
+    const nuovoConteggioSessioni = registraSessioneStudioConStrumenti(
+      usatoCompensativo
+    );
+    if (nuovoConteggioSessioni >= 3) {
+      registraSessioneStrumentiCompensativi({
+        studenteId,
+        studenteNome: utente?.nome ?? 'Marco Rossi',
+        studenteEmail: utente?.email,
+        istitutoId: istitutoStudenteId,
+        sessioniConsecutive: nuovoConteggioSessioni,
+        sogliaK: 3,
+      });
+    }
     setEsitoRipasso(risultato);
     setSpiegazioniAperte({});
     setFase('confronto');
