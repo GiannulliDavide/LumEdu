@@ -7,8 +7,17 @@ import secrets
 import string
 import time
 
-# In produzione imposta la variabile d'ambiente SECRET_KEY con una chiave lunga e casuale
-SECRET_KEY = os.getenv("SECRET_KEY", "lumedu-dev-secret-solo-locale-cambiami")
+DEFAULT_SECRET_KEY = "lumedu-dev-secret-solo-locale-cambiami"
+APP_ENV = os.getenv("ENVIRONMENT", "development").strip().lower()
+SECRET_KEY = os.getenv("SECRET_KEY", "").strip() or DEFAULT_SECRET_KEY
+
+if APP_ENV in {"production", "prod"} and (
+    SECRET_KEY == DEFAULT_SECRET_KEY or len(SECRET_KEY) < 32
+):
+    raise RuntimeError(
+        "In produzione devi impostare la variabile d'ambiente SECRET_KEY "
+        "con una chiave casuale di almeno 32 caratteri."
+    )
 
 
 def crea_hash_password(password: str) -> str:
@@ -81,7 +90,7 @@ def verifica_token_jwt(token: str) -> dict | None:
 
     try:
         header = json.loads(_b64url_decode(header_b64).decode("utf-8"))
-        if header.get("alg") != "HS256":
+        if not isinstance(header, dict) or header.get("alg") != "HS256":
             return None
 
         messaggio = f"{header_b64}.{payload_b64}".encode("ascii")
@@ -92,6 +101,9 @@ def verifica_token_jwt(token: str) -> dict | None:
             return None
 
         payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+        if not isinstance(payload, dict):
+            return None
+
         exp = payload.get("exp")
         if not isinstance(exp, int) or isinstance(exp, bool) or time.time() >= exp:
             return None
