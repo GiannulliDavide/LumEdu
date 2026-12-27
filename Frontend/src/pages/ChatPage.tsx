@@ -2,21 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ISTITUTI_REGISTRATI, useAuth } from '../context/AuthContext';
 import { generaMateriaId, useDidattica } from '../context/DidatticaContext';
+import {
+  generaIdStudenteDaEmail,
+  trovaContattoStudentePerNome,
+} from '../services/istitutiService';
 import { TtsTextReader } from '../components/dsa-tools/TtsTextReader';
 import { VoiceDictationButton } from '../components/dsa-tools/VoiceDictationButton';
 import type { RuoloUtente, TipoCanaleChat } from '../types/models';
 
 export interface ChatPageProps {
   materiaAttiva?: string;
+  classeDocenteAttiva?: string;
+  studenteChatIniziale?: string;
 }
-
-const ANAGRAFICA_ID_STUDENTI: Record<string, string> = {
-  'marco rossi': 'stu-marco',
-  'sara neri': 'stu-sara',
-  'luca verdi': 'stu-luca',
-  'giulia rossi': 'stu-giulia',
-  'davide blu': 'stu-davide',
-};
 
 function normalizzaNome(valore: string): string {
   return valore
@@ -27,11 +25,6 @@ function normalizzaNome(valore: string): string {
     .replace(/\s+/g, ' ');
 }
 
-function ottieniIdStudenteDaNome(nome: string): string {
-  const norm = normalizzaNome(nome);
-  return ANAGRAFICA_ID_STUDENTI[norm] ?? `stu-${norm.replace(/\s+/g, '-')}`;
-}
-
 function ottieniIniziali(nome: string): string {
   const parti = nome.trim().split(/\s+/).filter(Boolean);
   if (parti.length === 0) return 'LE';
@@ -39,7 +32,11 @@ function ottieniIniziali(nome: string): string {
   return `${parti[0][0]}${parti[parti.length - 1][0]}`.toUpperCase();
 }
 
-export function ChatPage({ materiaAttiva }: ChatPageProps = {}) {
+export function ChatPage({
+  materiaAttiva,
+  classeDocenteAttiva,
+  studenteChatIniziale,
+}: ChatPageProps = {}) {
   const { utente, ruolo, nomeUtente, istitutoAttivo, classeAttiva, materieAttive, figlioAttivo } =
     useAuth();
   const {
@@ -48,15 +45,34 @@ export function ChatPage({ materiaAttiva }: ChatPageProps = {}) {
     ottieniContattiChatMateria,
     ottieniMessaggiFiltrati,
     inviaMessaggioFiltrato,
+    aggiungiPartecipanteEmailAClasse,
     inviaNotifica,
   } = useDidattica();
 
-  const [tipoCanale, setTipoCanale] = useState<TipoCanaleChat>('classe');
+  const [tipoCanale, setTipoCanale] = useState<TipoCanaleChat>(
+    studenteChatIniziale ? 'privato' : 'classe'
+  );
   const [stanzaDocenteId, setStanzaDocenteId] = useState<string>('');
-  const [studentePrivatoSelezionato, setStudentePrivatoSelezionato] = useState<string>('');
+  const [studentePrivatoSelezionato, setStudentePrivatoSelezionato] = useState<string>(
+    studenteChatIniziale ?? ''
+  );
+  const [emailNuovoPartecipante, setEmailNuovoPartecipante] = useState('');
+  const [errorePartecipante, setErrorePartecipante] = useState('');
   const [testoMessaggio, setTestoMessaggio] = useState<string>('');
   const [confermaInvio, setConfermaInvio] = useState<string>('');
   const chatLogRef = useRef<HTMLDivElement>(null);
+
+  const [chiaveContestoDoc, setChiaveContestoDoc] = useState(
+    `${materiaAttiva ?? ''}::${classeDocenteAttiva ?? ''}::${studenteChatIniziale ?? ''}`
+  );
+  const nuovaChiaveContestoDoc = `${materiaAttiva ?? ''}::${classeDocenteAttiva ?? ''}::${studenteChatIniziale ?? ''}`;
+  if (ruolo === 'docente' && chiaveContestoDoc !== nuovaChiaveContestoDoc) {
+    setChiaveContestoDoc(nuovaChiaveContestoDoc);
+    setTipoCanale(studenteChatIniziale ? 'privato' : 'classe');
+    setStudentePrivatoSelezionato(studenteChatIniziale ?? '');
+    setConfermaInvio('');
+    setErrorePartecipante('');
+  }
 
   const utenteId = utente?.id ?? 'stu-marco';
   const istitutoCorrenteId =
@@ -69,8 +85,32 @@ export function ChatPage({ materiaAttiva }: ChatPageProps = {}) {
     istitutoAttivo?.nome ??
     'LumEdu';
 
-  const classeRiferimento = (classeAttiva ?? figlioAttivo?.classe ?? '2A').trim().toUpperCase();
+  const classeBase = (classeAttiva ?? figlioAttivo?.classe ?? '2A').trim().toUpperCase();
   const materiaStudente = materiaAttiva ?? materieAttive[0] ?? 'Scienze';
+
+  const gruppoStudenteIscritto =
+    ruolo === 'studente'
+      ? gruppiClasse.find(
+          (g) =>
+            g.istitutoId === istitutoCorrenteId &&
+            (g.materiaId ?? generaMateriaId(g.materia)) ===
+              generaMateriaId(materiaStudente) &&
+            (g.nome.toUpperCase() === classeBase ||
+              g.partecipanti?.some(
+                (p) =>
+                  p.id === utenteId ||
+                  (utente?.email &&
+                    p.email.toLowerCase() === utente.email.toLowerCase()) ||
+                  normalizzaNome(p.nome) === normalizzaNome(nomeUtente)
+              ) ||
+              g.studentiAbilitati.some(
+                (n) => normalizzaNome(n) === normalizzaNome(nomeUtente)
+              ))
+        )
+      : undefined;
+
+  const classeRiferimento =
+    gruppoStudenteIscritto?.nome.trim().toUpperCase() ?? classeBase;
 
   // Reset del canale quando si cambia materia (lato studente)
   const [materiaPrecedente, setMateriaPrecedente] = useState(materiaStudente);
@@ -101,15 +141,43 @@ export function ChatPage({ materiaAttiva }: ChatPageProps = {}) {
     stanzeDisponibiliDocente[0] ??
     null;
 
+  const docenteClasseFissata = Boolean(
+    ruolo === 'docente' && classeDocenteAttiva && materiaAttiva
+  );
+
   const materiaCorrente =
     ruolo === 'docente'
-      ? (stanzaDocenteAttiva?.materia ?? 'Scienze')
+      ? docenteClasseFissata
+        ? (materiaAttiva as string)
+        : (stanzaDocenteAttiva?.materia ?? 'Scienze')
       : materiaStudente;
 
   const classeCorrente =
     ruolo === 'docente'
-      ? (stanzaDocenteAttiva?.classe ?? '2A')
+      ? docenteClasseFissata
+        ? (classeDocenteAttiva as string).trim().toUpperCase()
+        : (stanzaDocenteAttiva?.classe ?? '2A')
       : classeRiferimento;
+
+  const gruppoAttivoCorrente = gruppiClasse.find(
+    (g) =>
+      g.istitutoId === istitutoCorrenteId &&
+      g.nome.trim().toUpperCase() === classeCorrente.trim().toUpperCase() &&
+      (g.materiaId ?? generaMateriaId(g.materia)) === generaMateriaId(materiaCorrente)
+  );
+
+  const ottieniIdStudenteDaNome = (nome: string): string => {
+    const norm = normalizzaNome(nome);
+    const partMatch = gruppoAttivoCorrente?.partecipanti?.find(
+      (p) => normalizzaNome(p.nome) === norm
+    );
+    if (partMatch) {
+      return partMatch.id ?? generaIdStudenteDaEmail(partMatch.email);
+    }
+    const contatto = trovaContattoStudentePerNome(nome);
+    if (contatto) return contatto.id;
+    return `stu-${norm.replace(/\s+/g, '-')}`;
+  };
 
   const contatti = ottieniContattiChatMateria({
     istitutoId: istitutoCorrenteId,
@@ -147,6 +215,13 @@ export function ChatPage({ materiaAttiva }: ChatPageProps = {}) {
         : nomeStudenteTarget
           ? ottieniIdStudenteDaNome(nomeStudenteTarget)
           : undefined
+      : undefined;
+
+  const interlocutoreEmail =
+    ruolo === 'docente' && nomeStudenteTarget
+      ? (gruppoAttivoCorrente?.partecipanti?.find(
+          (p) => normalizzaNome(p.nome) === normalizzaNome(nomeStudenteTarget)
+        )?.email ?? trovaContattoStudentePerNome(nomeStudenteTarget)?.email)
       : undefined;
 
   const interlocutoreNome =
@@ -208,6 +283,21 @@ export function ChatPage({ materiaAttiva }: ChatPageProps = {}) {
         tipo: 'comunicazione',
         titolo: `Messaggio privato in ${materiaCorrente}`,
         messaggio: `${nomeUtente} ti ha scritto in privato su ${materiaCorrente}.`,
+      });
+    } else if (canaleInvio === 'privato' && ruolo === 'docente' && interlocutoreNome) {
+      inviaNotifica({
+        destinatarioRuolo: 'studente',
+        istitutoId: istitutoCorrenteId,
+        docenteId: utenteId,
+        studenteId: interlocutoreId,
+        studenteEmail: interlocutoreEmail,
+        studenteRiferimento: interlocutoreNome,
+        classeId: classeCorrente,
+        materiaId: generaMateriaId(materiaCorrente),
+        materia: materiaCorrente,
+        tipo: 'comunicazione',
+        titolo: `Messaggio dal docente di ${materiaCorrente}`,
+        messaggio: `${nomeUtente} ti ha scritto nella chat individuale (${classeCorrente} — ${materiaCorrente}).`,
       });
     } else if (ruolo === 'famiglia') {
       inviaNotifica({
@@ -725,6 +815,26 @@ export function ChatPage({ materiaAttiva }: ChatPageProps = {}) {
           );
         });
 
+  const gestisciAggiungiAlunnoViaEmail = (e: FormEvent) => {
+    e.preventDefault();
+    setErrorePartecipante('');
+    if (!gruppoAttivoCorrente) return;
+    const res = aggiungiPartecipanteEmailAClasse({
+      gruppoId: gruppoAttivoCorrente.id,
+      email: emailNuovoPartecipante,
+      docenteId: utenteId,
+      docenteNome: nomeUtente,
+    });
+    if (!res.ok) {
+      setErrorePartecipante(res.errore ?? 'Errore durante aggiunta partecipante.');
+      return;
+    }
+    setEmailNuovoPartecipante('');
+    setConfermaInvio(
+      `Studente ${res.partecipante?.nome ?? ''} aggiunto a ${classeCorrente} e notificato.`
+    );
+  };
+
   return (
     <div className="page-section">
       <section
@@ -738,26 +848,35 @@ export function ChatPage({ materiaAttiva }: ChatPageProps = {}) {
       >
         <div className="page-header" style={{ alignItems: 'flex-start' }}>
           <div style={{ display: 'grid', gap: '6px' }}>
-            <span className="subject-tag">Comunicazione Didattica · {nomeIstitutoCorrente}</span>
+            <span className="subject-tag">
+              {docenteClasseFissata
+                ? `${materiaCorrente} · Classe ${classeCorrente} · ${nomeIstitutoCorrente}`
+                : `Comunicazione Didattica · ${nomeIstitutoCorrente}`}
+            </span>
             <h1 className="page-title">
-              {ruolo === 'docente'
-                ? 'Chat Classi DSA e Messaggi Privati'
-                : 'Chat di Materia e Classe'}
+              {docenteClasseFissata
+                ? `Chat Classe ${classeCorrente} — ${materiaCorrente}`
+                : ruolo === 'docente'
+                  ? 'Chat Classi DSA e Messaggi Privati'
+                  : 'Chat di Materia e Classe'}
             </h1>
             <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
               {ruolo === 'docente'
-                ? 'Gestisci sia le discussioni di gruppo delle classi DSA sia le chat individuali con ciascuno studente.'
+                ? 'Scrivi nel gruppo della classe oppure clicca su un alunno della classe per aprire la chat individuale con lui.'
                 : 'Segui gli aggiornamenti del docente per la classe di tuo figlio.'}
             </p>
           </div>
           <span className="score-badge mono-code">
-            {stanzeVistaNonStudente.length}{' '}
-            {stanzeVistaNonStudente.length === 1 ? 'classe/materia' : 'classi/materie'}
+            {docenteClasseFissata
+              ? `${contatti.studentiClasse.length} alunni DSA`
+              : `${stanzeVistaNonStudente.length} ${
+                  stanzeVistaNonStudente.length === 1 ? 'classe/materia' : 'classi/materie'
+                }`}
           </span>
         </div>
       </section>
 
-      {stanzeVistaNonStudente.length === 0 ? (
+      {!docenteClasseFissata && stanzeVistaNonStudente.length === 0 ? (
         <section className="card">
           <p className="card-meta" style={{ margin: 0 }}>
             Nessuna stanza chat disponibile al momento.
@@ -768,99 +887,191 @@ export function ChatPage({ materiaAttiva }: ChatPageProps = {}) {
           <aside
             className="card"
             style={{
-              flex: '1 1 280px',
+              flex: '1 1 290px',
               minWidth: 0,
               padding: '16px',
               display: 'grid',
-              gap: '10px',
+              gap: '12px',
             }}
           >
-            <strong
-              style={{
-                fontFamily: 'Lexend, sans-serif',
-                fontSize: '0.82rem',
-                textTransform: 'uppercase',
-                letterSpacing: '0.07em',
-                color: 'var(--text-muted)',
-              }}
-            >
-              Classi e materie
-            </strong>
-            {stanzeVistaNonStudente.map((stanza) => {
-              const attiva = stanza.id === stanzaIdAttiva;
-              return (
-                <button
-                  key={stanza.id}
-                  type="button"
-                  aria-pressed={attiva}
-                  onClick={() => {
-                    setStanzaDocenteId(stanza.id);
-                    setTipoCanale('classe');
-                    setConfermaInvio('');
-                  }}
+            {!docenteClasseFissata && (
+              <>
+                <strong
                   style={{
-                    width: '100%',
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-md)',
-                    border: attiva
-                      ? '2px solid var(--accent-primary)'
-                      : '1px solid var(--border-color)',
-                    backgroundColor: attiva
-                      ? 'var(--accent-primary-soft)'
-                      : 'var(--bg-primary)',
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                    display: 'grid',
-                    gap: '4px',
+                    fontFamily: 'Lexend, sans-serif',
+                    fontSize: '0.82rem',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.07em',
+                    color: 'var(--text-muted)',
                   }}
                 >
-                  <span className="subject-tag" style={{ fontSize: '0.68rem', width: 'fit-content' }}>
-                    {stanza.materia}
-                  </span>
-                  <strong>{stanza.nomeStanza}</strong>
-                </button>
-              );
-            })}
+                  Classi e materie
+                </strong>
+                {stanzeVistaNonStudente.map((stanza) => {
+                  const attiva = stanza.id === stanzaIdAttiva;
+                  return (
+                    <button
+                      key={stanza.id}
+                      type="button"
+                      aria-pressed={attiva}
+                      onClick={() => {
+                        setStanzaDocenteId(stanza.id);
+                        setTipoCanale('classe');
+                        setConfermaInvio('');
+                      }}
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px',
+                        borderRadius: 'var(--radius-md)',
+                        border: attiva
+                          ? '2px solid var(--accent-primary)'
+                          : '1px solid var(--border-color)',
+                        backgroundColor: attiva
+                          ? 'var(--accent-primary-soft)'
+                          : 'var(--bg-primary)',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        display: 'grid',
+                        gap: '4px',
+                      }}
+                    >
+                      <span className="subject-tag" style={{ fontSize: '0.68rem', width: 'fit-content' }}>
+                        {stanza.materia}
+                      </span>
+                      <strong>{stanza.nomeStanza}</strong>
+                    </button>
+                  );
+                })}
+              </>
+            )}
 
-            {ruolo === 'docente' && studentiClasseDsa.length > 0 && (
+            {ruolo === 'docente' && (
               <div
                 style={{
-                  paddingTop: '10px',
-                  borderTop: '1px solid var(--border-color)',
+                  paddingTop: docenteClasseFissata ? 0 : '10px',
+                  borderTop: docenteClasseFissata ? 'none' : '1px solid var(--border-color)',
                   display: 'grid',
                   gap: '8px',
                 }}
               >
-                <strong style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                  Chat private con studenti DSA
+                <strong
+                  style={{
+                    fontFamily: 'Lexend, sans-serif',
+                    fontSize: '0.82rem',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.07em',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  Canali Classe {classeCorrente}
                 </strong>
                 <button
                   type="button"
                   className={`btn btn-sm ${canaleEffettivo === 'classe' ? 'btn-primary' : 'btn-outline'}`}
-                  onClick={() => setTipoCanale('classe')}
+                  onClick={() => {
+                    setTipoCanale('classe');
+                    setConfermaInvio('');
+                  }}
                   style={{ justifyContent: 'flex-start' }}
                 >
                   Gruppo Classe {classeCorrente} ({contatti.studentiClasse.length} DSA)
                 </button>
-                {studentiClasseDsa.map((stud) => {
-                  const attivo =
-                    canaleEffettivo === 'privato' && nomeStudenteTarget === stud;
-                  return (
-                    <button
-                      key={stud}
-                      type="button"
-                      className={`btn btn-sm ${attivo ? 'btn-primary' : 'btn-outline'}`}
-                      onClick={() => {
-                        setStudentePrivatoSelezionato(stud);
-                        setTipoCanale('privato');
-                        setConfermaInvio('');
-                      }}
-                      style={{ justifyContent: 'flex-start' }}
+
+                <strong
+                  style={{
+                    fontSize: '0.82rem',
+                    color: 'var(--text-secondary)',
+                    marginTop: '6px',
+                  }}
+                >
+                  Alunni della classe (clicca per chat privata)
+                </strong>
+
+                {studentiClasseDsa.length === 0 ? (
+                  <span className="card-meta">
+                    Nessun alunno iscritto in questa classe. Aggiungilo qui sotto tramite
+                    e-mail istituzionale.
+                  </span>
+                ) : (
+                  studentiClasseDsa.map((stud) => {
+                    const attivo =
+                      canaleEffettivo === 'privato' && nomeStudenteTarget === stud;
+                    const emailStu = gruppoAttivoCorrente?.partecipanti?.find(
+                      (p) => normalizzaNome(p.nome) === normalizzaNome(stud)
+                    )?.email;
+                    return (
+                      <button
+                        key={stud}
+                        type="button"
+                        className={`btn btn-sm ${attivo ? 'btn-primary' : 'btn-outline'}`}
+                        onClick={() => {
+                          setStudentePrivatoSelezionato(stud);
+                          setTipoCanale('privato');
+                          setConfermaInvio('');
+                        }}
+                        style={{
+                          justifyContent: 'flex-start',
+                          textAlign: 'left',
+                          height: 'auto',
+                          padding: '8px 12px',
+                        }}
+                      >
+                        <span className="avatar-circle sm" aria-hidden="true">
+                          {ottieniIniziali(stud)}
+                        </span>
+                        <span style={{ display: 'grid', gap: '1px' }}>
+                          <span>{stud}</span>
+                          {emailStu && (
+                            <span style={{ fontSize: '0.72rem', opacity: 0.85 }}>
+                              {emailStu}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+
+                {gruppoAttivoCorrente && (
+                  <form
+                    onSubmit={gestisciAggiungiAlunnoViaEmail}
+                    style={{
+                      display: 'grid',
+                      gap: '6px',
+                      marginTop: '8px',
+                      paddingTop: '10px',
+                      borderTop: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <label
+                      htmlFor="chat-aggiungi-email"
+                      className="card-meta"
+                      style={{ fontWeight: 700 }}
                     >
-                      Privata · {stud}
+                      Aggiungi alunno (e-mail istituzionale)
+                    </label>
+                    <input
+                      id="chat-aggiungi-email"
+                      type="email"
+                      className="form-input"
+                      style={{ minHeight: '38px', fontSize: '0.84rem' }}
+                      placeholder="nome.cognome@salvemini.edu.it"
+                      value={emailNuovoPartecipante}
+                      onChange={(e) => {
+                        setEmailNuovoPartecipante(e.target.value);
+                        if (errorePartecipante) setErrorePartecipante('');
+                      }}
+                    />
+                    <button type="submit" className="btn btn-sm btn-outline">
+                      + Aggiungi alla classe
                     </button>
-                  );
-                })}
+                    {errorePartecipante && (
+                      <span style={{ fontSize: '0.8rem', color: 'var(--accent-danger-text)' }}>
+                        {errorePartecipante}
+                      </span>
+                    )}
+                  </form>
+                )}
               </div>
             )}
           </aside>
