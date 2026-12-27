@@ -1,6 +1,10 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ISTITUTI_REGISTRATI } from '../services/istitutiService';
+import {
+  ISTITUTI_REGISTRATI,
+  formattaNomeStudenteDaEmail,
+  generaIdStudenteDaEmail,
+} from '../services/istitutiService';
 import type {
   AccountUtente,
   CadenzaRiepilogo,
@@ -30,6 +34,20 @@ interface AccountGenitoreSalvato {
   account: AccountUtente;
 }
 
+export const MAX_UTILIZZI_TOKEN_FAMIGLIA = 2;
+
+export interface FamiliareAssociato {
+  id: string;
+  nome: string;
+  email: string;
+}
+
+export interface StatoTokenStudente {
+  codice: string;
+  utilizziEffettuati: number;
+  maxUtilizzi: number;
+}
+
 const TOKEN_INIZIALI: RecordTokenFamiglia[] = [
   {
     codice: 'FAM89X2K',
@@ -42,8 +60,9 @@ const TOKEN_INIZIALI: RecordTokenFamiglia[] = [
       onboardingCompletato: true,
       isDsa: true,
     },
-    utilizziEffettuati: 0,
-    maxUtilizzi: 2,
+    // famiglia.rossi@gmail.com occupa già 1 dei 2 posti disponibili
+    utilizziEffettuati: 1,
+    maxUtilizzi: MAX_UTILIZZI_TOKEN_FAMIGLIA,
   },
   {
     codice: 'LUM2026B',
@@ -57,7 +76,49 @@ const TOKEN_INIZIALI: RecordTokenFamiglia[] = [
       isDsa: true,
     },
     utilizziEffettuati: 0,
-    maxUtilizzi: 2,
+    maxUtilizzi: MAX_UTILIZZI_TOKEN_FAMIGLIA,
+  },
+  {
+    codice: 'SAR2026A',
+    studente: {
+      id: 'stu-sara',
+      nome: 'Sara Neri',
+      email: 'sara.neri@salvemini.edu.it',
+      istitutoId: 'ist-salvemini',
+      classe: '2A',
+      onboardingCompletato: true,
+      isDsa: true,
+    },
+    utilizziEffettuati: 0,
+    maxUtilizzi: MAX_UTILIZZI_TOKEN_FAMIGLIA,
+  },
+  {
+    codice: 'LUC2026C',
+    studente: {
+      id: 'stu-luca',
+      nome: 'Luca Verdi',
+      email: 'luca.verdi@salvemini.edu.it',
+      istitutoId: 'ist-salvemini',
+      classe: '2A',
+      onboardingCompletato: true,
+      isDsa: true,
+    },
+    utilizziEffettuati: 0,
+    maxUtilizzi: MAX_UTILIZZI_TOKEN_FAMIGLIA,
+  },
+  {
+    codice: 'DAV2026D',
+    studente: {
+      id: 'stu-davide',
+      nome: 'Davide Blu',
+      email: 'davide.blu@panettipitagora.edu.it',
+      istitutoId: 'ist-panetti',
+      classe: '1B',
+      onboardingCompletato: true,
+      isDsa: true,
+    },
+    utilizziEffettuati: 0,
+    maxUtilizzi: MAX_UTILIZZI_TOKEN_FAMIGLIA,
   },
 ];
 
@@ -304,6 +365,11 @@ interface AuthContextType {
   setCadenzaRiepilogo: (cadenza: CadenzaRiepilogo) => void;
   ottieniClassiIstituto: (istitutoId: string) => string[];
   ottieniStudentiClasse: (istitutoId: string, classe: string) => ProfiloStudente[];
+  ottieniFamiliariStudente: (
+    studenteId: string,
+    studenteNome?: string
+  ) => FamiliareAssociato[];
+  ottieniTokenStudente: (studenteId: string) => StatoTokenStudente | null;
   accediIstituzionale: (
     email: string,
     ruoloScelto: 'studente' | 'docente',
@@ -360,7 +426,10 @@ function caricaRegistroToken(): RecordTokenFamiglia[] {
         isDsa: true as const,
       },
     }));
-    return validi.length > 0 ? validi : TOKEN_INIZIALI;
+    if (validi.length === 0) return TOKEN_INIZIALI;
+    const codiciEsistenti = new Set(validi.map((v) => v.codice));
+    const mancanti = TOKEN_INIZIALI.filter((t) => !codiciEsistenti.has(t.codice));
+    return mancanti.length > 0 ? [...validi, ...mancanti] : validi;
   } catch {
     return TOKEN_INIZIALI;
   }
@@ -666,8 +735,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const nomeFinale =
       nomeInserito && nomeInserito.trim().length > 0
         ? nomeInserito.trim()
-        : ruoloScelto === 'studente' && anagraficaStudente
-          ? anagraficaStudente.nome
+        : ruoloScelto === 'studente'
+          ? (anagraficaStudente?.nome ?? formattaNomeStudenteDaEmail(emailPulita))
           : formattaNomeDaEmail(emailPulita, ruoloScelto);
 
     if (ruoloScelto === 'docente') {
@@ -693,7 +762,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         : (anagraficaStudente?.classe ?? classiIstituto[0]);
 
     const profiloStudente: ProfiloStudente = {
-      id: anagraficaStudente?.id ?? `stu-${Date.now()}`,
+      id: anagraficaStudente?.id ?? generaIdStudenteDaEmail(emailPulita),
       nome: nomeFinale,
       email: emailPulita,
       istitutoId: istituto.id,
@@ -774,6 +843,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: true };
   };
 
+  const ottieniFamiliariStudente = (
+    studenteId: string,
+    studenteNome?: string
+  ): FamiliareAssociato[] => {
+    const idNorm = studenteId.trim().toLowerCase();
+    const nomeNorm = studenteNome?.trim().toLowerCase() ?? '';
+    const visti = new Set<string>();
+    const lista: FamiliareAssociato[] = [];
+
+    for (const entry of Object.values(accountGenitori)) {
+      const acc = entry.account;
+      const figli = acc.figliAssociati ?? [];
+      const associato = figli.some(
+        (f) =>
+          f.id.trim().toLowerCase() === idNorm ||
+          (nomeNorm.length > 0 && f.nome.trim().toLowerCase() === nomeNorm)
+      );
+      if (!associato) continue;
+      const emailKey = acc.email.trim().toLowerCase();
+      if (visti.has(emailKey)) continue;
+      visti.add(emailKey);
+      lista.push({
+        id: acc.id,
+        nome: acc.nome,
+        email: acc.email,
+      });
+    }
+
+    return lista.slice(0, MAX_UTILIZZI_TOKEN_FAMIGLIA);
+  };
+
+  const ottieniTokenStudente = (studenteId: string): StatoTokenStudente | null => {
+    const rec = registroToken.find((t) => t.studente.id === studenteId);
+    if (!rec) return null;
+    return {
+      codice: rec.codice,
+      utilizziEffettuati: rec.utilizziEffettuati,
+      maxUtilizzi: rec.maxUtilizzi,
+    };
+  };
+
   const validaTokenSoloLettura = (
     codiceInserito: string
   ): { ok: boolean; errore?: string; codice?: string; studente?: ProfiloStudente } => {
@@ -791,10 +901,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { ok: false, errore: 'Codice di attivazione non valido o inesistente.' };
     }
 
-    if (record.utilizziEffettuati >= record.maxUtilizzi) {
+    const familiariRegistrati = ottieniFamiliariStudente(
+      record.studente.id,
+      record.studente.nome
+    );
+    if (
+      record.utilizziEffettuati >= record.maxUtilizzi ||
+      familiariRegistrati.length >= record.maxUtilizzi
+    ) {
       return {
         ok: false,
-        errore: `Codice invalidato: raggiunto il limite massimo di ${record.maxUtilizzi} utilizzi.`,
+        errore: `Codice invalidato: raggiunto il limite massimo di ${record.maxUtilizzi} utilizzi per questo studente.`,
       };
     }
 
@@ -1040,6 +1157,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setCadenzaRiepilogo,
         ottieniClassiIstituto,
         ottieniStudentiClasse,
+        ottieniFamiliariStudente,
+        ottieniTokenStudente,
         accediIstituzionale,
         cambiaIstitutoAttivo,
         collegaNuovoIstituto,
