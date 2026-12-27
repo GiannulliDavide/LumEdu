@@ -77,12 +77,13 @@ export function VoiceDictationButton({
   }, []);
 
   useEffect(() => {
-    if (disabled && inAscolto) {
+    if (disabled) {
       fermaRiconoscimento();
-      setInAscolto(false);
-      setMessaggioStato('');
     }
-  }, [disabled, inAscolto]);
+  }, [disabled]);
+
+  const ascoltoAttivo = inAscolto && !disabled;
+  const messaggioVisibile = disabled ? '' : messaggioStato;
 
   const gestisciDettatura = () => {
     if (disabled) return;
@@ -216,10 +217,10 @@ export function VoiceDictationButton({
             <line x1="12" x2="12" y1="19" y2="22" />
           </svg>
         )}
-        <span>{inAscolto ? 'Ferma microfono' : etichetta}</span>
+        <span>{ascoltoAttivo ? 'Ferma microfono' : etichetta}</span>
       </button>
 
-      {messaggioStato && (
+      {messaggioVisibile && (
         <span
           aria-live="polite"
           style={{
@@ -255,7 +256,7 @@ export function VoiceDictationButton({
               }}
             />
           )}
-          <span>{messaggioStato}</span>
+          <span>{messaggioVisibile}</span>
         </span>
       )}
     </div>

@@ -168,6 +168,62 @@ export function ottieniNomeIstituto(istitutoId?: string): string {
   return 'Istituto registrato';
 }
 
+export function ottieniIstitutoDaEmail(email: string): Istituto | undefined {
+  const pulita = email.trim().toLowerCase();
+  const parti = pulita.split('@');
+  if (parti.length !== 2 || !parti[0] || !parti[1]) return undefined;
+  return ISTITUTI_REGISTRATI.find((ist) => ist.dominio === parti[1]);
+}
+
+export function generaIdStudenteDaEmail(email: string): string {
+  const emailPulita = email.trim().toLowerCase();
+  const match = CONTATTI_ISTITUZIONALI_SEED.find(
+    (c) => c.ruolo === 'studente' && c.email.toLowerCase() === emailPulita
+  );
+  if (match) {
+    if (match.email === 'marco.rossi@salvemini.edu.it') return 'stu-marco';
+    if (match.email === 'sara.neri@salvemini.edu.it') return 'stu-sara';
+    if (match.email === 'luca.verdi@salvemini.edu.it') return 'stu-luca';
+    if (match.email === 'giulia.rossi@panettipitagora.edu.it') return 'stu-giulia';
+    if (match.email === 'davide.blu@panettipitagora.edu.it') return 'stu-davide';
+  }
+  const slug = emailPulita.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return `stu-${slug || 'utente'}`;
+}
+
+export function formattaNomeStudenteDaEmail(email: string): string {
+  const emailPulita = email.trim().toLowerCase();
+  const match = CONTATTI_ISTITUZIONALI_SEED.find(
+    (c) => c.ruolo === 'studente' && c.email.toLowerCase() === emailPulita
+  );
+  if (match) return match.nome;
+  const prefisso = emailPulita.split('@')[0] || '';
+  const parole = prefisso
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase());
+  return parole.length > 0 ? parole.join(' ') : 'Studente';
+}
+
+export function trovaContattoStudentePerNome(nome: string): {
+  id: string;
+  nome: string;
+  email: string;
+  istitutoId: string;
+} | undefined {
+  const target = normalizzaRicerca(nome);
+  const match = CONTATTI_ISTITUZIONALI_SEED.find(
+    (c) => c.ruolo === 'studente' && normalizzaRicerca(c.nome) === target
+  );
+  if (!match) return undefined;
+  return {
+    id: generaIdStudenteDaEmail(match.email),
+    nome: match.nome,
+    email: match.email,
+    istitutoId: match.istitutoId,
+  };
+}
+
 /**
  * Sorgente pronta per essere collegata al backend DB (`GET /api/istituti`).
  * Attualmente restituisce il catalogo degli istituti registrati in piattaforma.

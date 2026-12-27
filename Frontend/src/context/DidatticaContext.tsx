@@ -1,9 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
+  AdozioneArchivio,
   BadgeTraguardo,
   CadenzaRiepilogo,
   DomandaQuiz,
+  EventoAutomaticoFamiglia,
   GruppoClasse,
   LivelloVisibilitaMateriale,
   MaterialeDidattico,
@@ -11,6 +13,7 @@ import type {
   NotificaDidattica,
   OrigineMateriale,
   OverrideDsaLocale,
+  PartecipanteClasse,
   QuizDidattico,
   RiepilogoPeriodicoStudente,
   RipassoQuizArchivioPubblico,
@@ -23,6 +26,11 @@ import type {
   TracciamentoErroriEsercizio,
   VoceAndamentoMateria,
 } from '../types/models';
+import {
+  formattaNomeStudenteDaEmail,
+  generaIdStudenteDaEmail,
+  trovaContattoStudentePerNome,
+} from '../services/istitutiService';
 import { valutaRispostaTestuale } from '../utils/ortografia';
 import {
   CONFIGURAZIONE_STRUMENTI_DEFAULT,
@@ -52,6 +60,9 @@ export interface NuovoMaterialeInput {
   paroleChiave?: string[];
   visibilita: LivelloVisibilitaMateriale;
   destinatarioSpecifica?: string;
+  classiDestinatarie?: string[];
+  destinatariStudenti?: string[];
+  destinatariStudentiIds?: string[];
   pubblico: boolean;
   isBozza?: boolean;
 }
@@ -66,6 +77,9 @@ export type ModificaMaterialeInput = Partial<
     | 'paroleChiave'
     | 'visibilita'
     | 'destinatarioSpecifica'
+    | 'classiDestinatarie'
+    | 'destinatariStudenti'
+    | 'destinatariStudentiIds'
     | 'pubblico'
     | 'isBozza'
     | 'origine'
@@ -98,12 +112,41 @@ export interface NuovoQuizInput {
   titolo: string;
   argomento: string;
   domande: DomandaQuiz[];
+  origine?: OrigineMateriale;
+  isBozza?: boolean;
+  visibilita?: LivelloVisibilitaMateriale;
+  destinatarioSpecifica?: string;
+  classiDestinatarie?: string[];
+  destinatariStudenti?: string[];
+  destinatariStudentiIds?: string[];
   pubblico?: boolean;
   pubblicato?: boolean;
   isCompitoInClasse?: boolean;
   accumuloPuntiRipetizione?: boolean;
   sogliaErroriAllerta?: number;
 }
+
+export type ModificaQuizInput = Partial<
+  Pick<
+    QuizDidattico,
+    | 'titolo'
+    | 'argomento'
+    | 'materia'
+    | 'classeId'
+    | 'domande'
+    | 'visibilita'
+    | 'destinatarioSpecifica'
+    | 'classiDestinatarie'
+    | 'destinatariStudenti'
+    | 'destinatariStudentiIds'
+    | 'pubblico'
+    | 'pubblicato'
+    | 'isBozza'
+    | 'isCompitoInClasse'
+    | 'accumuloPuntiRipetizione'
+    | 'sogliaErroriAllerta'
+  >
+>;
 
 export interface VoceEsitoRipassoArchivio {
   domandaId: string;
@@ -333,6 +376,8 @@ interface StatoDidattica {
   stanzeChat: StanzaChatDidattica[];
   messaggiChat: MessaggioChat[];
   notifiche: NotificaDidattica[];
+  sessioniCompensativeNotificate: Record<string, number>;
+  percorsiQuizNotificati: string[];
   cadenzaRiepilogo: CadenzaRiepilogo;
 }
 
@@ -385,8 +430,27 @@ interface DidatticaContextType {
   ottieniMaterieStudente: (params: {
     istitutoId: string;
     classe: string;
+    studenteId?: string;
+    studenteNome?: string;
+    studenteEmail?: string;
   }) => VoceMateriaSidebar[];
-  creaGruppoClasse: (istitutoId: string, nome: string, materia: string) => void;
+  creaGruppoClasse: (
+    istitutoId: string,
+    nome: string,
+    materia: string,
+    opzioni?: {
+      docenteId?: string;
+      docenteNome?: string;
+      partecipanti?: PartecipanteClasse[];
+    }
+  ) => GruppoClasse | null;
+  aggiungiPartecipanteEmailAClasse: (params: {
+    gruppoId: string;
+    email: string;
+    nome?: string;
+    docenteId?: string;
+    docenteNome?: string;
+  }) => { ok: boolean; errore?: string; partecipante?: PartecipanteClasse };
   eliminaGruppoClasse: (gruppoId: string) => void;
   aggiungiStudenteAClasse: (gruppoId: string, nomeStudente: string, isDsa?: boolean) => void;
   rimuoviStudenteDaClasse: (gruppoId: string, nomeStudente: string) => void;
@@ -399,11 +463,16 @@ interface DidatticaContextType {
     opzioni?: {
       visibilita?: LivelloVisibilitaMateriale;
       destinatarioSpecifica?: string;
+      classiDestinatarie?: string[];
+      destinatariStudenti?: string[];
+      destinatariStudentiIds?: string[];
       pubblico?: boolean;
+      notificaInfo?: { docenteNome: string; istitutoId: string };
     }
   ) => void;
   eliminaMateriale: (materialeId: string) => void;
   attivaLikeMateriale: (materialeId: string, utenteId?: string) => void;
+  attivaLikeQuiz: (quizId: string, utenteId?: string) => void;
   attivaConsigliatoDocente: (
     materialeId: string,
     docenteId?: string,
@@ -415,7 +484,34 @@ interface DidatticaContextType {
     classe: string;
     materia: string;
     studenteNome: string;
+    studenteId?: string;
+    studenteEmail?: string;
   }) => MaterialeDidattico[];
+  ottieniMaterialiClasseDocente: (params: {
+    istitutoId: string;
+    classeId: string;
+    materia: string;
+    docenteId: string;
+  }) => MaterialeDidattico[];
+  ottieniBozzeMaterialiDocente: (params: {
+    istitutoId: string;
+    materia: string;
+    docenteId: string;
+  }) => MaterialeDidattico[];
+  adottaMaterialeArchivioPerClasse: (params: {
+    materialeId: string;
+    docenteId: string;
+    docenteNome: string;
+    istitutoId: string;
+    classeId: string;
+    destinatariStudenti?: string[];
+  }) => void;
+  salvaMaterialeArchivioInBozza: (params: {
+    materialeId: string;
+    docenteId: string;
+    docenteNome: string;
+    istitutoId: string;
+  }) => MaterialeDidattico | null;
   semplificaTestoConIA: (testoOriginale: string) => string;
   estraiParoleChiaveIA: (testo: string) => string[];
   applicaSemplificazioneAMateriale: (materialeId: string) => void;
@@ -423,6 +519,21 @@ interface DidatticaContextType {
   modificaDomandaQuiz: (domandaId: string, modifiche: ModificaDomandaQuizInput) => void;
   eliminaDomandaQuiz: (domandaId: string) => void;
   pubblicaQuiz: (dati: NuovoQuizInput) => QuizDidattico | null;
+  modificaQuiz: (quizId: string, modifiche: ModificaQuizInput) => void;
+  pubblicaQuizDaBozza: (
+    quizId: string,
+    opzioni: {
+      visibilita: LivelloVisibilitaMateriale;
+      classeId?: string;
+      destinatarioSpecifica?: string;
+      classiDestinatarie?: string[];
+      destinatariStudenti?: string[];
+      destinatariStudentiIds?: string[];
+      pubblico?: boolean;
+      docenteNome?: string;
+    }
+  ) => void;
+  eliminaQuiz: (quizId: string) => void;
   aggiornaConfigurazioneQuiz: (
     quizId: string,
     config: Partial<
@@ -436,13 +547,43 @@ interface DidatticaContextType {
     istitutoId: string;
     classe: string;
     materia: string;
+    studenteId?: string;
+    studenteNome?: string;
+    studenteEmail?: string;
   }) => QuizDidattico[];
   ottieniQuizMateriaStudente: (params: {
     istitutoId: string;
     classe: string;
     materia: string;
     studenteId: string;
+    studenteNome?: string;
+    studenteEmail?: string;
   }) => RiepilogoQuizStudente[];
+  ottieniQuizClasseDocente: (params: {
+    istitutoId: string;
+    classeId: string;
+    materia: string;
+    docenteId: string;
+  }) => QuizDidattico[];
+  ottieniBozzeQuizDocente: (params: {
+    istitutoId: string;
+    materia: string;
+    docenteId: string;
+  }) => QuizDidattico[];
+  adottaQuizArchivioPerClasse: (params: {
+    quizId: string;
+    docenteId: string;
+    docenteNome?: string;
+    istitutoId: string;
+    classeId: string;
+    destinatariStudenti?: string[];
+  }) => void;
+  salvaQuizArchivioInBozza: (params: {
+    quizId: string;
+    docenteId: string;
+    docenteNome: string;
+    istitutoId: string;
+  }) => QuizDidattico | null;
   ottieniQuizArchivioPubblico: (params?: { materia?: string }) => QuizDidattico[];
   ottieniMaterieArchivioPubblico: () => string[];
   ottieniRipassoArchivioPubblico: (
@@ -466,7 +607,13 @@ interface DidatticaContextType {
   sbloccaSpiegazioneRisposta: (consegnaId: string, domandaId: string) => void;
   valutaConsegnaDocente: (
     consegnaId: string,
-    valutazioni: ValutazioneRispostaDocenteInput[]
+    valutazioni: ValutazioneRispostaDocenteInput[],
+    opzioni?: {
+      docenteId?: string;
+      docenteNome?: string;
+      inviaInChat?: boolean;
+      stanzaId?: string;
+    }
   ) => void;
   ottieniConsegneStudenteQuiz: (quizId: string, studenteId: string) => ConsegnaQuiz[];
   valutaRispostaQuiz: (
@@ -553,11 +700,25 @@ interface DidatticaContextType {
   inviaNotifica: (dati: Omit<NotificaDidattica, 'id' | 'dataOra' | 'letta'>) => void;
   inviaSuggerimentoRipasso: (dati: {
     studenteNome: string;
+    studenteId?: string;
+    studenteEmail?: string;
+    classeId?: string;
+    docenteId?: string;
+    docenteNome?: string;
+    destinatariFamiglia?: string[];
     materia: string;
     titolo?: string;
     messaggio: string;
     istitutoId?: string;
   }) => void;
+  registraSessioneStrumentiCompensativi: (params: {
+    studenteId: string;
+    studenteNome: string;
+    studenteEmail?: string;
+    istitutoId?: string;
+    sessioniConsecutive: number;
+    sogliaK?: number;
+  }) => boolean;
   segnaNotificaLetta: (notificaId: string) => void;
   confermaPresaVisione: (notificaId: string) => void;
   segnaTutteNotificheLette: (
@@ -685,6 +846,54 @@ function formattaDataOraCorrente(): string {
   return `Oggi, ${formattaOraCorrente()}`;
 }
 
+function formattaDataOraCompleta(data: Date = new Date()): string {
+  return data.toLocaleString('it-IT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function applicaToggleLike<
+  T extends {
+    id: string;
+    likes?: number;
+    piaciutoDaMe?: boolean;
+    piaciutiDaUtenti?: string[];
+  },
+>(lista: T[], targetId: string, utenteId?: string): T[] {
+  const idPulito = utenteId?.trim();
+  return lista.map((item) => {
+    if (item.id !== targetId) return item;
+    const likesAttuali = item.likes ?? 0;
+
+    if (idPulito) {
+      const listaAttuale = item.piaciutiDaUtenti ?? [];
+      const giaPiaciuto = listaAttuale.includes(idPulito);
+      const prossimaLista = giaPiaciuto
+        ? listaAttuale.filter((id) => id !== idPulito)
+        : [...listaAttuale, idPulito];
+
+      return {
+        ...item,
+        piaciutiDaUtenti: prossimaLista,
+        piaciutoDaMe:
+          idPulito === ID_STUDENTE_DEFAULT ? !giaPiaciuto : Boolean(item.piaciutoDaMe),
+        likes: giaPiaciuto ? Math.max(0, likesAttuali - 1) : likesAttuali + 1,
+      };
+    }
+
+    const nuovoStato = !item.piaciutoDaMe;
+    return {
+      ...item,
+      piaciutoDaMe: nuovoStato,
+      likes: nuovoStato ? likesAttuali + 1 : Math.max(0, likesAttuali - 1),
+    };
+  });
+}
+
 function dataIsoGiorniFa(giorni: number): string {
   return new Date(Date.now() - giorni * 24 * 60 * 60 * 1000).toISOString();
 }
@@ -711,6 +920,21 @@ function unisciStudentiDsa(studentiAbilitati: string[], studentiDsa?: string[]):
   return Array.from(mappa.values());
 }
 
+function costruisciPartecipantiDaNomi(nomi: string[]): PartecipanteClasse[] {
+  return nomi.map((nome) => {
+    const contatto = trovaContattoStudentePerNome(nome);
+    if (contatto) {
+      return { id: contatto.id, nome: contatto.nome, email: contatto.email };
+    }
+    const slug = normalizzaTesto(nome).replace(/\s+/g, '.');
+    return {
+      id: ANAGRAFICA_ID_STUDENTI[normalizzaTesto(nome)] ?? `stu-${slug}`,
+      nome,
+      email: `${slug}@salvemini.edu.it`,
+    };
+  });
+}
+
 // LumEdu è riservata esclusivamente agli studenti con DSA
 const GRUPPI_INIZIALI: GruppoClasse[] = [
   {
@@ -723,6 +947,7 @@ const GRUPPI_INIZIALI: GruppoClasse[] = [
     docenteId: 'doc-1',
     docenteNome: 'Prof.ssa Elena Bianchi',
     studentiAbilitati: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
+    partecipanti: costruisciPartecipantiDaNomi(['Marco Rossi', 'Sara Neri', 'Luca Verdi']),
     studentiDsa: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
   },
   {
@@ -735,6 +960,7 @@ const GRUPPI_INIZIALI: GruppoClasse[] = [
     docenteId: 'doc-1',
     docenteNome: 'Prof.ssa Elena Bianchi',
     studentiAbilitati: ['Marco Rossi', 'Sara Neri'],
+    partecipanti: costruisciPartecipantiDaNomi(['Marco Rossi', 'Sara Neri']),
     studentiDsa: ['Marco Rossi', 'Sara Neri'],
   },
   {
@@ -747,6 +973,7 @@ const GRUPPI_INIZIALI: GruppoClasse[] = [
     docenteId: 'doc-2',
     docenteNome: 'Prof. Lorenzo Conti',
     studentiAbilitati: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
+    partecipanti: costruisciPartecipantiDaNomi(['Marco Rossi', 'Sara Neri', 'Luca Verdi']),
     studentiDsa: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
   },
   {
@@ -759,6 +986,7 @@ const GRUPPI_INIZIALI: GruppoClasse[] = [
     docenteId: 'doc-3',
     docenteNome: 'Prof.ssa Giulia Ferri',
     studentiAbilitati: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
+    partecipanti: costruisciPartecipantiDaNomi(['Marco Rossi', 'Sara Neri', 'Luca Verdi']),
     studentiDsa: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
   },
   {
@@ -771,6 +999,7 @@ const GRUPPI_INIZIALI: GruppoClasse[] = [
     docenteId: 'doc-4',
     docenteNome: 'Prof. Paolo Nardi',
     studentiAbilitati: ['Giulia Rossi', 'Davide Blu'],
+    partecipanti: costruisciPartecipantiDaNomi(['Giulia Rossi', 'Davide Blu']),
     studentiDsa: ['Giulia Rossi', 'Davide Blu'],
   },
 ];
@@ -964,6 +1193,98 @@ const MATERIALI_INIZIALI: MaterialeDidattico[] = [
     dataAggiornamento: 'Ieri, 18:10',
     consigliatoDalDocente: false,
     likes: 0,
+    piaciutoDaMe: false,
+    piaciutiDaUtenti: [],
+  },
+  {
+    id: 'mat-bozza-archivio-vulcani',
+    istitutoId: 'ist-salvemini',
+    autoreId: 'doc-1',
+    autoreNome: 'Prof.ssa Elena Bianchi (da Archivio Pubblico)',
+    materia: 'Scienze',
+    materiaId: 'scienze',
+    origine: 'archivio_pubblico',
+    titolo: 'Vulcani e Tettonica — Scheda da Archivio Pubblico',
+    contenuto:
+      'I vulcani si formano lungo i margini delle placche tettoniche dove il magma risale dalla crosta terrestre fino alla superficie.',
+    contenutoSemplificato:
+      '1. La Terra è divisa in placche.\n2. Il magma risale dalle spaccature.\n3. Quando esce forma la lava.',
+    paroleChiave: ['Vulcani', 'Magma', 'Placche'],
+    visibilita: 'tutte_classi_materia',
+    pubblico: false,
+    isBozza: true,
+    dataAggiornamento: 'Ieri, 19:00',
+    consigliatoDalDocente: false,
+    likes: 0,
+    piaciutoDaMe: false,
+    piaciutiDaUtenti: [],
+  },
+  {
+    id: 'mat-pub-panetti-info',
+    istitutoId: 'ist-panetti',
+    autoreId: 'doc-4',
+    autoreNome: 'Prof. Paolo Nardi',
+    materia: 'Informatica',
+    materiaId: 'informatica',
+    classeId: '1B',
+    origine: 'docente',
+    titolo: 'Architettura del Computer: CPU, RAM e Bus — Schema DSA',
+    contenuto:
+      'La CPU esegue le istruzioni dei programmi, la memoria RAM conserva temporaneamente i dati attivi mentre i bus trasferiscono segnali tra i componenti.',
+    contenutoSemplificato:
+      '1. CPU: elabora i comandi.\n2. RAM: memoria veloce temporanea.\n3. Memoria di massa: salva i file nel tempo.',
+    paroleChiave: ['CPU', 'RAM', 'Bus', 'Hardware'],
+    visibilita: 'solo_archivio_pubblico',
+    pubblico: true,
+    isBozza: false,
+    consigliatoDalDocente: false,
+    likes: 11,
+    piaciutoDaMe: false,
+    piaciutiDaUtenti: [],
+  },
+  {
+    id: 'mat-pub-duni-ita',
+    istitutoId: 'ist-duni',
+    autoreId: 'doc-duni-1',
+    autoreNome: 'Prof.ssa Chiara Greco',
+    materia: 'Italiano',
+    materiaId: 'italiano',
+    classeId: '3A',
+    origine: 'docente',
+    titolo: 'Guida Visiva alle Figure Retoriche nella Poesia',
+    contenuto:
+      'La similitudine paragona due concetti usando connettivi come "come" o "sembra"; la metafora sostituisce direttamente un concetto con un’immagine evocativa.',
+    contenutoSemplificato:
+      '• Similitudine = usa "come" (es. veloce come il vento).\n• Metafora = senza "come" (es. sei un fulmine).',
+    paroleChiave: ['Similitudine', 'Metafora', 'Poesia'],
+    visibilita: 'solo_archivio_pubblico',
+    pubblico: true,
+    isBozza: false,
+    consigliatoDalDocente: false,
+    likes: 19,
+    piaciutoDaMe: false,
+    piaciutiDaUtenti: [],
+  },
+  {
+    id: 'mat-pub-fermi-sci',
+    istitutoId: 'ist-fermi',
+    autoreId: 'doc-fermi-1',
+    autoreNome: 'Prof.ssa Laura Santoro',
+    materia: 'Scienze',
+    materiaId: 'scienze',
+    classeId: '2A',
+    origine: 'docente',
+    titolo: 'I Pianeti del Sistema Solare — Scheda Adattata',
+    contenuto:
+      'I quattro pianeti interni (Mercurio, Venere, Terra, Marte) hanno struttura rocciosa; i quattro pianeti esterni sono giganti gassosi o ghiacciati.',
+    contenutoSemplificato:
+      'Pianeti rocciosi (vicini al Sole): Mercurio, Venere, Terra, Marte.\nPianeti giganti (lontani): Giove, Saturno, Urano, Nettuno.',
+    paroleChiave: ['Sistema Solare', 'Pianeti rocciosi', 'Orbite'],
+    visibilita: 'solo_archivio_pubblico',
+    pubblico: true,
+    isBozza: false,
+    consigliatoDalDocente: false,
+    likes: 23,
     piaciutoDaMe: false,
     piaciutiDaUtenti: [],
   },
@@ -1234,6 +1555,98 @@ const QUIZ_DIDATTICI_INIZIALI: QuizDidattico[] = [
     sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
     dataPubblicazione: dataIsoGiorniFa(5),
     domande: DOMANDE_QUIZ_INIZIALI.filter((d) => d.id === 'quiz-info-1'),
+  },
+  {
+    id: 'qz-scienze-compito-1',
+    istitutoId: 'ist-salvemini',
+    classeId: '2A',
+    materia: 'Scienze',
+    materiaId: 'scienze',
+    docenteId: 'doc-1',
+    docenteNome: 'Prof.ssa Elena Bianchi',
+    isMateriaLinguistica: false,
+    titolo: 'Compito in classe: Equilibrio degli Ecosistemi',
+    argomento: 'Ecosistemi e Fotosintesi',
+    origine: 'docente',
+    isBozza: false,
+    visibilita: 'singola_classe',
+    destinatarioSpecifica: '2A',
+    pubblico: false,
+    pubblicato: true,
+    isCompitoInClasse: true,
+    accumuloPuntiRipetizione: false,
+    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
+    dataPubblicazione: dataIsoGiorniFa(1),
+    domande: DOMANDE_QUIZ_INIZIALI.filter(
+      (d) => d.id === 'quiz-scienze-3' || d.id === 'quiz-scienze-4'
+    ),
+  },
+  {
+    id: 'qz-bozza-scienze-vulcani',
+    istitutoId: 'ist-salvemini',
+    classeId: '2A',
+    materia: 'Scienze',
+    materiaId: 'scienze',
+    docenteId: 'doc-1',
+    docenteNome: 'Prof.ssa Elena Bianchi',
+    isMateriaLinguistica: false,
+    titolo: 'Verifica sulle Rocce e i Vulcani (Bozza)',
+    argomento: 'Scienze della Terra',
+    origine: 'docente',
+    isBozza: true,
+    visibilita: 'singola_classe',
+    destinatarioSpecifica: '2A',
+    pubblico: false,
+    pubblicato: false,
+    isCompitoInClasse: false,
+    accumuloPuntiRipetizione: false,
+    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
+    dataPubblicazione: dataIsoGiorniFa(1),
+    domande: DOMANDE_QUIZ_INIZIALI.filter((d) => d.id === 'quiz-scienze-1'),
+  },
+  {
+    id: 'qz-bozza-archivio-sistema-solare',
+    istitutoId: 'ist-salvemini',
+    classeId: '',
+    materia: 'Scienze',
+    materiaId: 'scienze',
+    docenteId: 'doc-1',
+    docenteNome: 'Prof.ssa Elena Bianchi (da Archivio Pubblico — Prof.ssa Laura Santoro)',
+    isMateriaLinguistica: false,
+    titolo: 'Il Sistema Solare e i Pianeti (da Archivio Pubblico)',
+    argomento: 'Astronomia di base',
+    origine: 'archivio_pubblico',
+    isBozza: true,
+    visibilita: 'tutte_classi_materia',
+    pubblico: false,
+    pubblicato: false,
+    isCompitoInClasse: false,
+    accumuloPuntiRipetizione: false,
+    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
+    dataPubblicazione: dataIsoGiorniFa(1),
+    domande: [
+      {
+        id: 'q-bozza-pub-sci-1',
+        materia: 'Scienze',
+        tipo: 'numerica',
+        testo: 'Quanti sono i pianeti principali del Sistema Solare?',
+        valoreNumerico: 8,
+        puntiMax: 10,
+        spiegazione: 'I pianeti principali sono 8: Mercurio, Venere, Terra, Marte, Giove, Saturno, Urano e Nettuno.',
+        tolleranzaOrtografica: false,
+      },
+      {
+        id: 'q-bozza-pub-sci-2',
+        materia: 'Scienze',
+        tipo: 'chiusa',
+        sottotipoChiusa: 'risposta_breve',
+        testo: 'Qual è il pianeta più vicino al Sole?',
+        rispostaAttesa: 'Mercurio',
+        puntiMax: 10,
+        spiegazione: 'Mercurio orbita più vicino al Sole rispetto a tutti gli altri pianeti.',
+        tolleranzaOrtografica: true,
+      },
+    ],
   },
 ];
 
@@ -1748,6 +2161,44 @@ function creaConsegneIniziali(): ConsegnaQuiz[] {
       punteggioMassimoTotale: 20,
       puntiAssegnati: 15,
     },
+    {
+      id: 'csg-marco-compito-1',
+      quizId: 'qz-scienze-compito-1',
+      materia: 'Scienze',
+      materiaId: 'scienze',
+      classeId: '2A',
+      studenteId: 'stu-marco',
+      studenteNome: 'Marco Rossi',
+      numeroTentativo: 1,
+      isRipasso: false,
+      conteggiaNelPercorso: false,
+      inviatoAlDocente: true,
+      dataInvio: dataIsoGiorniFa(1),
+      stato: 'inviato_in_attesa',
+      risposte: [
+        {
+          domandaId: 'quiz-scienze-3',
+          tipo: 'chiusa',
+          indiceSelezionato: 0,
+          esitoAutomatico: 'in_attesa_docente',
+          punteggioMax: 10,
+          statoValutazione: 'in_attesa_docente',
+          spiegazioneSbloccata: false,
+        },
+        {
+          domandaId: 'quiz-scienze-4',
+          tipo: 'aperta',
+          testoRisposta: 'Trasformano i resti in sostanze nutritive per il terreno.',
+          esitoAutomatico: 'in_attesa_docente',
+          punteggioMax: 10,
+          statoValutazione: 'in_attesa_docente',
+          spiegazioneSbloccata: false,
+        },
+      ],
+      punteggioAutoChiuse: 0,
+      punteggioMassimoTotale: 20,
+      puntiAssegnati: 0,
+    },
   ];
 }
 
@@ -1946,13 +2397,35 @@ const NOTIFICHE_INIZIALI: NotificaDidattica[] = [
     istitutoId: 'ist-salvemini',
     studenteRiferimento: 'Marco Rossi',
     studenteId: 'stu-marco',
+    studenteEmail: 'marco.rossi@salvemini.edu.it',
     materia: 'Scienze',
     materiaId: 'scienze',
     tipo: 'traguardo_raggiunto',
+    eventoFamiglia: 'nuovo_badge',
     titolo: 'Nuovo badge sbloccato da Marco Rossi',
     messaggio:
       'Marco ha ottenuto il badge "Costanza Settimanale" completando le attività di Scienze.',
     dataOra: 'Oggi, 09:42',
+    letta: false,
+  },
+  {
+    id: 'not-fam-com-pending',
+    destinatarioRuolo: 'famiglia',
+    istitutoId: 'ist-salvemini',
+    studenteRiferimento: 'Marco Rossi',
+    studenteId: 'stu-marco',
+    studenteEmail: 'marco.rossi@salvemini.edu.it',
+    docenteId: 'doc-1',
+    docenteNome: 'Prof.ssa Elena Bianchi',
+    destinatariFamiglia: ['Laura Rossi (Genitore)'],
+    classeId: '2A',
+    materia: 'Matematica',
+    materiaId: 'matematica',
+    tipo: 'suggerimento_ripasso',
+    titolo: 'Suggerimento di ripasso in Matematica',
+    messaggio:
+      'Consigliamo di rivedere insieme le frazioni equivalenti utilizzando la scheda visiva e la sintesi vocale prima del prossimo allenamento.',
+    dataOra: '27/12/2026, 09:15',
     letta: false,
   },
   {
@@ -1961,15 +2434,18 @@ const NOTIFICHE_INIZIALI: NotificaDidattica[] = [
     istitutoId: 'ist-salvemini',
     studenteRiferimento: 'Marco Rossi',
     studenteId: 'stu-marco',
+    studenteEmail: 'marco.rossi@salvemini.edu.it',
+    docenteId: 'doc-1',
+    docenteNome: 'Prof.ssa Elena Bianchi',
     materia: 'Matematica',
     materiaId: 'matematica',
     tipo: 'nuovo_materiale',
     titolo: 'Nuovo piano personalizzato pubblicato',
     messaggio:
       'La Prof.ssa Elena Bianchi ha condiviso lo schema passo-passo sulle equivalenze con il metro.',
-    dataOra: 'Ieri, 15:10',
+    dataOra: '26/12/2026, 15:10',
     letta: true,
-    presaVisioneDataOra: 'Ieri, 17:05',
+    presaVisioneDataOra: '26/12/2026, 17:05',
   },
   {
     id: 'not-3',
@@ -2137,8 +2613,11 @@ function aggiornaPuntiObiettivoClasse(
 
 function formattaSoluzioneDomanda(domanda: DomandaQuiz): string {
   if (domanda.tipo === 'chiusa') {
-    const idx = domanda.indiceCorretto ?? 0;
-    return domanda.opzioni?.[idx] ?? `Opzione ${idx + 1}`;
+    if (domanda.opzioni && domanda.opzioni.length > 0) {
+      const idx = domanda.indiceCorretto ?? 0;
+      return domanda.opzioni[idx] ?? `Opzione ${idx + 1}`;
+    }
+    return domanda.rispostaAttesa ?? '—';
   }
   if (domanda.tipo === 'numerica') {
     return typeof domanda.valoreNumerico === 'number'
@@ -2146,6 +2625,385 @@ function formattaSoluzioneDomanda(domanda: DomandaQuiz): string {
       : (domanda.rispostaAttesa ?? '');
   }
   return domanda.rispostaAttesa ?? 'Valutazione a cura del docente';
+}
+
+const LIKES_SEED_QUIZ: Record<string, number> = {
+  'qz-scienze-fotosintesi': 16,
+  'qz-scienze-ecosistemi': 22,
+  'qz-mate-frazioni': 11,
+  'qz-mate-equivalenze': 19,
+  'qz-italiano-grammatica': 13,
+  'qz-inglese-vocaboli': 15,
+  'qz-info-hardware': 14,
+  'qz-pub-panetti-mate-1': 27,
+  'qz-pub-duni-ita-1': 19,
+  'qz-pub-duni-storia-1': 24,
+  'qz-pub-fermi-sci-1': 31,
+  'qz-pub-galilei-ing-1': 17,
+};
+
+function normalizzaLikesQuiz(quiz: QuizDidattico): QuizDidattico {
+  const likesSeed = LIKES_SEED_QUIZ[quiz.id] ?? 0;
+  return {
+    ...quiz,
+    likes: typeof quiz.likes === 'number' ? quiz.likes : likesSeed,
+    piaciutiDaUtenti: Array.isArray(quiz.piaciutiDaUtenti)
+      ? quiz.piaciutiDaUtenti
+      : [],
+    piaciutoDaMe: Boolean(quiz.piaciutoDaMe),
+  };
+}
+
+function calcolaPuntiIndividualiDaConsegne(params: {
+  consegneQuiz: ConsegnaQuiz[];
+  quizDidattici: QuizDidattico[];
+  studenteId: string;
+  materia?: string;
+}): { puntiAttuali: number; quizCompletati: number } {
+  const materiaFiltroId = params.materia ? generaMateriaId(params.materia) : null;
+  const mappaCompiti = new Set(
+    params.quizDidattici.filter((q) => q.isCompitoInClasse).map((q) => q.id)
+  );
+  const consegne = params.consegneQuiz.filter((c) => {
+    if (c.studenteId !== params.studenteId) return false;
+    if (c.conteggiaNelPercorso === false || mappaCompiti.has(c.quizId)) return false;
+    if (!materiaFiltroId) return true;
+    return (c.materiaId ?? generaMateriaId(c.materia)) === materiaFiltroId;
+  });
+  return {
+    puntiAttuali: consegne.reduce((sum, c) => sum + c.puntiAssegnati, 0),
+    quizCompletati: new Set(consegne.map((c) => c.quizId)).size,
+  };
+}
+
+function calcolaPuntiCooperativiDaConsegne(params: {
+  consegneQuiz: ConsegnaQuiz[];
+  gruppiClasse: GruppoClasse[];
+  quizDidattici: QuizDidattico[];
+  istitutoId: string;
+  classe: string;
+  materia?: string;
+}): {
+  classe: string;
+  puntiAttuali: number;
+  numeroStudentiDsa: number;
+} | null {
+  const studentiDsa = ottieniListaStudentiDsaUnici(
+    params.gruppiClasse,
+    params.istitutoId,
+    params.classe
+  );
+  if (studentiDsa.length < 2) return null;
+
+  const classeUpper = params.classe.trim().toUpperCase();
+  const idsDsa = mappaNomiToIds(studentiDsa);
+  const nomiDsaNorm = new Set(studentiDsa.map((n) => normalizzaTesto(n)));
+  const materiaFiltroId = params.materia ? generaMateriaId(params.materia) : null;
+  const mappaCompiti = new Set(
+    params.quizDidattici.filter((q) => q.isCompitoInClasse).map((q) => q.id)
+  );
+  const quizIstituto = new Map(params.quizDidattici.map((q) => [q.id, q.istitutoId]));
+
+  const consegneClasse = params.consegneQuiz.filter((c) => {
+    if (c.conteggiaNelPercorso === false || mappaCompiti.has(c.quizId)) return false;
+    if ((c.classeId ?? '').toUpperCase() !== classeUpper) return false;
+    const istitutoConsegna = quizIstituto.get(c.quizId);
+    if (istitutoConsegna && istitutoConsegna !== params.istitutoId) return false;
+    const eDsa =
+      idsDsa.has(c.studenteId) || nomiDsaNorm.has(normalizzaTesto(c.studenteNome));
+    if (!eDsa) return false;
+    if (!materiaFiltroId) return true;
+    return (c.materiaId ?? generaMateriaId(c.materia)) === materiaFiltroId;
+  });
+
+  return {
+    classe: classeUpper,
+    puntiAttuali: consegneClasse.reduce((sum, c) => sum + c.puntiAssegnati, 0),
+    numeroStudentiDsa: studentiDsa.length,
+  };
+}
+
+function calcolaBadgeProfiloDaDati(params: {
+  consegneQuiz: ConsegnaQuiz[];
+  gruppiClasse: GruppoClasse[];
+  quizDidattici: QuizDidattico[];
+  studenteId: string;
+  istitutoId: string;
+  classe: string;
+  materia?: string;
+  soloMateria?: boolean;
+}): BadgeTraguardo[] {
+  const progressoInd = calcolaPuntiIndividualiDaConsegne({
+    consegneQuiz: params.consegneQuiz,
+    quizDidattici: params.quizDidattici,
+    studenteId: params.studenteId,
+  });
+  const puntiPer = (mat: string) =>
+    calcolaPuntiIndividualiDaConsegne({
+      consegneQuiz: params.consegneQuiz,
+      quizDidattici: params.quizDidattici,
+      studenteId: params.studenteId,
+      materia: mat,
+    }).puntiAttuali;
+
+  const badgeIndividuali: BadgeTraguardo[] = [
+    {
+      id: 'bdg-primo-quiz',
+      titolo: 'Primo Quiz Completato',
+      descrizione: 'Hai consegnato il tuo primo quiz sulla piattaforma.',
+      icona: '★',
+      ambito: 'individuale',
+      sogliaPunti: 10,
+      sbloccato: progressoInd.quizCompletati >= 1,
+    },
+    {
+      id: 'bdg-costanza-60',
+      titolo: 'Percorso Costante',
+      descrizione: 'Raggiungi 60 punti complessivi nei quiz svolti.',
+      icona: '◆',
+      ambito: 'individuale',
+      sogliaPunti: 60,
+      sbloccato: progressoInd.puntiAttuali >= 60,
+    },
+    {
+      id: 'bdg-scienze-18',
+      titolo: 'Esploratore di Scienze',
+      descrizione: 'Accumula almeno 18 punti nei quiz di Scienze.',
+      icona: '✦',
+      ambito: 'individuale',
+      sogliaPunti: 18,
+      materia: 'Scienze',
+      sbloccato: puntiPer('Scienze') >= 18,
+    },
+    {
+      id: 'bdg-mate-20',
+      titolo: 'Mente Logica',
+      descrizione: 'Accumula almeno 20 punti nei quiz di Matematica.',
+      icona: '▲',
+      ambito: 'individuale',
+      sogliaPunti: 20,
+      materia: 'Matematica',
+      sbloccato: puntiPer('Matematica') >= 20,
+    },
+    {
+      id: 'bdg-italiano-15',
+      titolo: 'Padronanza Linguistica',
+      descrizione: 'Accumula almeno 15 punti nei quiz di Italiano.',
+      icona: '●',
+      ambito: 'individuale',
+      sogliaPunti: 15,
+      materia: 'Italiano',
+      sbloccato: puntiPer('Italiano') >= 15,
+    },
+    {
+      id: 'bdg-inglese-10',
+      titolo: 'First Step English',
+      descrizione: 'Accumula almeno 10 punti nei quiz di Inglese.',
+      icona: '◎',
+      ambito: 'individuale',
+      sogliaPunti: 10,
+      materia: 'Inglese',
+      sbloccato: puntiPer('Inglese') >= 10,
+    },
+    {
+      id: 'bdg-info-10',
+      titolo: 'Esperto Digitale',
+      descrizione: 'Accumula almeno 10 punti nei quiz di Informatica.',
+      icona: '▣',
+      ambito: 'individuale',
+      sogliaPunti: 10,
+      materia: 'Informatica',
+      sbloccato: puntiPer('Informatica') >= 10,
+    },
+  ];
+
+  const progressoCoop = calcolaPuntiCooperativiDaConsegne({
+    consegneQuiz: params.consegneQuiz,
+    gruppiClasse: params.gruppiClasse,
+    quizDidattici: params.quizDidattici,
+    istitutoId: params.istitutoId,
+    classe: params.classe,
+  });
+
+  const badgeCooperativi: BadgeTraguardo[] = progressoCoop
+    ? [
+        {
+          id: `bdg-coop-50-${progressoCoop.classe}`,
+          titolo: 'Squadra Attiva',
+          descrizione: `Il gruppo classe ${progressoCoop.classe} ha raggiunto 50 punti cooperativi.`,
+          icona: '❖',
+          ambito: 'cooperativo',
+          sogliaPunti: 50,
+          classeId: progressoCoop.classe,
+          sbloccato: progressoCoop.puntiAttuali >= 50,
+        },
+        {
+          id: `bdg-coop-100-${progressoCoop.classe}`,
+          titolo: 'Forza di Classe',
+          descrizione: `Il gruppo classe ${progressoCoop.classe} ha superato i 100 punti insieme.`,
+          icona: '♛',
+          ambito: 'cooperativo',
+          sogliaPunti: 100,
+          classeId: progressoCoop.classe,
+          sbloccato: progressoCoop.puntiAttuali >= 100,
+        },
+        {
+          id: `bdg-coop-200-${progressoCoop.classe}`,
+          titolo: 'Obiettivo Condiviso',
+          descrizione: `Raggiungi 200 punti cooperativi nella classe ${progressoCoop.classe}.`,
+          icona: '✧',
+          ambito: 'cooperativo',
+          sogliaPunti: 200,
+          classeId: progressoCoop.classe,
+          sbloccato: progressoCoop.puntiAttuali >= 200,
+        },
+      ]
+    : [];
+
+  const tutti = [...badgeIndividuali, ...badgeCooperativi];
+  if (!params.materia) return tutti;
+
+  const filtroId = generaMateriaId(params.materia);
+  if (params.soloMateria) {
+    return tutti.filter(
+      (b) => Boolean(b.materia) && generaMateriaId(b.materia as string) === filtroId
+    );
+  }
+  return tutti.filter((b) => !b.materia || generaMateriaId(b.materia) === filtroId);
+}
+
+function rilevaTraguardiFamigliaDopoConsegne(params: {
+  prev: StatoDidattica;
+  consegneAggiornate: ConsegnaQuiz[];
+  studenteId: string;
+  studenteNome: string;
+  classeId: string;
+  materia: string;
+  istitutoId?: string;
+}): {
+  badgePerStudente: Record<string, string[]>;
+  percorsiQuizNotificati: string[];
+  notificheAggiunte: NotificaDidattica[];
+} {
+  const istitutoEff =
+    params.istitutoId ??
+    trovaIstitutoStudente(
+      params.prev.gruppiClasse,
+      normalizzaTesto(params.studenteNome),
+      params.materia
+    ) ??
+    'ist-salvemini';
+  const studenteNorm = normalizzaTesto(params.studenteNome);
+  const badgeAttuali = params.prev.badgePerStudente[studenteNorm] ?? [];
+  const badgeSet = new Set(badgeAttuali);
+
+  const calcolati = calcolaBadgeProfiloDaDati({
+    consegneQuiz: params.consegneAggiornate,
+    gruppiClasse: params.prev.gruppiClasse,
+    quizDidattici: params.prev.quizDidattici,
+    studenteId: params.studenteId,
+    istitutoId: istitutoEff,
+    classe: params.classeId,
+  });
+
+  const nuoviTitoli: Array<{ titolo: string; materia?: string; ambito: string }> = [];
+  for (const b of calcolati) {
+    if (b.sbloccato && !badgeSet.has(b.titolo)) {
+      badgeSet.add(b.titolo);
+      nuoviTitoli.push({ titolo: b.titolo, materia: b.materia, ambito: b.ambito });
+    }
+  }
+
+  const badgePerStudente =
+    nuoviTitoli.length > 0
+      ? {
+          ...params.prev.badgePerStudente,
+          [studenteNorm]: Array.from(badgeSet),
+        }
+      : params.prev.badgePerStudente;
+
+  const contattoStudente = trovaContattoStudentePerNome(params.studenteNome);
+  const dataOraNow = formattaDataOraCompleta();
+  const notificheAggiunte: NotificaDidattica[] = nuoviTitoli.map((nb) => ({
+    id: generaId('not-bdg'),
+    tipo: 'traguardo_raggiunto',
+    eventoFamiglia: 'nuovo_badge' as EventoAutomaticoFamiglia,
+    titolo: `Nuovo badge sbloccato da ${params.studenteNome}`,
+    messaggio: `${params.studenteNome} ha sbloccato il badge "${nb.titolo}"!`,
+    destinatarioRuolo: 'famiglia',
+    letta: false,
+    dataOra: dataOraNow,
+    istitutoId: istitutoEff,
+    studenteId: params.studenteId,
+    studenteEmail: contattoStudente?.email,
+    studenteRiferimento: params.studenteNome,
+    classeId: params.classeId,
+    materia: nb.materia ?? params.materia,
+    materiaId: generaMateriaId(nb.materia ?? params.materia),
+  }));
+
+  // Verifica completamento del percorso di quiz nella materia (tutti i quiz non-compito svolti)
+  const matId = generaMateriaId(params.materia);
+  const classeUpper = params.classeId.trim().toUpperCase();
+  const percorsoKey = `${params.studenteId}::${matId}`;
+  let percorsiQuizNotificati = params.prev.percorsiQuizNotificati;
+
+  if (!percorsiQuizNotificati.includes(percorsoKey)) {
+    const quizPercorso = params.prev.quizDidattici.filter((q) => {
+      if (q.isBozza || q.pubblicato === false || q.isCompitoInClasse) return false;
+      if ((q.materiaId ?? generaMateriaId(q.materia)) !== matId) return false;
+      if (q.visibilita === 'solo_archivio_pubblico') return false;
+      if (q.istitutoId && q.istitutoId !== istitutoEff) return false;
+      if (q.visibilita === 'piu_classi') {
+        return Boolean(q.classiDestinatarie?.some((c) => c.toUpperCase() === classeUpper));
+      }
+      if (q.visibilita === 'alunni_specifici' || q.visibilita === 'singolo_studente') {
+        return Boolean(
+          q.destinatariStudenti?.some((n) => normalizzaTesto(n) === studenteNorm) ||
+            (q.destinatarioSpecifica &&
+              normalizzaTesto(q.destinatarioSpecifica) === studenteNorm)
+        );
+      }
+      if (q.classeId && q.classeId.trim().toUpperCase() !== classeUpper) return false;
+      return true;
+    });
+
+    const idsConsegnati = new Set(
+      params.consegneAggiornate
+        .filter((c) => c.studenteId === params.studenteId)
+        .map((c) => c.quizId)
+    );
+
+    if (
+      quizPercorso.length > 0 &&
+      quizPercorso.every((q) => idsConsegnati.has(q.id))
+    ) {
+      percorsiQuizNotificati = [...percorsiQuizNotificati, percorsoKey];
+      notificheAggiunte.unshift({
+        id: generaId('not-percorso'),
+        tipo: 'traguardo_raggiunto',
+        eventoFamiglia: 'percorso_quiz' as EventoAutomaticoFamiglia,
+        titolo: `Percorso quiz completato in ${params.materia}`,
+        messaggio: `${params.studenteNome} ha completato tutti i quiz del percorso di ${params.materia}!`,
+        destinatarioRuolo: 'famiglia',
+        letta: false,
+        dataOra: dataOraNow,
+        istitutoId: istitutoEff,
+        studenteId: params.studenteId,
+        studenteEmail: contattoStudente?.email,
+        studenteRiferimento: params.studenteNome,
+        classeId: params.classeId,
+        materia: params.materia,
+        materiaId: matId,
+      });
+    }
+  }
+
+  return {
+    badgePerStudente,
+    percorsiQuizNotificati,
+    notificheAggiunte,
+  };
 }
 
 function creaStatoIniziale(): StatoDidattica {
@@ -2160,7 +3018,10 @@ function creaStatoIniziale(): StatoDidattica {
     materiali: MATERIALI_INIZIALI,
     consigliatiPerDocente: costruisciConsigliatiDaMateriali(MATERIALI_INIZIALI),
     domandeQuiz: DOMANDE_QUIZ_INIZIALI,
-    quizDidattici: [...QUIZ_DIDATTICI_INIZIALI, ...QUIZ_ARCHIVIO_PUBBLICO_EXT_INIZIALI],
+    quizDidattici: [
+      ...QUIZ_DIDATTICI_INIZIALI,
+      ...QUIZ_ARCHIVIO_PUBBLICO_EXT_INIZIALI,
+    ].map(normalizzaLikesQuiz),
     consegneQuiz: creaConsegneIniziali(),
     ripassiArchivioPubblico: {},
     tracciamentoErroriEsercizi: {},
@@ -2207,6 +3068,8 @@ function creaStatoIniziale(): StatoDidattica {
     stanzeChat: STANZE_CHAT_INIZIALI,
     messaggiChat: MESSAGGI_CHAT_INIZIALI,
     notifiche: NOTIFICHE_INIZIALI,
+    sessioniCompensativeNotificate: {},
+    percorsiQuizNotificati: [],
     cadenzaRiepilogo: 'settimanale',
   };
 }
@@ -2242,6 +3105,10 @@ function caricaStatoDidattica(): StatoDidattica {
                 ? gruppo.isLinguistica
                 : controllaMateriaLinguistica(gruppo.materia),
             studentiAbilitati: dsaAllineati,
+            partecipanti:
+              Array.isArray(gruppo.partecipanti) && gruppo.partecipanti.length > 0
+                ? gruppo.partecipanti
+                : costruisciPartecipantiDaNomi(dsaAllineati),
             studentiDsa: dsaAllineati,
           };
         })
@@ -2258,7 +3125,7 @@ function caricaStatoDidattica(): StatoDidattica {
         }))
       : base.stanzeChat;
 
-    const materialiSalvati = Array.isArray(parsed.materiali)
+    const materialiSalvatiBase = Array.isArray(parsed.materiali)
       ? (parsed.materiali as MaterialeDidattico[]).map((mat) => ({
           ...mat,
           autoreNome: normalizzaNomeDocenteDemo(mat.autoreNome) ?? mat.autoreNome,
@@ -2276,6 +3143,20 @@ function caricaStatoDidattica(): StatoDidattica {
         }))
       : base.materiali;
 
+    const idsMatEsistenti = new Set(materialiSalvatiBase.map((m) => m.id));
+    const nuoviSeedMaterialiIds = new Set([
+      'mat-bozza-archivio-vulcani',
+      'mat-pub-panetti-info',
+      'mat-pub-duni-ita',
+      'mat-pub-fermi-sci',
+    ]);
+    const materialiSalvati = [
+      ...materialiSalvatiBase,
+      ...MATERIALI_INIZIALI.filter(
+        (m) => nuoviSeedMaterialiIds.has(m.id) && !idsMatEsistenti.has(m.id)
+      ),
+    ];
+
     const consigliatiPerDocente: Record<string, string[]> = isRecord(
       parsed.consigliatiPerDocente
     )
@@ -2283,16 +3164,37 @@ function caricaStatoDidattica(): StatoDidattica {
       : costruisciConsigliatiDaMateriali(materialiSalvati);
 
     const quizSalvatiBase = Array.isArray(parsed.quizDidattici)
-      ? (parsed.quizDidattici as QuizDidattico[]).map((quiz) => ({
-          ...quiz,
-          docenteNome: normalizzaNomeDocenteDemo(quiz.docenteNome) ?? quiz.docenteNome,
-        }))
+      ? (parsed.quizDidattici as QuizDidattico[]).map((quiz) =>
+          normalizzaLikesQuiz({
+            ...quiz,
+            docenteNome: normalizzaNomeDocenteDemo(quiz.docenteNome) ?? quiz.docenteNome,
+          })
+        )
       : base.quizDidattici;
 
-    const haSeedArchivioEsterno = quizSalvatiBase.some((q) => q.id.startsWith('qz-pub-'));
-    const quizSalvati = haSeedArchivioEsterno
-      ? quizSalvatiBase
-      : [...quizSalvatiBase, ...QUIZ_ARCHIVIO_PUBBLICO_EXT_INIZIALI];
+    const idsQuizEsistenti = new Set(quizSalvatiBase.map((q) => q.id));
+    const quizDaAggiungere = [
+      ...QUIZ_DIDATTICI_INIZIALI.filter(
+        (q) =>
+          (q.id === 'qz-scienze-compito-1' ||
+            q.id === 'qz-bozza-scienze-vulcani' ||
+            q.id === 'qz-bozza-archivio-sistema-solare') &&
+          !idsQuizEsistenti.has(q.id)
+      ),
+      ...QUIZ_ARCHIVIO_PUBBLICO_EXT_INIZIALI.filter((q) => !idsQuizEsistenti.has(q.id)),
+    ].map(normalizzaLikesQuiz);
+    const quizSalvati = [...quizSalvatiBase, ...quizDaAggiungere];
+
+    const consegneSalvateBase = Array.isArray(parsed.consegneQuiz)
+      ? (parsed.consegneQuiz as ConsegnaQuiz[])
+      : base.consegneQuiz;
+    const idsConsegne = new Set(consegneSalvateBase.map((c) => c.id));
+    const consegneSalvate = [
+      ...consegneSalvateBase,
+      ...base.consegneQuiz.filter(
+        (c) => c.id === 'csg-marco-compito-1' && !idsConsegne.has(c.id)
+      ),
+    ];
 
     const messaggiSalvati = Array.isArray(parsed.messaggiChat)
       ? (parsed.messaggiChat as MessaggioChat[]).map((msg) => ({
@@ -2323,6 +3225,17 @@ function caricaStatoDidattica(): StatoDidattica {
         ? parsed.cadenzaRiepilogo
         : 'settimanale';
 
+    const notificheSalvatiBase = Array.isArray(parsed.notifiche)
+      ? (parsed.notifiche as NotificaDidattica[])
+      : base.notifiche;
+    const idsNotifiche = new Set(notificheSalvatiBase.map((n) => n.id));
+    const notificheMigrate = [
+      ...notificheSalvatiBase,
+      ...NOTIFICHE_INIZIALI.filter(
+        (n) => n.id === 'not-fam-com-pending' && !idsNotifiche.has(n.id)
+      ),
+    ];
+
     return {
       gruppiClasse: gruppiSalvati,
       materiali: materialiSalvati,
@@ -2331,9 +3244,7 @@ function caricaStatoDidattica(): StatoDidattica {
         ? (parsed.domandeQuiz as DomandaQuiz[])
         : base.domandeQuiz,
       quizDidattici: quizSalvati,
-      consegneQuiz: Array.isArray(parsed.consegneQuiz)
-        ? (parsed.consegneQuiz as ConsegnaQuiz[])
-        : base.consegneQuiz,
+      consegneQuiz: consegneSalvate,
       ripassiArchivioPubblico: isRecord(parsed.ripassiArchivioPubblico)
         ? (parsed.ripassiArchivioPubblico as Record<string, RipassoQuizArchivioPubblico>)
         : base.ripassiArchivioPubblico,
@@ -2386,9 +3297,13 @@ function caricaStatoDidattica(): StatoDidattica {
       obiettiviClasse: obiettiviSalvati,
       stanzeChat: stanzeSalvate,
       messaggiChat: messaggiSalvati,
-      notifiche: Array.isArray(parsed.notifiche)
-        ? (parsed.notifiche as NotificaDidattica[])
-        : base.notifiche,
+      notifiche: notificheMigrate,
+      sessioniCompensativeNotificate: isRecord(parsed.sessioniCompensativeNotificate)
+        ? (parsed.sessioniCompensativeNotificate as Record<string, number>)
+        : base.sessioniCompensativeNotificate,
+      percorsiQuizNotificati: Array.isArray(parsed.percorsiQuizNotificati)
+        ? (parsed.percorsiQuizNotificati as string[])
+        : base.percorsiQuizNotificati,
       cadenzaRiepilogo: cadenzaValida,
     };
   } catch {
@@ -2538,14 +3453,55 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     return controllaMateriaLinguistica(materia, stato.gruppiClasse);
   };
 
+  const studenteAppartieneAGruppo = (
+    gruppo: GruppoClasse,
+    studente?: { id?: string; nome?: string; email?: string }
+  ): boolean => {
+    if (!studente) return false;
+    const nomeNorm = studente.nome ? normalizzaTesto(studente.nome) : '';
+    const emailNorm = studente.email ? studente.email.trim().toLowerCase() : '';
+    if (
+      gruppo.partecipanti?.some(
+        (p) =>
+          (studente.id && p.id === studente.id) ||
+          (emailNorm && p.email.trim().toLowerCase() === emailNorm) ||
+          (nomeNorm && normalizzaTesto(p.nome) === nomeNorm)
+      )
+    ) {
+      return true;
+    }
+    if (
+      nomeNorm &&
+      gruppo.studentiAbilitati.some((n) => normalizzaTesto(n) === nomeNorm)
+    ) {
+      return true;
+    }
+    return false;
+  };
+
   const ottieniMaterieStudente = (params: {
     istitutoId: string;
     classe: string;
+    studenteId?: string;
+    studenteNome?: string;
+    studenteEmail?: string;
   }): VoceMateriaSidebar[] => {
     const classeUpper = params.classe.trim().toUpperCase();
-    const gruppiClasse = stato.gruppiClasse.filter(
-      (g) => g.istitutoId === params.istitutoId && g.nome.toUpperCase() === classeUpper
+    const haIdentita = Boolean(
+      params.studenteId || params.studenteNome || params.studenteEmail
     );
+    const gruppiClasse = stato.gruppiClasse.filter((g) => {
+      if (g.istitutoId !== params.istitutoId) return false;
+      if (g.nome.toUpperCase() === classeUpper) return true;
+      if (haIdentita) {
+        return studenteAppartieneAGruppo(g, {
+          id: params.studenteId,
+          nome: params.studenteNome,
+          email: params.studenteEmail,
+        });
+      }
+      return false;
+    });
 
     const mappa = new Map<string, VoceMateriaSidebar>();
     for (const gruppo of gruppiClasse) {
@@ -2555,7 +3511,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       const stanza = stato.stanzeChat.find(
         (s) =>
           s.istitutoId === params.istitutoId &&
-          s.classe.toUpperCase() === classeUpper &&
+          s.classe.toUpperCase() === gruppo.nome.toUpperCase() &&
           (s.materiaId ?? generaMateriaId(s.materia)) === matId
       );
 
@@ -2583,32 +3539,92 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     return contaStudentiDsaUnici(stato.gruppiClasse, istitutoId, classe) >= 2;
   };
 
-  const creaGruppoClasse = (istitutoId: string, nome: string, materia: string) => {
+  const creaNotificaAggiuntaClasse = (params: {
+    istitutoId: string;
+    gruppoNome: string;
+    materia: string;
+    docenteId?: string;
+    docenteNome: string;
+    partecipante: PartecipanteClasse;
+  }): NotificaDidattica => ({
+    id: generaId('not-cls'),
+    tipo: 'comunicazione',
+    titolo: `Aggiunto al gruppo classe ${params.gruppoNome}`,
+    messaggio: `Sei stato aggiunto da ${params.docenteNome} nel gruppo classe ${params.gruppoNome} (${params.materia}).`,
+    destinatarioRuolo: 'studente',
+    letta: false,
+    dataOra: formattaDataOraCorrente(),
+    istitutoId: params.istitutoId,
+    docenteId: params.docenteId,
+    studenteId: params.partecipante.id,
+    studenteEmail: params.partecipante.email,
+    studenteRiferimento: params.partecipante.nome,
+    classeId: params.gruppoNome,
+    materia: params.materia,
+    materiaId: generaMateriaId(params.materia),
+  });
+
+  const creaGruppoClasse = (
+    istitutoId: string,
+    nome: string,
+    materia: string,
+    opzioni?: {
+      docenteId?: string;
+      docenteNome?: string;
+      partecipanti?: PartecipanteClasse[];
+    }
+  ): GruppoClasse | null => {
     const nomePulito = nome.trim().toUpperCase();
     const materiaPulita = materia.trim();
-    if (!nomePulito || !materiaPulita) return;
+    if (!nomePulito || !materiaPulita) return null;
 
     const materiaId = generaMateriaId(materiaPulita);
+    const esisteGia = stato.gruppiClasse.some(
+      (g) =>
+        g.istitutoId === istitutoId &&
+        g.nome.toUpperCase() === nomePulito &&
+        generaMateriaId(g.materia) === materiaId
+    );
+    if (esisteGia) return null;
+
+    const partecipantiPuliti: PartecipanteClasse[] = [];
+    const emailViste = new Set<string>();
+    for (const p of opzioni?.partecipanti ?? []) {
+      const emailPulita = p.email.trim().toLowerCase();
+      if (!emailPulita || emailViste.has(emailPulita)) continue;
+      emailViste.add(emailPulita);
+      partecipantiPuliti.push({
+        id: p.id ?? generaIdStudenteDaEmail(emailPulita),
+        nome: p.nome.trim() || formattaNomeStudenteDaEmail(emailPulita),
+        email: emailPulita,
+      });
+    }
+
+    const nomiStudenti = partecipantiPuliti.map((p) => p.nome);
+    const docenteNomeEff = opzioni?.docenteNome ?? 'Docente';
+
+    const nuovoGruppo: GruppoClasse = {
+      id: generaId('grp'),
+      istitutoId,
+      nome: nomePulito,
+      materia: materiaPulita,
+      materiaId,
+      isLinguistica: controllaMateriaLinguistica(materiaPulita),
+      docenteId: opzioni?.docenteId,
+      docenteNome: opzioni?.docenteNome,
+      studentiAbilitati: nomiStudenti,
+      partecipanti: partecipantiPuliti,
+      studentiDsa: nomiStudenti,
+    };
 
     setStato((prev) => {
-      const esisteGia = prev.gruppiClasse.some(
+      const giaPresente = prev.gruppiClasse.some(
         (g) =>
           g.istitutoId === istitutoId &&
           g.nome.toUpperCase() === nomePulito &&
           generaMateriaId(g.materia) === materiaId
       );
-      if (esisteGia) return prev;
-
-      const nuovoGruppo: GruppoClasse = {
-        id: generaId('grp'),
-        istitutoId,
-        nome: nomePulito,
-        materia: materiaPulita,
-        materiaId,
-        isLinguistica: controllaMateriaLinguistica(materiaPulita),
-        studentiAbilitati: [],
-        studentiDsa: [],
-      };
+      if (giaPresente) return prev;
 
       const stanzaEsiste = prev.stanzeChat.some(
         (s) =>
@@ -2618,7 +3634,21 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       );
 
       const stanzeAggiornate = stanzaEsiste
-        ? prev.stanzeChat
+        ? prev.stanzeChat.map((s) =>
+            s.istitutoId === istitutoId &&
+            s.classe.toUpperCase() === nomePulito &&
+            generaMateriaId(s.materia) === materiaId
+              ? {
+                  ...s,
+                  docenteId: s.docenteId ?? opzioni?.docenteId,
+                  docenteNome: s.docenteNome ?? opzioni?.docenteNome,
+                  studentiAbilitati: unisciStudentiDsa(
+                    s.studentiAbilitati,
+                    nomiStudenti
+                  ),
+                }
+              : s
+          )
         : [
             ...prev.stanzeChat,
             {
@@ -2627,17 +3657,157 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
               classe: nomePulito,
               materia: materiaPulita,
               materiaId,
+              docenteId: opzioni?.docenteId,
+              docenteNome: opzioni?.docenteNome,
               nomeStanza: `Classe ${nomePulito} — ${materiaPulita}`,
-              studentiAbilitati: [],
+              studentiAbilitati: nomiStudenti,
             },
           ];
 
+      const gruppiAggiornati = [...prev.gruppiClasse, nuovoGruppo];
+      const obiettiviAggiornati = sincronizzaObiettivoClasse(
+        prev.obiettiviClasse,
+        gruppiAggiornati,
+        istitutoId,
+        nomePulito
+      );
+
+      const nuoveNotifiche = partecipantiPuliti.map((partecipante) =>
+        creaNotificaAggiuntaClasse({
+          istitutoId,
+          gruppoNome: nomePulito,
+          materia: materiaPulita,
+          docenteId: opzioni?.docenteId,
+          docenteNome: docenteNomeEff,
+          partecipante,
+        })
+      );
+
+      const nomiMappa = { ...prev.nomiStudentiTracciati };
+      for (const p of partecipantiPuliti) {
+        nomiMappa[normalizzaTesto(p.nome)] = p.nome;
+      }
+
       return {
         ...prev,
-        gruppiClasse: [...prev.gruppiClasse, nuovoGruppo],
+        gruppiClasse: gruppiAggiornati,
         stanzeChat: stanzeAggiornate,
+        obiettiviClasse: obiettiviAggiornati,
+        nomiStudentiTracciati: nomiMappa,
+        notifiche: [...nuoveNotifiche, ...prev.notifiche],
       };
     });
+
+    return nuovoGruppo;
+  };
+
+  const aggiungiPartecipanteEmailAClasse = (params: {
+    gruppoId: string;
+    email: string;
+    nome?: string;
+    docenteId?: string;
+    docenteNome?: string;
+  }): { ok: boolean; errore?: string; partecipante?: PartecipanteClasse } => {
+    const emailPulita = params.email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailPulita)) {
+      return { ok: false, errore: 'Inserisci un indirizzo e-mail istituzionale valido.' };
+    }
+
+    const target = stato.gruppiClasse.find((g) => g.id === params.gruppoId);
+    if (!target) {
+      return { ok: false, errore: 'Gruppo classe non trovato.' };
+    }
+
+    const giaPresente = target.partecipanti?.some(
+      (p) => p.email.trim().toLowerCase() === emailPulita
+    );
+    if (giaPresente) {
+      return { ok: false, errore: 'Questo studente è già iscritto al gruppo classe.' };
+    }
+
+    const partecipante: PartecipanteClasse = {
+      id: generaIdStudenteDaEmail(emailPulita),
+      nome: params.nome?.trim() || formattaNomeStudenteDaEmail(emailPulita),
+      email: emailPulita,
+    };
+
+    const docenteNomeEff = params.docenteNome ?? target.docenteNome ?? 'Docente';
+    const targetMateriaNorm = normalizzaTesto(target.materia);
+    const studenteNorm = normalizzaTesto(partecipante.nome);
+
+    setStato((prev) => {
+      const gruppiAggiornati = prev.gruppiClasse.map((gruppo) => {
+        if (gruppo.id !== params.gruppoId) return gruppo;
+        const partecipantiAttuali = gruppo.partecipanti ?? [];
+        const giaEmail = partecipantiAttuali.some(
+          (p) => p.email.trim().toLowerCase() === emailPulita
+        );
+        const listaDsaAttuale = unisciStudentiDsa(
+          gruppo.studentiAbilitati,
+          gruppo.studentiDsa
+        );
+        const giaNome = listaDsaAttuale.some(
+          (n) => normalizzaTesto(n) === studenteNorm
+        );
+
+        return {
+          ...gruppo,
+          partecipanti: giaEmail
+            ? partecipantiAttuali
+            : [...partecipantiAttuali, partecipante],
+          studentiAbilitati: giaNome
+            ? gruppo.studentiAbilitati
+            : [...gruppo.studentiAbilitati, partecipante.nome],
+          studentiDsa: giaNome ? listaDsaAttuale : [...listaDsaAttuale, partecipante.nome],
+        };
+      });
+
+      const stanzeAggiornate = prev.stanzeChat.map((stanza) => {
+        const corrisponde =
+          stanza.istitutoId === target.istitutoId &&
+          stanza.classe.toUpperCase() === target.nome.toUpperCase() &&
+          normalizzaTesto(stanza.materia) === targetMateriaNorm;
+        if (!corrisponde) return stanza;
+        const giaPresenteStanza = stanza.studentiAbilitati.some(
+          (n) => normalizzaTesto(n) === studenteNorm
+        );
+        if (giaPresenteStanza) return stanza;
+        return {
+          ...stanza,
+          studentiAbilitati: [...stanza.studentiAbilitati, partecipante.nome],
+        };
+      });
+
+      const obiettiviAggiornati = sincronizzaObiettivoClasse(
+        prev.obiettiviClasse,
+        gruppiAggiornati,
+        target.istitutoId,
+        target.nome
+      );
+
+      const notificaStudente = creaNotificaAggiuntaClasse({
+        istitutoId: target.istitutoId,
+        gruppoNome: target.nome,
+        materia: target.materia,
+        docenteId: params.docenteId ?? target.docenteId,
+        docenteNome: docenteNomeEff,
+        partecipante,
+      });
+
+      return {
+        ...prev,
+        gruppiClasse: gruppiAggiornati,
+        stanzeChat: stanzeAggiornate,
+        obiettiviClasse: obiettiviAggiornati,
+        nomiStudentiTracciati: {
+          ...prev.nomiStudentiTracciati,
+          [studenteNorm]: partecipante.nome,
+        },
+        notifiche: [notificaStudente, ...prev.notifiche],
+      };
+    });
+
+    return { ok: true, partecipante };
   };
 
   const eliminaGruppoClasse = (gruppoId: string) => {
@@ -2668,8 +3838,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
 
   const aggiungiStudenteAClasse = (
     gruppoId: string,
-    nomeStudente: string,
-    _isDsa = true
+    nomeStudente: string
   ) => {
     const studentePulito = nomeStudente.trim();
     if (!studentePulito) return;
@@ -2680,8 +3849,15 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       if (!target) return prev;
 
       const targetMateriaNorm = normalizzaTesto(target.materia);
+      const contatto = trovaContattoStudentePerNome(studentePulito);
+      const nuovoPartecipante: PartecipanteClasse = contatto
+        ? { id: contatto.id, nome: contatto.nome, email: contatto.email }
+        : {
+            id: `stu-${studenteNorm.replace(/\s+/g, '-')}`,
+            nome: studentePulito,
+            email: `${studenteNorm.replace(/\s+/g, '.')}@salvemini.edu.it`,
+          };
 
-      // La piattaforma è riservata esclusivamente agli studenti DSA
       const gruppiAggiornati = prev.gruppiClasse.map((gruppo) => {
         if (gruppo.id !== gruppoId) return gruppo;
 
@@ -2695,12 +3871,19 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         const giaDsa = listaDsaAttuale.some(
           (nome) => normalizzaTesto(nome) === studenteNorm
         );
+        const partecipantiAttuali = gruppo.partecipanti ?? [];
+        const giaPart = partecipantiAttuali.some(
+          (p) => normalizzaTesto(p.nome) === studenteNorm
+        );
 
         return {
           ...gruppo,
           studentiAbilitati: giaAbilitato
             ? gruppo.studentiAbilitati
             : [...gruppo.studentiAbilitati, studentePulito],
+          partecipanti: giaPart
+            ? partecipantiAttuali
+            : [...partecipantiAttuali, nuovoPartecipante],
           studentiDsa: giaDsa ? listaDsaAttuale : [...listaDsaAttuale, studentePulito],
         };
       });
@@ -2760,6 +3943,9 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
           studentiAbilitati: gruppo.studentiAbilitati.filter(
             (nome) => normalizzaTesto(nome) !== studenteNorm
           ),
+          partecipanti: (gruppo.partecipanti ?? []).filter(
+            (p) => normalizzaTesto(p.nome) !== studenteNorm
+          ),
           studentiDsa: (gruppo.studentiDsa ?? []).filter(
             (nome) => normalizzaTesto(nome) !== studenteNorm
           ),
@@ -2788,11 +3974,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const impostaStudenteDsa = (
-    gruppoId: string,
-    nomeStudente: string,
-    _isDsa: boolean
-  ) => {
+  const impostaStudenteDsa = (gruppoId: string, nomeStudente: string) => {
     // Mantenuto per compatibilità: tutti gli studenti presenti su LumEdu sono sempre DSA
     const studentePulito = nomeStudente.trim();
     const studenteNorm = normalizzaTesto(studentePulito);
@@ -2887,6 +4069,146 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     return frasi.join(' ');
   };
 
+  const corrispondeStudenteTarget = (
+    item: {
+      destinatarioSpecifica?: string;
+      destinatariStudenti?: string[];
+      destinatariStudentiIds?: string[];
+    },
+    studente: { id?: string; nome?: string; email?: string }
+  ): boolean => {
+    if (
+      studente.id &&
+      item.destinatariStudentiIds?.includes(studente.id)
+    ) {
+      return true;
+    }
+    const nomeNorm = studente.nome ? normalizzaTesto(studente.nome) : '';
+    if (!nomeNorm) return false;
+    if (
+      item.destinatariStudenti?.some((n) => normalizzaTesto(n) === nomeNorm)
+    ) {
+      return true;
+    }
+    if (
+      item.destinatarioSpecifica &&
+      normalizzaTesto(item.destinatarioSpecifica) === nomeNorm
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const trovaGruppiStudenteInIstituto = (
+    istitutoId: string,
+    studenteId?: string,
+    studenteNome?: string,
+    studenteEmail?: string
+  ): Set<string> => {
+    const classi = new Set<string>();
+    for (const g of stato.gruppiClasse) {
+      if (g.istitutoId !== istitutoId) continue;
+      if (
+        studenteAppartieneAGruppo(g, {
+          id: studenteId,
+          nome: studenteNome,
+          email: studenteEmail,
+        })
+      ) {
+        classi.add(g.nome.toUpperCase());
+      }
+    }
+    return classi;
+  };
+
+  const trovaRifStudente = (
+    gruppi: GruppoClasse[],
+    nomeStudente: string,
+    idEsplicito?: string
+  ): { id?: string; email?: string } => {
+    const nomeNorm = normalizzaTesto(nomeStudente);
+    for (const g of gruppi) {
+      const pMatch = g.partecipanti?.find(
+        (p) =>
+          (idEsplicito && p.id === idEsplicito) ||
+          normalizzaTesto(p.nome) === nomeNorm
+      );
+      if (pMatch) {
+        return {
+          id: pMatch.id ?? generaIdStudenteDaEmail(pMatch.email),
+          email: pMatch.email,
+        };
+      }
+    }
+    const seedMatch = trovaContattoStudentePerNome(nomeStudente);
+    if (seedMatch) return { id: seedMatch.id, email: seedMatch.email };
+    return { id: idEsplicito };
+  };
+
+  const creaNotifichePubblicazioneMateriale = (params: {
+    istitutoId: string;
+    autoreNome: string;
+    materia: string;
+    titolo: string;
+    visibilita: LivelloVisibilitaMateriale;
+    destinatariStudenti?: string[];
+    destinatariStudentiIds?: string[];
+    destinatarioSpecifica?: string;
+    gruppi?: GruppoClasse[];
+  }): NotificaDidattica[] => {
+    if (params.visibilita === 'solo_archivio_pubblico') return [];
+    const destinatari =
+      params.visibilita === 'alunni_specifici'
+        ? (params.destinatariStudenti ?? [])
+        : params.visibilita === 'singolo_studente' && params.destinatarioSpecifica
+          ? [params.destinatarioSpecifica]
+          : [];
+
+    const gruppiRif = params.gruppi ?? stato.gruppiClasse;
+
+    return destinatari.flatMap((nomeDest, idx): NotificaDidattica[] => {
+      const pulito = nomeDest.trim();
+      if (!pulito) return [];
+      const rif = trovaRifStudente(
+        gruppiRif,
+        pulito,
+        params.destinatariStudentiIds?.[idx]
+      );
+      return [
+        {
+          id: generaId('not-mat-stu'),
+          tipo: 'nuovo_materiale',
+          titolo: `Nuovo materiale di ${params.materia}`,
+          messaggio: `${params.autoreNome} ha condiviso privatamente "${params.titolo}" con te.`,
+          destinatarioRuolo: 'studente',
+          letta: false,
+          dataOra: formattaDataOraCorrente(),
+          istitutoId: params.istitutoId,
+          studenteId: rif.id,
+          studenteEmail: rif.email,
+          studenteRiferimento: pulito,
+          materia: params.materia,
+          materiaId: generaMateriaId(params.materia),
+        },
+        {
+          id: generaId('not-mat-fam'),
+          tipo: 'nuovo_materiale',
+          titolo: 'Nuovo piano didattico personalizzato',
+          messaggio: `${params.autoreNome} ha pubblicato "${params.titolo}" per ${pulito}.`,
+          destinatarioRuolo: 'famiglia',
+          letta: false,
+          dataOra: formattaDataOraCorrente(),
+          istitutoId: params.istitutoId,
+          studenteId: rif.id,
+          studenteEmail: rif.email,
+          studenteRiferimento: pulito,
+          materia: params.materia,
+          materiaId: generaMateriaId(params.materia),
+        },
+      ];
+    });
+  };
+
   const pubblicaMateriale = (dati: NuovoMaterialeInput) => {
     const titoloPulito = dati.titolo.trim();
     const contenutoPulito = dati.contenuto.trim();
@@ -2898,6 +4220,16 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         : estraiParoleChiaveIA(contenutoPulito);
 
     const salvatoComeBozza = Boolean(dati.isBozza);
+    const classiDest = dati.classiDestinatarie?.map((c) => c.trim().toUpperCase()).filter(Boolean);
+    const studentiDest = dati.destinatariStudenti?.map((s) => s.trim()).filter(Boolean);
+    const destinatarioSingolo =
+      dati.visibilita === 'singola_classe' || dati.visibilita === 'singolo_studente'
+        ? dati.destinatarioSpecifica?.trim() || undefined
+        : classiDest && classiDest.length > 0
+          ? classiDest.join(', ')
+          : studentiDest && studentiDest.length > 0
+            ? studentiDest.join(', ')
+            : undefined;
 
     const nuovoMateriale: MaterialeDidattico = {
       id: generaId('mat'),
@@ -2906,18 +4238,24 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       autoreNome: dati.autoreNome,
       materia: dati.materia,
       materiaId: dati.materiaId ?? generaMateriaId(dati.materia),
-      classeId: dati.classeId,
+      classeId:
+        dati.classeId?.trim().toUpperCase() ??
+        (dati.visibilita === 'singola_classe' ? destinatarioSingolo?.toUpperCase() : undefined),
       origine: dati.origine ?? 'docente',
       titolo: titoloPulito,
       contenuto: contenutoPulito,
       contenutoSemplificato: dati.contenutoSemplificato?.trim() || undefined,
       paroleChiave: paroleChiaveFinali,
       visibilita: dati.visibilita,
-      destinatarioSpecifica:
-        dati.visibilita === 'tutte_classi_materia'
-          ? undefined
-          : dati.destinatarioSpecifica?.trim() || undefined,
-      pubblico: salvatoComeBozza ? false : dati.pubblico,
+      destinatarioSpecifica: destinatarioSingolo,
+      classiDestinatarie: classiDest,
+      destinatariStudenti: studentiDest,
+      destinatariStudentiIds: dati.destinatariStudentiIds,
+      pubblico: salvatoComeBozza
+        ? false
+        : dati.visibilita === 'solo_archivio_pubblico'
+          ? true
+          : dati.pubblico,
       isBozza: salvatoComeBozza,
       dataAggiornamento: formattaDataOraCorrente(),
       consigliatoDalDocente: false,
@@ -2926,9 +4264,26 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       piaciutiDaUtenti: [],
     };
 
+    const notificheNuove = salvatoComeBozza
+      ? []
+      : creaNotifichePubblicazioneMateriale({
+          istitutoId: dati.istitutoId,
+          autoreNome: dati.autoreNome,
+          materia: dati.materia,
+          titolo: titoloPulito,
+          visibilita: dati.visibilita,
+          destinatariStudenti: studentiDest,
+          destinatariStudentiIds: dati.destinatariStudentiIds,
+          destinatarioSpecifica: destinatarioSingolo,
+        });
+
     setStato((prev) => ({
       ...prev,
       materiali: [nuovoMateriale, ...prev.materiali],
+      notifiche:
+        notificheNuove.length > 0
+          ? [...notificheNuove, ...prev.notifiche]
+          : prev.notifiche,
     }));
   };
 
@@ -2936,42 +4291,96 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     materialeId: string,
     modifiche: ModificaMaterialeInput
   ) => {
-    setStato((prev) => ({
-      ...prev,
-      materiali: prev.materiali.map((mat) => {
+    setStato((prev) => {
+      let notificheNuove: NotificaDidattica[] = [];
+
+      const materialiAggiornati = prev.materiali.map((mat) => {
         if (mat.id !== materialeId) return mat;
         const nextBozza = modifiche.isBozza ?? mat.isBozza ?? false;
-        const nextPubblico = nextBozza ? false : (modifiche.pubblico ?? mat.pubblico);
         const nextVisibilita = modifiche.visibilita ?? mat.visibilita;
+        const nextPubblico = nextBozza
+          ? false
+          : nextVisibilita === 'solo_archivio_pubblico'
+            ? true
+            : (modifiche.pubblico ?? mat.pubblico);
         const nextMateria = modifiche.materia ?? mat.materia;
+        const nextClassi =
+          modifiche.classiDestinatarie !== undefined
+            ? modifiche.classiDestinatarie.map((c) => c.trim().toUpperCase()).filter(Boolean)
+            : mat.classiDestinatarie;
+        const nextStudenti =
+          modifiche.destinatariStudenti !== undefined
+            ? modifiche.destinatariStudenti.map((s) => s.trim()).filter(Boolean)
+            : mat.destinatariStudenti;
         const nextDestinatario =
-          nextVisibilita === 'tutte_classi_materia'
+          nextVisibilita === 'tutte_classi_materia' ||
+          nextVisibilita === 'solo_archivio_pubblico'
             ? undefined
             : modifiche.destinatarioSpecifica !== undefined
               ? modifiche.destinatarioSpecifica.trim() || undefined
               : mat.destinatarioSpecifica;
+        const nextClasseId =
+          nextVisibilita === 'singola_classe'
+            ? (nextDestinatario?.toUpperCase() ?? mat.classeId)
+            : mat.classeId;
+        const nextConsigliato =
+          mat.origine === 'archivio_pubblico' &&
+          !nextBozza &&
+          nextVisibilita !== 'solo_archivio_pubblico'
+            ? true
+            : mat.consigliatoDalDocente;
+
+        const titoloFinale =
+          modifiche.titolo !== undefined
+            ? modifiche.titolo.trim() || mat.titolo
+            : mat.titolo;
+
+        if (mat.isBozza && !nextBozza) {
+          notificheNuove = creaNotifichePubblicazioneMateriale({
+            istitutoId: mat.istitutoId,
+            autoreNome: mat.autoreNome,
+            materia: nextMateria,
+            titolo: titoloFinale,
+            visibilita: nextVisibilita,
+            destinatariStudenti: nextStudenti,
+            destinatariStudentiIds:
+              modifiche.destinatariStudentiIds ?? mat.destinatariStudentiIds,
+            destinatarioSpecifica: nextDestinatario,
+            gruppi: prev.gruppiClasse,
+          });
+        }
 
         return {
           ...mat,
           ...modifiche,
           materia: nextMateria,
           materiaId: generaMateriaId(nextMateria),
-          titolo:
-            modifiche.titolo !== undefined
-              ? modifiche.titolo.trim() || mat.titolo
-              : mat.titolo,
+          titolo: titoloFinale,
           contenuto:
             modifiche.contenuto !== undefined
               ? modifiche.contenuto.trim() || mat.contenuto
               : mat.contenuto,
+          classeId: nextClasseId,
           visibilita: nextVisibilita,
           destinatarioSpecifica: nextDestinatario,
+          classiDestinatarie: nextClassi,
+          destinatariStudenti: nextStudenti,
           isBozza: nextBozza,
           pubblico: nextPubblico,
+          consigliatoDalDocente: nextConsigliato,
           dataAggiornamento: formattaDataOraCorrente(),
         };
-      }),
-    }));
+      });
+
+      return {
+        ...prev,
+        materiali: materialiAggiornati,
+        notifiche:
+          notificheNuove.length > 0
+            ? [...notificheNuove, ...prev.notifiche]
+            : prev.notifiche,
+      };
+    });
   };
 
   const pubblicaDaArchivioPersonale = (
@@ -2979,26 +4388,78 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     opzioni?: {
       visibilita?: LivelloVisibilitaMateriale;
       destinatarioSpecifica?: string;
+      classiDestinatarie?: string[];
+      destinatariStudenti?: string[];
+      destinatariStudentiIds?: string[];
       pubblico?: boolean;
+      notificaInfo?: { docenteNome: string; istitutoId: string };
     }
   ) => {
+    const targetMat = stato.materiali.find((m) => m.id === materialeId);
+    if (!targetMat) return;
+    const visibilitaFinale = opzioni?.visibilita ?? targetMat.visibilita;
+    const classiFinali =
+      opzioni?.classiDestinatarie?.map((c) => c.trim().toUpperCase()).filter(Boolean) ??
+      targetMat.classiDestinatarie;
+    const studentiFinali =
+      opzioni?.destinatariStudenti?.map((s) => s.trim()).filter(Boolean) ??
+      targetMat.destinatariStudenti;
+    const destSpecifica =
+      visibilitaFinale === 'tutte_classi_materia' ||
+      visibilitaFinale === 'solo_archivio_pubblico'
+        ? undefined
+        : (opzioni?.destinatarioSpecifica?.trim() ??
+          (classiFinali && classiFinali.length > 0
+            ? classiFinali.join(', ')
+            : studentiFinali && studentiFinali.length > 0
+              ? studentiFinali.join(', ')
+              : targetMat.destinatarioSpecifica));
+
+    const notificheNuove = creaNotifichePubblicazioneMateriale({
+      istitutoId: opzioni?.notificaInfo?.istitutoId ?? targetMat.istitutoId,
+      autoreNome: opzioni?.notificaInfo?.docenteNome ?? targetMat.autoreNome,
+      materia: targetMat.materia,
+      titolo: targetMat.titolo,
+      visibilita: visibilitaFinale,
+      destinatariStudenti: studentiFinali,
+      destinatariStudentiIds:
+        opzioni?.destinatariStudentiIds ?? targetMat.destinatariStudentiIds,
+      destinatarioSpecifica: destSpecifica,
+    });
+
     setStato((prev) => ({
       ...prev,
       materiali: prev.materiali.map((mat) => {
         if (mat.id !== materialeId) return mat;
-        const visibilitaFinale = opzioni?.visibilita ?? mat.visibilita;
         return {
           ...mat,
           isBozza: false,
           visibilita: visibilitaFinale,
-          destinatarioSpecifica:
-            visibilitaFinale === 'tutte_classi_materia'
-              ? undefined
-              : (opzioni?.destinatarioSpecifica?.trim() ?? mat.destinatarioSpecifica),
-          pubblico: opzioni?.pubblico ?? mat.pubblico,
+          destinatarioSpecifica: destSpecifica,
+          classiDestinatarie: classiFinali,
+          destinatariStudenti: studentiFinali,
+          destinatariStudentiIds:
+            opzioni?.destinatariStudentiIds ?? mat.destinatariStudentiIds,
+          classeId:
+            visibilitaFinale === 'singola_classe'
+              ? destSpecifica?.toUpperCase()
+              : mat.classeId,
+          pubblico:
+            visibilitaFinale === 'solo_archivio_pubblico'
+              ? true
+              : (opzioni?.pubblico ?? mat.pubblico),
+          consigliatoDalDocente:
+            mat.origine === 'archivio_pubblico' &&
+            visibilitaFinale !== 'solo_archivio_pubblico'
+              ? true
+              : mat.consigliatoDalDocente,
           dataAggiornamento: formattaDataOraCorrente(),
         };
       }),
+      notifiche:
+        notificheNuove.length > 0
+          ? [...notificheNuove, ...prev.notifiche]
+          : prev.notifiche,
     }));
   };
 
@@ -3015,36 +4476,16 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
   };
 
   const attivaLikeMateriale = (materialeId: string, utenteId?: string) => {
-    const idPulito = utenteId?.trim();
-
     setStato((prev) => ({
       ...prev,
-      materiali: prev.materiali.map((mat) => {
-        if (mat.id !== materialeId) return mat;
+      materiali: applicaToggleLike(prev.materiali, materialeId, utenteId),
+    }));
+  };
 
-        if (idPulito) {
-          const listaAttuale = mat.piaciutiDaUtenti ?? [];
-          const giaPiaciuto = listaAttuale.includes(idPulito);
-          const prossimaLista = giaPiaciuto
-            ? listaAttuale.filter((id) => id !== idPulito)
-            : [...listaAttuale, idPulito];
-
-          return {
-            ...mat,
-            piaciutiDaUtenti: prossimaLista,
-            piaciutoDaMe:
-              idPulito === ID_STUDENTE_DEFAULT ? !giaPiaciuto : mat.piaciutoDaMe,
-            likes: giaPiaciuto ? Math.max(0, mat.likes - 1) : mat.likes + 1,
-          };
-        }
-
-        const nuovoStato = !mat.piaciutoDaMe;
-        return {
-          ...mat,
-          piaciutoDaMe: nuovoStato,
-          likes: nuovoStato ? mat.likes + 1 : Math.max(0, mat.likes - 1),
-        };
-      }),
+  const attivaLikeQuiz = (quizId: string, utenteId?: string) => {
+    setStato((prev) => ({
+      ...prev,
+      quizDidattici: applicaToggleLike(prev.quizDidattici, quizId, utenteId),
     }));
   };
 
@@ -3132,46 +4573,320 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     classe: string;
     materia: string;
     studenteNome: string;
+    studenteId?: string;
+    studenteEmail?: string;
   }): MaterialeDidattico[] => {
     const materiaIdTarget = generaMateriaId(params.materia);
     const classeUpper = params.classe.trim().toUpperCase();
-    const studenteNorm = normalizzaTesto(params.studenteNome);
+    const classiStudente = trovaGruppiStudenteInIstituto(
+      params.istitutoId,
+      params.studenteId,
+      params.studenteNome,
+      params.studenteEmail
+    );
+    classiStudente.add(classeUpper);
 
-    const gruppo = stato.gruppiClasse.find(
+    const gruppiMateria = stato.gruppiClasse.filter(
       (g) =>
         g.istitutoId === params.istitutoId &&
-        g.nome.toUpperCase() === classeUpper &&
+        classiStudente.has(g.nome.toUpperCase()) &&
         (g.materiaId ?? generaMateriaId(g.materia)) === materiaIdTarget
     );
-    const docenteGruppoId = gruppo?.docenteId;
+    const docenteIds = new Set(
+      gruppiMateria.map((g) => g.docenteId).filter(Boolean) as string[]
+    );
+
+    const studenteInfo = {
+      id: params.studenteId,
+      nome: params.studenteNome,
+      email: params.studenteEmail,
+    };
 
     return stato.materiali.filter((mat) => {
       if (mat.isBozza) return false;
       const matMateriaId = mat.materiaId ?? generaMateriaId(mat.materia);
       if (matMateriaId !== materiaIdTarget) return false;
 
-      const origine = mat.origine ?? 'docente';
-
-      // Materiali dell'archivio pubblico: visibili SOLO se consigliati dal docente della materia/classe
-      if (origine === 'archivio_pubblico') {
-        if (!docenteGruppoId) return mat.consigliatoDalDocente;
-        const listaDocenti = stato.consigliatiPerDocente[mat.id];
-        if (Array.isArray(listaDocenti)) {
-          return listaDocenti.includes(docenteGruppoId);
+      if (mat.visibilita === 'solo_archivio_pubblico') {
+        const adozione = mat.adottatoPerClassi?.find(
+          (a) =>
+            !a.isBozza &&
+            a.istitutoId === params.istitutoId &&
+            classiStudente.has(a.classeId.toUpperCase()) &&
+            (docenteIds.size === 0 || docenteIds.has(a.docenteId))
+        );
+        if (!adozione) return false;
+        if (adozione.destinatariStudenti && adozione.destinatariStudenti.length > 0) {
+          return corrispondeStudenteTarget(
+            { destinatariStudenti: adozione.destinatariStudenti },
+            studenteInfo
+          );
         }
-        return mat.consigliatoDalDocente && mat.consigliatoDaDocenteId === docenteGruppoId;
+        return true;
       }
 
-      // Materiali propri: stesso istituto e stesso docente della materia/classe
-      if (mat.istitutoId !== params.istitutoId) return false;
-      if (docenteGruppoId && mat.autoreId !== docenteGruppoId) return false;
+      const origine = mat.origine ?? 'docente';
 
+      if (origine === 'archivio_pubblico') {
+        const adozione = mat.adottatoPerClassi?.find(
+          (a) =>
+            !a.isBozza &&
+            a.istitutoId === params.istitutoId &&
+            classiStudente.has(a.classeId.toUpperCase()) &&
+            (docenteIds.size === 0 || docenteIds.has(a.docenteId))
+        );
+        if (adozione) {
+          if (adozione.destinatariStudenti && adozione.destinatariStudenti.length > 0) {
+            return corrispondeStudenteTarget(
+              { destinatariStudenti: adozione.destinatariStudenti },
+              studenteInfo
+            );
+          }
+          return true;
+        }
+
+        if (mat.istitutoId === params.istitutoId && docenteIds.has(mat.autoreId)) {
+          if (mat.visibilita === 'tutte_classi_materia') return true;
+          if (mat.visibilita === 'singola_classe') {
+            return classiStudente.has(
+              (mat.destinatarioSpecifica ?? mat.classeId ?? '').toUpperCase()
+            );
+          }
+          if (mat.visibilita === 'piu_classi') {
+            return Boolean(
+              mat.classiDestinatarie?.some((c) => classiStudente.has(c.toUpperCase()))
+            );
+          }
+          return corrispondeStudenteTarget(mat, studenteInfo);
+        }
+
+        if (docenteIds.size === 0) return mat.consigliatoDalDocente;
+        const listaDocenti = stato.consigliatiPerDocente[mat.id];
+        if (Array.isArray(listaDocenti)) {
+          return listaDocenti.some((id) => docenteIds.has(id));
+        }
+        return (
+          mat.consigliatoDalDocente &&
+          Boolean(mat.consigliatoDaDocenteId && docenteIds.has(mat.consigliatoDaDocenteId))
+        );
+      }
+
+      if (mat.istitutoId !== params.istitutoId) return false;
+      if (docenteIds.size > 0 && !docenteIds.has(mat.autoreId)) return false;
+
+      if (mat.visibilita === 'tutte_classi_materia') return true;
+      if (mat.visibilita === 'singola_classe') {
+        return classiStudente.has(
+          (mat.destinatarioSpecifica ?? mat.classeId ?? '').toUpperCase()
+        );
+      }
+      if (mat.visibilita === 'piu_classi') {
+        return Boolean(
+          mat.classiDestinatarie?.some((c) => classiStudente.has(c.toUpperCase()))
+        );
+      }
+      return corrispondeStudenteTarget(mat, studenteInfo);
+    });
+  };
+
+  const ottieniMaterialiClasseDocente = (params: {
+    istitutoId: string;
+    classeId: string;
+    materia: string;
+    docenteId: string;
+  }): MaterialeDidattico[] => {
+    const classeUpper = params.classeId.trim().toUpperCase();
+    const matIdTarget = generaMateriaId(params.materia);
+    const gruppo = stato.gruppiClasse.find(
+      (g) =>
+        g.istitutoId === params.istitutoId &&
+        g.nome.toUpperCase() === classeUpper &&
+        (g.materiaId ?? generaMateriaId(g.materia)) === matIdTarget
+    );
+    const studentiDelGruppo = new Set(
+      (gruppo?.studentiAbilitati ?? []).map((n) => normalizzaTesto(n))
+    );
+
+    return stato.materiali.filter((mat) => {
+      if (mat.isBozza) return false;
+      const matMateriaId = mat.materiaId ?? generaMateriaId(mat.materia);
+      if (matMateriaId !== matIdTarget) return false;
+
+      const adottatoQuestaClasse = mat.adottatoPerClassi?.some(
+        (a) =>
+          !a.isBozza &&
+          a.istitutoId === params.istitutoId &&
+          a.docenteId === params.docenteId &&
+          a.classeId.toUpperCase() === classeUpper
+      );
+      if (adottatoQuestaClasse) return true;
+
+      if (mat.origine === 'archivio_pubblico') {
+        if (mat.autoreId === params.docenteId && mat.istitutoId === params.istitutoId) {
+          if (mat.visibilita === 'solo_archivio_pubblico') return false;
+          if (mat.visibilita === 'tutte_classi_materia') return true;
+          if (mat.visibilita === 'singola_classe') {
+            return (mat.destinatarioSpecifica ?? mat.classeId ?? '').toUpperCase() === classeUpper;
+          }
+          if (mat.visibilita === 'piu_classi') {
+            return Boolean(mat.classiDestinatarie?.some((c) => c.toUpperCase() === classeUpper));
+          }
+          return true;
+        }
+        return isMaterialeConsigliatoDaDocente(mat.id, params.docenteId);
+      }
+
+      if (mat.istitutoId !== params.istitutoId) return false;
+      if (mat.autoreId !== params.docenteId) return false;
+      if (mat.visibilita === 'solo_archivio_pubblico') return false;
       if (mat.visibilita === 'tutte_classi_materia') return true;
       if (mat.visibilita === 'singola_classe') {
         return (mat.destinatarioSpecifica ?? mat.classeId ?? '').toUpperCase() === classeUpper;
       }
-      return normalizzaTesto(mat.destinatarioSpecifica ?? '') === studenteNorm;
+      if (mat.visibilita === 'piu_classi') {
+        return Boolean(mat.classiDestinatarie?.some((c) => c.toUpperCase() === classeUpper));
+      }
+      // singolo_studente / alunni_specifici: controlla se almeno uno appartiene a questa classe
+      if (studentiDelGruppo.size === 0) return false;
+      if (mat.destinatariStudenti && mat.destinatariStudenti.length > 0) {
+        return mat.destinatariStudenti.some((n) => studentiDelGruppo.has(normalizzaTesto(n)));
+      }
+      if (mat.destinatarioSpecifica) {
+        return studentiDelGruppo.has(normalizzaTesto(mat.destinatarioSpecifica));
+      }
+      return false;
     });
+  };
+
+  const ottieniBozzeMaterialiDocente = (params: {
+    istitutoId: string;
+    materia: string;
+    docenteId: string;
+  }): MaterialeDidattico[] => {
+    const matIdTarget = generaMateriaId(params.materia);
+    return stato.materiali.filter((mat) => {
+      if (!mat.isBozza) return false;
+      if (mat.istitutoId !== params.istitutoId) return false;
+      if (mat.autoreId !== params.docenteId) return false;
+      return (mat.materiaId ?? generaMateriaId(mat.materia)) === matIdTarget;
+    });
+  };
+
+  const adottaMaterialeArchivioPerClasse = (params: {
+    materialeId: string;
+    docenteId: string;
+    docenteNome: string;
+    istitutoId: string;
+    classeId: string;
+    destinatariStudenti?: string[];
+  }) => {
+    const classeUpper = params.classeId.trim().toUpperCase();
+    const studentiPuliti = params.destinatariStudenti
+      ?.map((s) => s.trim())
+      .filter(Boolean);
+
+    setStato((prev) => {
+      const target = prev.materiali.find((m) => m.id === params.materialeId);
+      if (!target) return prev;
+
+      const listaConsigliati = prev.consigliatiPerDocente[params.materialeId] ?? [];
+      const consigliatiAggiornati = listaConsigliati.includes(params.docenteId)
+        ? listaConsigliati
+        : [...listaConsigliati, params.docenteId];
+
+      const adozioniEsistenti = (target.adottatoPerClassi ?? []).filter(
+        (a) =>
+          !(
+            a.docenteId === params.docenteId &&
+            a.istitutoId === params.istitutoId &&
+            a.classeId.toUpperCase() === classeUpper
+          )
+      );
+
+      const nuovaAdozione: AdozioneArchivio = {
+        docenteId: params.docenteId,
+        istitutoId: params.istitutoId,
+        classeId: classeUpper,
+        destinatariStudenti: studentiPuliti && studentiPuliti.length > 0 ? studentiPuliti : undefined,
+        isBozza: false,
+      };
+
+      const notificheStudenti =
+        studentiPuliti && studentiPuliti.length > 0
+          ? creaNotifichePubblicazioneMateriale({
+              istitutoId: params.istitutoId,
+              autoreNome: params.docenteNome,
+              materia: target.materia,
+              titolo: target.titolo,
+              visibilita: 'alunni_specifici',
+              destinatariStudenti: studentiPuliti,
+            })
+          : [];
+
+      return {
+        ...prev,
+        consigliatiPerDocente: {
+          ...prev.consigliatiPerDocente,
+          [params.materialeId]: consigliatiAggiornati,
+        },
+        materiali: prev.materiali.map((m) =>
+          m.id === params.materialeId
+            ? {
+                ...m,
+                consigliatoDalDocente: true,
+                consigliatoDaDocenteId: params.docenteId,
+                consigliatoDaDocenteNome: params.docenteNome,
+                adottatoPerClassi: [...adozioniEsistenti, nuovaAdozione],
+              }
+            : m
+        ),
+        notifiche:
+          notificheStudenti.length > 0
+            ? [...notificheStudenti, ...prev.notifiche]
+            : prev.notifiche,
+      };
+    });
+  };
+
+  const salvaMaterialeArchivioInBozza = (params: {
+    materialeId: string;
+    docenteId: string;
+    docenteNome: string;
+    istitutoId: string;
+  }): MaterialeDidattico | null => {
+    const origine = stato.materiali.find((m) => m.id === params.materialeId);
+    if (!origine) return null;
+
+    const copia: MaterialeDidattico = {
+      ...origine,
+      id: generaId('mat-boz'),
+      istitutoId: params.istitutoId,
+      autoreId: params.docenteId,
+      autoreNome: `${params.docenteNome} (da Archivio Pubblico)`,
+      origine: 'archivio_pubblico',
+      visibilita: 'tutte_classi_materia',
+      destinatarioSpecifica: undefined,
+      classiDestinatarie: undefined,
+      destinatariStudenti: undefined,
+      destinatariStudentiIds: undefined,
+      adottatoPerClassi: undefined,
+      pubblico: false,
+      isBozza: true,
+      consigliatoDalDocente: false,
+      consigliatoDaDocenteId: undefined,
+      consigliatoDaDocenteNome: undefined,
+      dataAggiornamento: formattaDataOraCorrente(),
+      likes: 0,
+      piaciutoDaMe: false,
+      piaciutiDaUtenti: [],
+    };
+
+    setStato((prev) => ({
+      ...prev,
+      materiali: [copia, ...prev.materiali],
+    }));
+
+    return copia;
   };
 
   const applicaSemplificazioneAMateriale = (materialeId: string) => {
@@ -3281,6 +4996,83 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const creaNotifichePubblicazioneQuiz = (
+    quiz: QuizDidattico,
+    gruppiRif: GruppoClasse[] = stato.gruppiClasse
+  ): NotificaDidattica[] => {
+    if (quiz.isBozza || quiz.pubblicato === false || quiz.visibilita === 'solo_archivio_pubblico') {
+      return [];
+    }
+
+    if (quiz.visibilita === 'alunni_specifici' && quiz.destinatariStudenti?.length) {
+      return quiz.destinatariStudenti.map((nomeDest, idx) => {
+        const rif = trovaRifStudente(
+          gruppiRif,
+          nomeDest,
+          quiz.destinatariStudentiIds?.[idx]
+        );
+        return {
+          id: generaId('not-qz'),
+          tipo: 'nuovo_materiale',
+          titolo: quiz.isCompitoInClasse
+            ? `Nuovo compito in classe di ${quiz.materia}`
+            : `Nuovo quiz di ${quiz.materia}`,
+          messaggio: `${quiz.docenteNome ?? 'Docente'} ha assegnato a te "${quiz.titolo}" (${quiz.materia}).`,
+          destinatarioRuolo: 'studente',
+          letta: false,
+          dataOra: formattaDataOraCorrente(),
+          istitutoId: quiz.istitutoId,
+          studenteId: rif.id,
+          studenteEmail: rif.email,
+          studenteRiferimento: nomeDest,
+          materia: quiz.materia,
+          materiaId: quiz.materiaId,
+          quizId: quiz.id,
+        };
+      });
+    }
+
+    if (quiz.visibilita === 'piu_classi' && quiz.classiDestinatarie?.length) {
+      return quiz.classiDestinatarie.map((classeTarget) => ({
+        id: generaId('not-qz'),
+        tipo: 'nuovo_materiale',
+        titolo: quiz.isCompitoInClasse
+          ? `Nuovo compito in classe di ${quiz.materia}`
+          : `Nuovo quiz di ${quiz.materia}`,
+        messaggio: `${quiz.docenteNome ?? 'Docente'} ha pubblicato "${quiz.titolo}" per la classe ${classeTarget}.`,
+        destinatarioRuolo: 'studente',
+        letta: false,
+        dataOra: formattaDataOraCorrente(),
+        istitutoId: quiz.istitutoId,
+        classeId: classeTarget,
+        materia: quiz.materia,
+        materiaId: quiz.materiaId,
+        quizId: quiz.id,
+      }));
+    }
+
+    return [
+      {
+        id: generaId('not-qz'),
+        tipo: 'nuovo_materiale',
+        titolo: quiz.isCompitoInClasse
+          ? `Nuovo compito in classe di ${quiz.materia}`
+          : `Nuovo quiz di ${quiz.materia}`,
+        messaggio: `${quiz.docenteNome ?? 'Docente'} ha pubblicato "${quiz.titolo}"${
+          quiz.classeId ? ` per la classe ${quiz.classeId}` : ''
+        }.`,
+        destinatarioRuolo: 'studente',
+        letta: false,
+        dataOra: formattaDataOraCorrente(),
+        istitutoId: quiz.istitutoId,
+        classeId: quiz.visibilita === 'tutte_classi_materia' ? undefined : quiz.classeId,
+        materia: quiz.materia,
+        materiaId: quiz.materiaId,
+        quizId: quiz.id,
+      },
+    ];
+  };
+
   const pubblicaQuiz = (dati: NuovoQuizInput): QuizDidattico | null => {
     const titoloPulito = dati.titolo.trim();
     const argomentoPulito = dati.argomento.trim() || titoloPulito;
@@ -3292,10 +5084,19 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         ? Math.max(1, Math.round(dati.sogliaErroriAllerta))
         : SOGLIA_ERRORI_CONSECUTIVI_DEFAULT;
 
+    const salvatoComeBozza = Boolean(dati.isBozza);
+    const visibilitaFinale: LivelloVisibilitaMateriale =
+      dati.visibilita ?? (dati.classeId ? 'singola_classe' : 'tutte_classi_materia');
+    const classiDest = dati.classiDestinatarie?.map((c) => c.trim().toUpperCase()).filter(Boolean);
+    const studentiDest = dati.destinatariStudenti?.map((s) => s.trim()).filter(Boolean);
+
     const nuovoQuiz: QuizDidattico = {
       id: generaId('qz'),
       istitutoId: dati.istitutoId,
-      classeId: dati.classeId.trim().toUpperCase(),
+      classeId:
+        visibilitaFinale === 'singola_classe'
+          ? (dati.destinatarioSpecifica || dati.classeId).trim().toUpperCase()
+          : dati.classeId.trim().toUpperCase(),
       materia: dati.materia.trim(),
       materiaId: generaMateriaId(dati.materia),
       docenteId: dati.docenteId,
@@ -3303,41 +5104,167 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       isMateriaLinguistica: controllaMateriaLinguistica(dati.materia, stato.gruppiClasse),
       titolo: titoloPulito,
       argomento: argomentoPulito,
-      pubblico: dati.pubblico ?? true,
-      pubblicato: dati.pubblicato ?? true,
+      origine: dati.origine ?? 'docente',
+      isBozza: salvatoComeBozza,
+      visibilita: visibilitaFinale,
+      destinatarioSpecifica: dati.destinatarioSpecifica?.trim() || undefined,
+      classiDestinatarie: classiDest,
+      destinatariStudenti: studentiDest,
+      destinatariStudentiIds: dati.destinatariStudentiIds,
+      pubblico:
+        salvatoComeBozza || dati.isCompitoInClasse
+          ? false
+          : visibilitaFinale === 'solo_archivio_pubblico'
+            ? true
+            : (dati.pubblico ?? true),
+      pubblicato: salvatoComeBozza ? false : (dati.pubblicato ?? true),
       isCompitoInClasse: Boolean(dati.isCompitoInClasse),
-      accumuloPuntiRipetizione: Boolean(dati.accumuloPuntiRipetizione),
+      accumuloPuntiRipetizione: dati.isCompitoInClasse
+        ? false
+        : Boolean(dati.accumuloPuntiRipetizione),
       sogliaErroriAllerta: soglia,
       dataPubblicazione: new Date().toISOString(),
+      likes: 0,
+      piaciutoDaMe: false,
+      piaciutiDaUtenti: [],
       domande: dati.domande.map((d) => ({
         ...d,
         puntiMax: d.puntiMax ?? PUNTI_MAX_DOMANDA_DEFAULT,
       })),
     };
 
+    const notificheNuove = creaNotifichePubblicazioneQuiz(nuovoQuiz);
+
     setStato((prev) => ({
       ...prev,
       quizDidattici: [nuovoQuiz, ...prev.quizDidattici],
-      notifiche: [
-        {
-          id: generaId('not-qz'),
-          tipo: 'nuovo_materiale',
-          titolo: `Nuovo quiz di ${nuovoQuiz.materia}`,
-          messaggio: `${nuovoQuiz.docenteNome} ha pubblicato "${nuovoQuiz.titolo}" per la classe ${nuovoQuiz.classeId}.`,
-          destinatarioRuolo: 'studente',
-          letta: false,
-          dataOra: formattaDataOraCorrente(),
-          istitutoId: nuovoQuiz.istitutoId,
-          classeId: nuovoQuiz.classeId,
-          materia: nuovoQuiz.materia,
-          materiaId: nuovoQuiz.materiaId,
-          quizId: nuovoQuiz.id,
-        },
-        ...prev.notifiche,
-      ],
+      notifiche:
+        notificheNuove.length > 0
+          ? [...notificheNuove, ...prev.notifiche]
+          : prev.notifiche,
     }));
 
     return nuovoQuiz;
+  };
+
+  const modificaQuiz = (quizId: string, modifiche: ModificaQuizInput) => {
+    setStato((prev) => {
+      let notificheNuove: NotificaDidattica[] = [];
+
+      const quizAggiornati = prev.quizDidattici.map((quiz) => {
+        if (quiz.id !== quizId) return quiz;
+        const nextBozza = modifiche.isBozza ?? quiz.isBozza ?? false;
+        const nextVisibilita = modifiche.visibilita ?? quiz.visibilita;
+        const nextCompito = modifiche.isCompitoInClasse ?? quiz.isCompitoInClasse;
+        const nextMateria = modifiche.materia ?? quiz.materia;
+        const aggiornato: QuizDidattico = {
+          ...quiz,
+          ...modifiche,
+          materia: nextMateria,
+          materiaId: generaMateriaId(nextMateria),
+          isBozza: nextBozza,
+          visibilita: nextVisibilita,
+          isCompitoInClasse: nextCompito,
+          accumuloPuntiRipetizione: nextCompito
+            ? false
+            : (modifiche.accumuloPuntiRipetizione ?? quiz.accumuloPuntiRipetizione),
+          pubblicato: nextBozza ? false : (modifiche.pubblicato ?? quiz.pubblicato ?? true),
+          pubblico:
+            nextBozza || nextCompito
+              ? false
+              : nextVisibilita === 'solo_archivio_pubblico'
+                ? true
+                : (modifiche.pubblico ?? quiz.pubblico),
+        };
+        if (quiz.isBozza && !nextBozza) {
+          notificheNuove = creaNotifichePubblicazioneQuiz(
+            aggiornato,
+            prev.gruppiClasse
+          );
+        }
+        return aggiornato;
+      });
+
+      return {
+        ...prev,
+        quizDidattici: quizAggiornati,
+        notifiche:
+          notificheNuove.length > 0
+            ? [...notificheNuove, ...prev.notifiche]
+            : prev.notifiche,
+      };
+    });
+  };
+
+  const pubblicaQuizDaBozza = (
+    quizId: string,
+    opzioni: {
+      visibilita: LivelloVisibilitaMateriale;
+      classeId?: string;
+      destinatarioSpecifica?: string;
+      classiDestinatarie?: string[];
+      destinatariStudenti?: string[];
+      destinatariStudentiIds?: string[];
+      pubblico?: boolean;
+      docenteNome?: string;
+    }
+  ) => {
+    const targetQuiz = stato.quizDidattici.find((q) => q.id === quizId);
+    if (!targetQuiz) return;
+
+    const classiDest = opzioni.classiDestinatarie
+      ?.map((c) => c.trim().toUpperCase())
+      .filter(Boolean);
+    const studentiDest = opzioni.destinatariStudenti
+      ?.map((s) => s.trim())
+      .filter(Boolean);
+    const classePrincipale =
+      opzioni.visibilita === 'singola_classe'
+        ? (opzioni.destinatarioSpecifica || opzioni.classeId || targetQuiz.classeId || '2A')
+            .trim()
+            .toUpperCase()
+        : opzioni.visibilita === 'piu_classi' && classiDest && classiDest.length > 0
+          ? classiDest[0]
+          : (opzioni.classeId || targetQuiz.classeId || '').trim().toUpperCase();
+
+    const quizAggiornato: QuizDidattico = {
+      ...targetQuiz,
+      isBozza: false,
+      pubblicato: true,
+      visibilita: opzioni.visibilita,
+      classeId: classePrincipale,
+      destinatarioSpecifica: opzioni.destinatarioSpecifica?.trim() || undefined,
+      classiDestinatarie: classiDest,
+      destinatariStudenti: studentiDest,
+      destinatariStudentiIds: opzioni.destinatariStudentiIds,
+      pubblico: targetQuiz.isCompitoInClasse
+        ? false
+        : opzioni.visibilita === 'solo_archivio_pubblico'
+          ? true
+          : (opzioni.pubblico ?? targetQuiz.pubblico),
+      dataPubblicazione: new Date().toISOString(),
+      docenteNome: opzioni.docenteNome ?? targetQuiz.docenteNome,
+    };
+
+    const notificheNuove = creaNotifichePubblicazioneQuiz(quizAggiornato);
+
+    setStato((prev) => ({
+      ...prev,
+      quizDidattici: prev.quizDidattici.map((q) =>
+        q.id === quizId ? quizAggiornato : q
+      ),
+      notifiche:
+        notificheNuove.length > 0
+          ? [...notificheNuove, ...prev.notifiche]
+          : prev.notifiche,
+    }));
+  };
+
+  const eliminaQuiz = (quizId: string) => {
+    setStato((prev) => ({
+      ...prev,
+      quizDidattici: prev.quizDidattici.filter((q) => q.id !== quizId),
+    }));
   };
 
   const aggiornaConfigurazioneQuiz = (
@@ -3381,29 +5308,281 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     istitutoId: string;
     classe: string;
     materia: string;
+    studenteId?: string;
+    studenteNome?: string;
+    studenteEmail?: string;
   }): QuizDidattico[] => {
     const materiaIdTarget = generaMateriaId(params.materia);
     const classeUpper = params.classe.trim().toUpperCase();
+    const classiStudente = trovaGruppiStudenteInIstituto(
+      params.istitutoId,
+      params.studenteId,
+      params.studenteNome,
+      params.studenteEmail
+    );
+    classiStudente.add(classeUpper);
 
-    const gruppo = stato.gruppiClasse.find(
+    const gruppiMateria = stato.gruppiClasse.filter(
       (g) =>
         g.istitutoId === params.istitutoId &&
-        g.nome.toUpperCase() === classeUpper &&
+        classiStudente.has(g.nome.toUpperCase()) &&
         (g.materiaId ?? generaMateriaId(g.materia)) === materiaIdTarget
     );
-    const docenteGruppoId = gruppo?.docenteId;
+    const docenteIds = new Set(
+      gruppiMateria.map((g) => g.docenteId).filter(Boolean) as string[]
+    );
+    const studenteInfo = {
+      id: params.studenteId,
+      nome: params.studenteNome,
+      email: params.studenteEmail,
+    };
 
     return stato.quizDidattici.filter((quiz) => {
-      if (quiz.pubblicato === false) return false;
+      if (quiz.isBozza || quiz.pubblicato === false) return false;
       const quizMateriaId = quiz.materiaId ?? generaMateriaId(quiz.materia);
       if (quizMateriaId !== materiaIdTarget) return false;
+
+      const adozione = quiz.adottatoPerClassi?.find(
+        (a) =>
+          !a.isBozza &&
+          a.istitutoId === params.istitutoId &&
+          classiStudente.has(a.classeId.toUpperCase()) &&
+          (docenteIds.size === 0 || docenteIds.has(a.docenteId))
+      );
+      if (adozione) {
+        if (adozione.destinatariStudenti && adozione.destinatariStudenti.length > 0) {
+          return corrispondeStudenteTarget(
+            { destinatariStudenti: adozione.destinatariStudenti },
+            studenteInfo
+          );
+        }
+        return true;
+      }
+
+      if (quiz.visibilita === 'solo_archivio_pubblico') return false;
       if (quiz.istitutoId && quiz.istitutoId !== params.istitutoId) return false;
-      if (quiz.classeId && quiz.classeId.toUpperCase() !== classeUpper) return false;
-      if (docenteGruppoId && quiz.docenteId && quiz.docenteId !== docenteGruppoId) {
+      if (docenteIds.size > 0 && quiz.docenteId && !docenteIds.has(quiz.docenteId)) {
+        return false;
+      }
+
+      if (quiz.visibilita === 'tutte_classi_materia') return true;
+      if (quiz.visibilita === 'piu_classi') {
+        return Boolean(
+          quiz.classiDestinatarie?.some((c) => classiStudente.has(c.toUpperCase()))
+        );
+      }
+      if (
+        quiz.visibilita === 'singolo_studente' ||
+        quiz.visibilita === 'alunni_specifici'
+      ) {
+        return corrispondeStudenteTarget(quiz, studenteInfo);
+      }
+
+      if (quiz.classeId && !classiStudente.has(quiz.classeId.toUpperCase())) {
         return false;
       }
       return true;
     });
+  };
+
+  const ottieniQuizClasseDocente = (params: {
+    istitutoId: string;
+    classeId: string;
+    materia: string;
+    docenteId: string;
+  }): QuizDidattico[] => {
+    const classeUpper = params.classeId.trim().toUpperCase();
+    const matIdTarget = generaMateriaId(params.materia);
+    const gruppo = stato.gruppiClasse.find(
+      (g) =>
+        g.istitutoId === params.istitutoId &&
+        g.nome.toUpperCase() === classeUpper &&
+        (g.materiaId ?? generaMateriaId(g.materia)) === matIdTarget
+    );
+    const studentiDelGruppo = new Set(
+      (gruppo?.studentiAbilitati ?? []).map((n) => normalizzaTesto(n))
+    );
+
+    return stato.quizDidattici.filter((quiz) => {
+      if (quiz.isBozza || quiz.pubblicato === false) return false;
+      const quizMateriaId = quiz.materiaId ?? generaMateriaId(quiz.materia);
+      if (quizMateriaId !== matIdTarget) return false;
+
+      const adottatoQuestaClasse = quiz.adottatoPerClassi?.some(
+        (a) =>
+          !a.isBozza &&
+          a.istitutoId === params.istitutoId &&
+          a.docenteId === params.docenteId &&
+          a.classeId.toUpperCase() === classeUpper
+      );
+      if (adottatoQuestaClasse) return true;
+
+      if (quiz.istitutoId && quiz.istitutoId !== params.istitutoId) return false;
+      if (quiz.docenteId && quiz.docenteId !== params.docenteId) return false;
+      if (quiz.visibilita === 'solo_archivio_pubblico') return false;
+      if (quiz.visibilita === 'tutte_classi_materia') return true;
+      if (quiz.visibilita === 'piu_classi') {
+        return Boolean(quiz.classiDestinatarie?.some((c) => c.toUpperCase() === classeUpper));
+      }
+      if (
+        quiz.visibilita === 'singolo_studente' ||
+        quiz.visibilita === 'alunni_specifici'
+      ) {
+        if (studentiDelGruppo.size === 0) return false;
+        if (quiz.destinatariStudenti?.length) {
+          return quiz.destinatariStudenti.some((n) => studentiDelGruppo.has(normalizzaTesto(n)));
+        }
+        if (quiz.destinatarioSpecifica) {
+          return studentiDelGruppo.has(normalizzaTesto(quiz.destinatarioSpecifica));
+        }
+        return false;
+      }
+
+      if (quiz.classeId && quiz.classeId.toUpperCase() !== classeUpper) return false;
+      return true;
+    });
+  };
+
+  const ottieniBozzeQuizDocente = (params: {
+    istitutoId: string;
+    materia: string;
+    docenteId: string;
+  }): QuizDidattico[] => {
+    const matIdTarget = generaMateriaId(params.materia);
+    return stato.quizDidattici.filter((quiz) => {
+      if (!quiz.isBozza) return false;
+      if (quiz.istitutoId && quiz.istitutoId !== params.istitutoId) return false;
+      if (quiz.docenteId && quiz.docenteId !== params.docenteId) return false;
+      return (quiz.materiaId ?? generaMateriaId(quiz.materia)) === matIdTarget;
+    });
+  };
+
+  const adottaQuizArchivioPerClasse = (params: {
+    quizId: string;
+    docenteId: string;
+    docenteNome?: string;
+    istitutoId: string;
+    classeId: string;
+    destinatariStudenti?: string[];
+  }) => {
+    const classeUpper = params.classeId.trim().toUpperCase();
+    const studentiPuliti = params.destinatariStudenti
+      ?.map((s) => s.trim())
+      .filter(Boolean);
+    const haStudentiSpecifici = Boolean(studentiPuliti && studentiPuliti.length > 0);
+
+    setStato((prev) => {
+      const target = prev.quizDidattici.find((q) => q.id === params.quizId);
+      if (!target) return prev;
+
+      const gruppo = prev.gruppiClasse.find(
+        (g) =>
+          g.istitutoId === params.istitutoId &&
+          g.nome.toUpperCase() === classeUpper &&
+          (g.materiaId ?? generaMateriaId(g.materia)) ===
+            (target.materiaId ?? generaMateriaId(target.materia))
+      );
+
+      const studentiIds = haStudentiSpecifici
+        ? (studentiPuliti ?? [])
+            .map((nome) => {
+              const rif = trovaRifStudente(prev.gruppiClasse, nome);
+              return rif.id;
+            })
+            .filter((id): id is string => Boolean(id))
+        : undefined;
+
+      const visibilitaFinale: LivelloVisibilitaMateriale = haStudentiSpecifici
+        ? 'alunni_specifici'
+        : 'singola_classe';
+
+      const quizAdottato: QuizDidattico = {
+        ...target,
+        id: generaId('qz-arc'),
+        istitutoId: params.istitutoId,
+        classeId: classeUpper,
+        docenteId: params.docenteId,
+        docenteNome: params.docenteNome ?? target.docenteNome ?? 'Docente',
+        origine: 'archivio_pubblico',
+        isBozza: false,
+        visibilita: visibilitaFinale,
+        destinatarioSpecifica: haStudentiSpecifici ? undefined : classeUpper,
+        classiDestinatarie: undefined,
+        destinatariStudenti: haStudentiSpecifici ? studentiPuliti : undefined,
+        destinatariStudentiIds: studentiIds,
+        adottatoPerClassi: [
+          {
+            docenteId: params.docenteId,
+            istitutoId: params.istitutoId,
+            classeId: classeUpper,
+            destinatariStudenti: haStudentiSpecifici ? studentiPuliti : undefined,
+            isBozza: false,
+          },
+        ],
+        pubblico: false,
+        pubblicato: true,
+        isCompitoInClasse: false,
+        likes: 0,
+        piaciutoDaMe: false,
+        piaciutiDaUtenti: [],
+        dataPubblicazione: new Date().toISOString(),
+        docenteNomeOriginale: undefined,
+      } as QuizDidattico;
+
+      const notificheNuove = creaNotifichePubblicazioneQuiz(
+        quizAdottato,
+        gruppo ? [gruppo, ...prev.gruppiClasse] : prev.gruppiClasse
+      );
+
+      return {
+        ...prev,
+        quizDidattici: [quizAdottato, ...prev.quizDidattici],
+        notifiche:
+          notificheNuove.length > 0
+            ? [...notificheNuove, ...prev.notifiche]
+            : prev.notifiche,
+      };
+    });
+  };
+
+  const salvaQuizArchivioInBozza = (params: {
+    quizId: string;
+    docenteId: string;
+    docenteNome: string;
+    istitutoId: string;
+  }): QuizDidattico | null => {
+    const origine = stato.quizDidattici.find((q) => q.id === params.quizId);
+    if (!origine) return null;
+
+    const copia: QuizDidattico = {
+      ...origine,
+      id: generaId('qz-boz'),
+      istitutoId: params.istitutoId,
+      classeId: '',
+      docenteId: params.docenteId,
+      docenteNome: `${params.docenteNome} (da Archivio Pubblico)`,
+      origine: 'archivio_pubblico',
+      isBozza: true,
+      visibilita: 'tutte_classi_materia',
+      destinatarioSpecifica: undefined,
+      classiDestinatarie: undefined,
+      destinatariStudenti: undefined,
+      destinatariStudentiIds: undefined,
+      adottatoPerClassi: undefined,
+      pubblico: false,
+      pubblicato: false,
+      likes: 0,
+      piaciutoDaMe: false,
+      piaciutiDaUtenti: [],
+      dataPubblicazione: new Date().toISOString(),
+    };
+
+    setStato((prev) => ({
+      ...prev,
+      quizDidattici: [copia, ...prev.quizDidattici],
+    }));
+
+    return copia;
   };
 
   const ottieniQuizArchivioPubblico = (params?: {
@@ -3414,7 +5593,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       : null;
 
     return stato.quizDidattici.filter((quiz) => {
-      if (!quiz.pubblico || quiz.pubblicato === false) return false;
+      if (quiz.isBozza || !quiz.pubblico || quiz.pubblicato === false) return false;
       if (!materiaFiltroId) return true;
       const quizMateriaId = quiz.materiaId ?? generaMateriaId(quiz.materia);
       return quizMateriaId === materiaFiltroId;
@@ -3650,11 +5829,16 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     classe: string;
     materia: string;
     studenteId: string;
+    studenteNome?: string;
+    studenteEmail?: string;
   }): RiepilogoQuizStudente[] => {
     const quizLista = ottieniQuizStudente({
       istitutoId: params.istitutoId,
       classe: params.classe,
       materia: params.materia,
+      studenteId: params.studenteId,
+      studenteNome: params.studenteNome,
+      studenteEmail: params.studenteEmail,
     });
 
     return quizLista.map((quiz) => {
@@ -3698,11 +5882,22 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       let compilata = false;
 
       if (domanda.tipo === 'chiusa') {
-        if (typeof input?.indiceSelezionato === 'number') {
-          const testoOpzione = domanda.opzioni?.[input.indiceSelezionato];
-          rispostaStudente =
-            testoOpzione ?? `Opzione ${input.indiceSelezionato + 1}`;
-          compilata = true;
+        const isMultipla =
+          Boolean(domanda.opzioni && domanda.opzioni.length > 0) &&
+          domanda.sottotipoChiusa !== 'risposta_breve';
+        if (isMultipla) {
+          if (typeof input?.indiceSelezionato === 'number') {
+            const testoOpzione = domanda.opzioni?.[input.indiceSelezionato];
+            rispostaStudente =
+              testoOpzione ?? `Opzione ${input.indiceSelezionato + 1}`;
+            compilata = true;
+          }
+        } else {
+          const pulito = (input?.testoRisposta ?? '').trim();
+          if (pulito) {
+            rispostaStudente = pulito;
+            compilata = true;
+          }
         }
       } else {
         const pulito = (input?.testoRisposta ?? '').trim();
@@ -3736,10 +5931,17 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       let rispostaStudente = 'Nessuna risposta';
 
       if (domanda.tipo === 'chiusa') {
-        if (typeof risp?.indiceSelezionato === 'number') {
-          rispostaStudente =
-            domanda.opzioni?.[risp.indiceSelezionato] ??
-            `Opzione ${risp.indiceSelezionato + 1}`;
+        const isMultipla =
+          Boolean(domanda.opzioni && domanda.opzioni.length > 0) &&
+          domanda.sottotipoChiusa !== 'risposta_breve';
+        if (isMultipla) {
+          if (typeof risp?.indiceSelezionato === 'number') {
+            rispostaStudente =
+              domanda.opzioni?.[risp.indiceSelezionato] ??
+              `Opzione ${risp.indiceSelezionato + 1}`;
+          }
+        } else if (risp?.testoRisposta && risp.testoRisposta.trim()) {
+          rispostaStudente = risp.testoRisposta.trim();
         }
       } else if (risp?.testoRisposta && risp.testoRisposta.trim()) {
         rispostaStudente = risp.testoRisposta.trim();
@@ -3902,7 +6104,66 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       punteggioMassimoTotale += puntiMax;
       const input = dati.risposte.find((r) => r.domandaId === domanda.id);
 
+      // Nei compiti in classe tutte le risposte sono valutate esclusivamente dal docente
+      if (quiz.isCompitoInClasse) {
+        const testoRisposta =
+          domanda.tipo === 'chiusa' &&
+          !(domanda.sottotipoChiusa === 'risposta_breve') &&
+          domanda.opzioni?.length
+            ? undefined
+            : (input?.testoRisposta ?? '').trim();
+
+        risposteValutate.push({
+          domandaId: domanda.id,
+          tipo: domanda.tipo,
+          indiceSelezionato:
+            domanda.tipo === 'chiusa' ? input?.indiceSelezionato : undefined,
+          testoRisposta,
+          usataDettatura: Boolean(input?.usataDettatura),
+          esitoAutomatico: 'in_attesa_docente',
+          punteggioMax: puntiMax,
+          statoValutazione: 'in_attesa_docente',
+          spiegazioneSbloccata: false,
+        });
+        continue;
+      }
+
       if (domanda.tipo === 'chiusa') {
+        const isRispostaBreve =
+          domanda.sottotipoChiusa === 'risposta_breve' ||
+          (!domanda.opzioni?.length && Boolean(domanda.rispostaAttesa));
+
+        if (isRispostaBreve) {
+          const testoPulito = (input?.testoRisposta ?? '').trim();
+          const check = valutaRispostaTestuale({
+            rispostaStudente: testoPulito,
+            soluzioneAttesa: domanda.rispostaAttesa ?? '',
+            isMateriaLinguistica: linguistica,
+            tolleranzaAttiva:
+              !linguistica &&
+              domanda.tolleranzaOrtografica &&
+              tolleranzaAttivaEffettiva,
+            sinonimiAccettati: domanda.sinonimiAccettati,
+          });
+          const auto = check.punteggioPieno ? puntiMax : 0;
+          punteggioAutoChiuse += auto;
+
+          risposteValutate.push({
+            domandaId: domanda.id,
+            tipo: 'chiusa',
+            testoRisposta: testoPulito,
+            usataDettatura: Boolean(input?.usataDettatura),
+            esitoAutomatico: check.esito,
+            punteggioMax: puntiMax,
+            punteggioAutomatico: auto,
+            statoValutazione: 'provvisoria_automatica',
+            avvisoOrtografico: check.avvisoNonPunitivo,
+            grafiaCorrettaSuggerita: check.grafiaCorretta,
+            spiegazioneSbloccata: false,
+          });
+          continue;
+        }
+
         const selezionato = input?.indiceSelezionato;
         const esatta =
           typeof selezionato === 'number' &&
@@ -3992,7 +6253,9 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       });
     }
 
-    const assegnaPuntiOra = !isRipasso || quiz.accumuloPuntiRipetizione;
+    const conteggiaNelPercorso = !quiz.isCompitoInClasse;
+    const assegnaPuntiOra =
+      conteggiaNelPercorso && (!isRipasso || quiz.accumuloPuntiRipetizione);
     const puntiAssegnati = assegnaPuntiOra ? punteggioAutoChiuse : 0;
 
     const consegna: ConsegnaQuiz = {
@@ -4005,6 +6268,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       studenteNome: dati.studenteNome,
       numeroTentativo,
       isRipasso,
+      conteggiaNelPercorso,
       inviatoAlDocente: true,
       dataInvio: new Date().toISOString(),
       stato: 'inviato_in_attesa',
@@ -4025,10 +6289,16 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         {
           id: generaId('not-csg'),
           tipo: 'consegna_quiz',
-          titolo: isRipasso
-            ? `Ripasso consegnato: ${quiz.titolo}`
-            : `Quiz consegnato: ${quiz.titolo}`,
-          messaggio: `${dati.studenteNome} ha inviato il tentativo n° ${numeroTentativo} del quiz "${quiz.titolo}" (${quiz.materia}).`,
+          titolo: quiz.isCompitoInClasse
+            ? `Compito in classe consegnato: ${quiz.titolo}`
+            : isRipasso
+              ? `Ripasso consegnato: ${quiz.titolo}`
+              : `Quiz consegnato: ${quiz.titolo}`,
+          messaggio: `${dati.studenteNome} ha inviato ${
+            quiz.isCompitoInClasse
+              ? 'il compito in classe'
+              : `il tentativo n° ${numeroTentativo} del quiz`
+          } "${quiz.titolo}" (${quiz.materia}).`,
           destinatarioRuolo: 'docente',
           letta: false,
           dataOra: formattaDataOraCorrente(),
@@ -4044,29 +6314,31 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         ...prev.notifiche,
       ];
 
-      quiz.domande.forEach((domanda, idx) => {
-        const risp = risposteValutate[idx];
-        if (!risp || risp.tipo === 'aperta') return;
-        const esito = aggiornaContatoreErroreEsercizio({
-          mappaAttuale: mappaErrori,
-          notificheAttuali: notificheAggiornate,
-          studenteId: dati.studenteId,
-          studenteNome: dati.studenteNome,
-          quiz,
-          domandaId: domanda.id,
-          numeroDomanda: idx + 1,
-          errata: risp.esitoAutomatico === 'errata',
-          classeId: dati.classeId,
-          istitutoId: istitutoFinale,
+      if (!quiz.isCompitoInClasse) {
+        quiz.domande.forEach((domanda, idx) => {
+          const risp = risposteValutate[idx];
+          if (!risp || risp.tipo === 'aperta') return;
+          const esito = aggiornaContatoreErroreEsercizio({
+            mappaAttuale: mappaErrori,
+            notificheAttuali: notificheAggiornate,
+            studenteId: dati.studenteId,
+            studenteNome: dati.studenteNome,
+            quiz,
+            domandaId: domanda.id,
+            numeroDomanda: idx + 1,
+            errata: risp.esitoAutomatico === 'errata',
+            classeId: dati.classeId,
+            istitutoId: istitutoFinale,
+          });
+          mappaErrori = esito.mappaAggiornata;
+          notificheAggiornate = esito.notificheAggiornate;
+          if (esito.allertaAttivata) {
+            allerteAttivate.push(
+              `Alunno ${dati.studenteNome} ha sbagliato domanda n° ${idx + 1} del quiz '${nomeArgomento}'`
+            );
+          }
         });
-        mappaErrori = esito.mappaAggiornata;
-        notificheAggiornate = esito.notificheAggiornate;
-        if (esito.allertaAttivata) {
-          allerteAttivate.push(
-            `Alunno ${dati.studenteNome} ha sbagliato domanda n° ${idx + 1} del quiz '${nomeArgomento}'`
-          );
-        }
-      });
+      }
 
       const studenteNorm = normalizzaTesto(dati.studenteNome);
       const puntiXpAggiornati =
@@ -4088,11 +6360,37 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
             )
           : prev.obiettiviClasse;
 
+      const consegneAggiornate = [consegna, ...prev.consegneQuiz];
+      let badgePerStudenteAggiornati = prev.badgePerStudente;
+      let percorsiQuizNotificatiAggiornati = prev.percorsiQuizNotificati;
+
+      if (!quiz.isCompitoInClasse) {
+        const esitoTraguardi = rilevaTraguardiFamigliaDopoConsegne({
+          prev,
+          consegneAggiornate,
+          studenteId: dati.studenteId,
+          studenteNome: dati.studenteNome,
+          classeId: dati.classeId,
+          materia: quiz.materia,
+          istitutoId: istitutoFinale,
+        });
+        badgePerStudenteAggiornati = esitoTraguardi.badgePerStudente;
+        percorsiQuizNotificatiAggiornati = esitoTraguardi.percorsiQuizNotificati;
+        if (esitoTraguardi.notificheAggiunte.length > 0) {
+          notificheAggiornate = [
+            ...esitoTraguardi.notificheAggiunte,
+            ...notificheAggiornate,
+          ];
+        }
+      }
+
       return {
         ...prev,
-        consegneQuiz: [consegna, ...prev.consegneQuiz],
+        consegneQuiz: consegneAggiornate,
         tracciamentoErroriEsercizi: mappaErrori,
         notifiche: notificheAggiornate,
+        badgePerStudente: badgePerStudenteAggiornati,
+        percorsiQuizNotificati: percorsiQuizNotificatiAggiornati,
         puntiXpPerStudente: puntiXpAggiornati,
         obiettiviClasse: obiettiviAggiornati,
         nomiStudentiTracciati: {
@@ -4124,13 +6422,20 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
 
   const valutaConsegnaDocente = (
     consegnaId: string,
-    valutazioni: ValutazioneRispostaDocenteInput[]
+    valutazioni: ValutazioneRispostaDocenteInput[],
+    opzioni?: {
+      docenteId?: string;
+      docenteNome?: string;
+      inviaInChat?: boolean;
+      stanzaId?: string;
+    }
   ) => {
     setStato((prev) => {
       const target = prev.consegneQuiz.find((c) => c.id === consegnaId);
       if (!target) return prev;
 
       const quiz = prev.quizDidattici.find((q) => q.id === target.quizId);
+      const isCompitoInClasse = Boolean(quiz?.isCompitoInClasse);
       let mappaErrori = prev.tracciamentoErroriEsercizi;
       let notificheAggiornate = prev.notifiche;
 
@@ -4148,33 +6453,28 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
           risp.statoValutazione === 'revisionata_docente';
 
         const statoValutazione =
+          !isCompitoInClasse &&
           risp.tipo !== 'aperta' &&
           (val.azione === 'conferma' ||
             (!val.azione && punteggio === risp.punteggioAutomatico))
             ? ('confermata_docente' as const)
             : ('revisionata_docente' as const);
 
-        if (quiz) {
+        if (quiz && !isCompitoInClasse) {
           const numeroDomanda =
             quiz.domande.findIndex((d) => d.id === risp.domandaId) + 1;
           if (numeroDomanda > 0) {
-            const oraErrata = punteggio <= 0;
-            let deveAggiornareContatore = false;
-
-            if (risp.tipo === 'aperta') {
-              if (!giaValutataDocente) {
-                deveAggiornareContatore = true;
-              } else {
-                const eraErrata = (risp.punteggioFinale ?? 0) <= 0;
-                deveAggiornareContatore = eraErrata !== oraErrata;
-              }
-            } else {
-              // Evita doppi conteggi: aggiorna solo se il docente inverte l'esito automatico/precedente
-              const eraErrata = giaValutataDocente
-                ? (risp.punteggioFinale ?? 0) <= 0
-                : risp.esitoAutomatico === 'errata';
-              deveAggiornareContatore = eraErrata !== oraErrata;
-            }
+            const sogliaSuperamento = Math.ceil(risp.punteggioMax * 0.6);
+            const oraErrata = punteggio < sogliaSuperamento;
+            const eraErrata = giaValutataDocente
+              ? (risp.punteggioFinale ?? 0) < sogliaSuperamento
+              : risp.esitoAutomatico === 'errata';
+            const deveAggiornareContatore =
+              risp.tipo === 'aperta'
+                ? giaValutataDocente
+                  ? eraErrata !== oraErrata
+                  : true
+                : eraErrata !== oraErrata;
 
             if (deveAggiornareContatore) {
               const esito = aggiornaContatoreErroreEsercizio({
@@ -4214,16 +6514,25 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         0
       );
 
-      const accumula = !target.isRipasso || Boolean(quiz?.accumuloPuntiRipetizione);
+      const conteggiaNelPercorso = !isCompitoInClasse;
+      const accumula =
+        conteggiaNelPercorso &&
+        (!target.isRipasso || Boolean(quiz?.accumuloPuntiRipetizione));
       const nuoviPuntiAssegnati = accumula ? punteggioDocenteTotale : 0;
       const deltaPunti = nuoviPuntiAssegnati - target.puntiAssegnati;
+
+      const docenteRevisore =
+        opzioni?.docenteNome ?? quiz?.docenteNome ?? 'Docente';
 
       const consegnaAggiornata: ConsegnaQuiz = {
         ...target,
         risposte: risposteAggiornate,
         punteggioDocenteTotale,
         puntiAssegnati: nuoviPuntiAssegnati,
+        conteggiaNelPercorso,
         stato: tutteValidate ? 'revisionato_docente' : 'inviato_in_attesa',
+        dataRevisioneDocente: new Date().toISOString(),
+        docenteRevisoreNome: docenteRevisore,
       };
 
       const studenteNorm = normalizzaTesto(target.studenteNome);
@@ -4249,17 +6558,83 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
             )
           : prev.obiettiviClasse;
 
+      let messaggiAggiornati = prev.messaggiChat;
+      if (opzioni?.inviaInChat) {
+        const classeRif = (target.classeId ?? quiz?.classeId ?? '2A')
+          .trim()
+          .toUpperCase();
+        const matIdRif = target.materiaId ?? generaMateriaId(target.materia);
+        const stanzaTarget =
+          opzioni.stanzaId ??
+          prev.stanzeChat.find(
+            (s) =>
+              (!quiz?.istitutoId || s.istitutoId === quiz.istitutoId) &&
+              s.classe.toUpperCase() === classeRif &&
+              (s.materiaId ?? generaMateriaId(s.materia)) === matIdRif
+          )?.id ??
+          `stanza-${matIdRif}-${classeRif.toLowerCase()}`;
+
+        const righeDomande = risposteAggiornate.map((risp, idx) => {
+          const dom = quiz?.domande.find((d) => d.id === risp.domandaId);
+          const punti = risp.punteggioFinale ?? 0;
+          const nota = risp.feedbackDocente
+            ? ` — Nota/errori: ${risp.feedbackDocente}`
+            : punti < risp.punteggioMax
+              ? ' — Da rivedere insieme'
+              : '';
+          return `D${idx + 1} (${dom?.testo.slice(0, 42) ?? 'Domanda'}...): ${punti}/${risp.punteggioMax} pt${nota}`;
+        });
+
+        const testoChat = [
+          `Valutazione ${isCompitoInClasse ? 'Compito in classe' : 'Quiz'} "${quiz?.titolo ?? target.materia}": ${punteggioDocenteTotale}/${target.punteggioMassimoTotale} pt.`,
+          ...righeDomande,
+          ...(isCompitoInClasse
+            ? ['(Compito in classe: questa valutazione non influisce su punteggio XP e badge della piattaforma.)']
+            : []),
+        ].join('\n');
+
+        const nuovoMessaggioPrivato: MessaggioChat = {
+          id: generaId('msg-val'),
+          stanzaId: stanzaTarget,
+          istitutoId: quiz?.istitutoId,
+          tipoCanale: 'privato',
+          classeId: classeRif,
+          materiaId: matIdRif,
+          materia: target.materia,
+          mittenteId: opzioni.docenteId ?? quiz?.docenteId ?? 'doc-1',
+          destinatarioId: target.studenteId,
+          destinatarioNome: target.studenteNome,
+          autore: docenteRevisore,
+          ruolo: 'docente',
+          testo: testoChat,
+          orario: formattaOraCorrente(),
+          timestamp: new Date().toISOString(),
+        };
+
+        messaggiAggiornati = [...prev.messaggiChat, nuovoMessaggioPrivato];
+      }
+
+      const rifStudente = trovaRifStudente(
+        prev.gruppiClasse,
+        target.studenteNome,
+        target.studenteId
+      );
       notificheAggiornate = [
         {
           id: generaId('not-rev'),
           tipo: 'revisione_quiz',
-          titolo: `Quiz revisionato: ${quiz?.titolo ?? target.materia}`,
-          messaggio: `Il docente ha confermato/revisionato la consegna n° ${target.numeroTentativo} di ${target.materia}. Punteggio finale: ${punteggioDocenteTotale}/${target.punteggioMassimoTotale}.`,
+          titolo: isCompitoInClasse
+            ? `Esito compito in classe: ${quiz?.titolo ?? target.materia}`
+            : `Quiz valutato: ${quiz?.titolo ?? target.materia}`,
+          messaggio: opzioni?.inviaInChat
+            ? `${docenteRevisore} ha valutato "${quiz?.titolo ?? target.materia}" (${punteggioDocenteTotale}/${target.punteggioMassimoTotale} pt) e ti ha inviato il risultato ed eventuali correzioni nella chat individuale.`
+            : `Il docente ha confermato/revisionato la consegna n° ${target.numeroTentativo} di ${target.materia}. Punteggio finale: ${punteggioDocenteTotale}/${target.punteggioMassimoTotale}.`,
           destinatarioRuolo: 'studente',
           letta: false,
           dataOra: formattaDataOraCorrente(),
           istitutoId: quiz?.istitutoId,
-          studenteId: target.studenteId,
+          studenteId: rifStudente.id ?? target.studenteId,
+          studenteEmail: rifStudente.email,
           studenteRiferimento: target.studenteNome,
           classeId: target.classeId,
           materiaId: target.materiaId,
@@ -4269,14 +6644,41 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         ...notificheAggiornate,
       ];
 
+      const consegneAggiornate = prev.consegneQuiz.map((c) =>
+        c.id === consegnaId ? consegnaAggiornata : c
+      );
+      let badgePerStudenteAggiornati = prev.badgePerStudente;
+      let percorsiQuizNotificatiAggiornati = prev.percorsiQuizNotificati;
+
+      if (!isCompitoInClasse) {
+        const esitoTraguardi = rilevaTraguardiFamigliaDopoConsegne({
+          prev,
+          consegneAggiornate,
+          studenteId: target.studenteId,
+          studenteNome: target.studenteNome,
+          classeId: target.classeId ?? quiz?.classeId ?? '2A',
+          materia: target.materia,
+          istitutoId: quiz?.istitutoId,
+        });
+        badgePerStudenteAggiornati = esitoTraguardi.badgePerStudente;
+        percorsiQuizNotificatiAggiornati = esitoTraguardi.percorsiQuizNotificati;
+        if (esitoTraguardi.notificheAggiunte.length > 0) {
+          notificheAggiornate = [
+            ...esitoTraguardi.notificheAggiunte,
+            ...notificheAggiornate,
+          ];
+        }
+      }
+
       return {
         ...prev,
-        consegneQuiz: prev.consegneQuiz.map((c) =>
-          c.id === consegnaId ? consegnaAggiornata : c
-        ),
+        consegneQuiz: consegneAggiornate,
         tracciamentoErroriEsercizi: mappaErrori,
+        badgePerStudente: badgePerStudenteAggiornati,
+        percorsiQuizNotificati: percorsiQuizNotificatiAggiornati,
         puntiXpPerStudente: puntiXpAggiornati,
         obiettiviClasse: obiettiviAggiornati,
+        messaggiChat: messaggiAggiornati,
         notifiche: notificheAggiornate,
       };
     });
@@ -4637,6 +7039,12 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     );
   };
 
+  const isConsegnaValidaPerPercorso = (consegna: ConsegnaQuiz): boolean => {
+    if (consegna.conteggiaNelPercorso === false) return false;
+    const quiz = stato.quizDidattici.find((q) => q.id === consegna.quizId);
+    return !quiz?.isCompitoInClasse;
+  };
+
   const ottieniProgressoIndividuale = (params: {
     studenteId: string;
     materia?: string;
@@ -4644,6 +7052,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     const materiaFiltroId = params.materia ? generaMateriaId(params.materia) : null;
     const consegne = stato.consegneQuiz.filter((c) => {
       if (c.studenteId !== params.studenteId) return false;
+      if (!isConsegnaValidaPerPercorso(c)) return false;
       if (!materiaFiltroId) return true;
       return (c.materiaId ?? generaMateriaId(c.materia)) === materiaFiltroId;
     });
@@ -4682,6 +7091,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     );
 
     const consegneClasse = stato.consegneQuiz.filter((c) => {
+      if (!isConsegnaValidaPerPercorso(c)) return false;
       if ((c.classeId ?? '').toUpperCase() !== classeUpper) return false;
       const istitutoConsegna = quizIstituto.get(c.quizId);
       if (istitutoConsegna && istitutoConsegna !== params.istitutoId) return false;
@@ -4717,154 +7127,12 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     materia?: string;
     soloMateria?: boolean;
   }): BadgeTraguardo[] => {
-    const progressoInd = ottieniProgressoIndividuale({
-      studenteId: params.studenteId,
+    return calcolaBadgeProfiloDaDati({
+      consegneQuiz: stato.consegneQuiz,
+      gruppiClasse: stato.gruppiClasse,
+      quizDidattici: stato.quizDidattici,
+      ...params,
     });
-    const puntiScienze = ottieniProgressoIndividuale({
-      studenteId: params.studenteId,
-      materia: 'Scienze',
-    }).puntiAttuali;
-    const puntiMate = ottieniProgressoIndividuale({
-      studenteId: params.studenteId,
-      materia: 'Matematica',
-    }).puntiAttuali;
-    const puntiItaliano = ottieniProgressoIndividuale({
-      studenteId: params.studenteId,
-      materia: 'Italiano',
-    }).puntiAttuali;
-    const puntiInglese = ottieniProgressoIndividuale({
-      studenteId: params.studenteId,
-      materia: 'Inglese',
-    }).puntiAttuali;
-    const puntiInfo = ottieniProgressoIndividuale({
-      studenteId: params.studenteId,
-      materia: 'Informatica',
-    }).puntiAttuali;
-
-    const badgeIndividuali: BadgeTraguardo[] = [
-      {
-        id: 'bdg-primo-quiz',
-        titolo: 'Primo Quiz Completato',
-        descrizione: 'Hai consegnato il tuo primo quiz sulla piattaforma.',
-        icona: '★',
-        ambito: 'individuale',
-        sogliaPunti: 10,
-        sbloccato: progressoInd.quizCompletati >= 1,
-      },
-      {
-        id: 'bdg-costanza-60',
-        titolo: 'Percorso Costante',
-        descrizione: 'Raggiungi 60 punti complessivi nei quiz svolti.',
-        icona: '◆',
-        ambito: 'individuale',
-        sogliaPunti: 60,
-        sbloccato: progressoInd.puntiAttuali >= 60,
-      },
-      {
-        id: 'bdg-scienze-18',
-        titolo: 'Esploratore di Scienze',
-        descrizione: 'Accumula almeno 18 punti nei quiz di Scienze.',
-        icona: '✦',
-        ambito: 'individuale',
-        sogliaPunti: 18,
-        materia: 'Scienze',
-        sbloccato: puntiScienze >= 18,
-      },
-      {
-        id: 'bdg-mate-20',
-        titolo: 'Mente Logica',
-        descrizione: 'Accumula almeno 20 punti nei quiz di Matematica.',
-        icona: '▲',
-        ambito: 'individuale',
-        sogliaPunti: 20,
-        materia: 'Matematica',
-        sbloccato: puntiMate >= 20,
-      },
-      {
-        id: 'bdg-italiano-15',
-        titolo: 'Padronanza Linguistica',
-        descrizione: 'Accumula almeno 15 punti nei quiz di Italiano.',
-        icona: '●',
-        ambito: 'individuale',
-        sogliaPunti: 15,
-        materia: 'Italiano',
-        sbloccato: puntiItaliano >= 15,
-      },
-      {
-        id: 'bdg-inglese-10',
-        titolo: 'First Step English',
-        descrizione: 'Accumula almeno 10 punti nei quiz di Inglese.',
-        icona: '◎',
-        ambito: 'individuale',
-        sogliaPunti: 10,
-        materia: 'Inglese',
-        sbloccato: puntiInglese >= 10,
-      },
-      {
-        id: 'bdg-info-10',
-        titolo: 'Esperto Digitale',
-        descrizione: 'Accumula almeno 10 punti nei quiz di Informatica.',
-        icona: '▣',
-        ambito: 'individuale',
-        sogliaPunti: 10,
-        materia: 'Informatica',
-        sbloccato: puntiInfo >= 10,
-      },
-    ];
-
-    const progressoCoop = ottieniProgressoCooperativo({
-      istitutoId: params.istitutoId,
-      classe: params.classe,
-    });
-
-    const badgeCooperativi: BadgeTraguardo[] = progressoCoop
-      ? [
-          {
-            id: `bdg-coop-50-${progressoCoop.classe}`,
-            titolo: 'Squadra Attiva',
-            descrizione: `Il gruppo classe ${progressoCoop.classe} ha raggiunto 50 punti cooperativi.`,
-            icona: '❖',
-            ambito: 'cooperativo',
-            sogliaPunti: 50,
-            classeId: progressoCoop.classe,
-            sbloccato: progressoCoop.puntiAttuali >= 50,
-          },
-          {
-            id: `bdg-coop-100-${progressoCoop.classe}`,
-            titolo: 'Forza di Classe',
-            descrizione: `Il gruppo classe ${progressoCoop.classe} ha superato i 100 punti insieme.`,
-            icona: '♛',
-            ambito: 'cooperativo',
-            sogliaPunti: 100,
-            classeId: progressoCoop.classe,
-            sbloccato: progressoCoop.puntiAttuali >= 100,
-          },
-          {
-            id: `bdg-coop-200-${progressoCoop.classe}`,
-            titolo: 'Obiettivo Condiviso',
-            descrizione: `Raggiungi 200 punti cooperativi nella classe ${progressoCoop.classe}.`,
-            icona: '✧',
-            ambito: 'cooperativo',
-            sogliaPunti: 200,
-            classeId: progressoCoop.classe,
-            sbloccato: progressoCoop.puntiAttuali >= 200,
-          },
-        ]
-      : [];
-
-    const tutti = [...badgeIndividuali, ...badgeCooperativi];
-    if (!params.materia) return tutti;
-
-    const filtroId = generaMateriaId(params.materia);
-    if (params.soloMateria) {
-      return tutti.filter(
-        (b) => Boolean(b.materia) && generaMateriaId(b.materia as string) === filtroId
-      );
-    }
-
-    return tutti.filter(
-      (b) => !b.materia || generaMateriaId(b.materia) === filtroId
-    );
   };
 
   const ottieniRiepilogoPeriodico = (params: {
@@ -4880,7 +7148,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     const mappaMaterie = new Map<string, VoceAndamentoMateria>();
 
     const consegneStudente = stato.consegneQuiz.filter(
-      (c) => c.studenteId === params.studenteId
+      (c) => c.studenteId === params.studenteId && isConsegnaValidaPerPercorso(c)
     );
 
     for (const c of consegneStudente) {
@@ -5160,9 +7428,11 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
           ? generaMateriaId(msg.materia)
           : '';
 
-      if (msgClasse !== classeTarget || msgMateria !== materiaTarget) return false;
+      if (msgMateria !== materiaTarget) return false;
 
-      if (filtro.tipoCanale === 'classe') return true;
+      if (filtro.tipoCanale === 'classe') {
+        return msgClasse === classeTarget;
+      }
 
       if (!filtro.interlocutoreId) return false;
       const andata =
@@ -5278,6 +7548,12 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
 
   const inviaSuggerimentoRipasso = (dati: {
     studenteNome: string;
+    studenteId?: string;
+    studenteEmail?: string;
+    classeId?: string;
+    docenteId?: string;
+    docenteNome?: string;
+    destinatariFamiglia?: string[];
     materia: string;
     titolo?: string;
     messaggio: string;
@@ -5287,6 +7563,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     const messaggioPulito = dati.messaggio.trim();
     if (!studentePulito || !messaggioPulito) return;
 
+    const contatto = trovaContattoStudentePerNome(studentePulito);
     const istitutoRilevato =
       dati.istitutoId ??
       trovaIstitutoStudente(
@@ -5298,13 +7575,71 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     inviaNotifica({
       destinatarioRuolo: 'famiglia',
       istitutoId: istitutoRilevato,
+      studenteId: dati.studenteId ?? contatto?.id,
+      studenteEmail: dati.studenteEmail ?? contatto?.email,
       studenteRiferimento: studentePulito,
+      classeId: dati.classeId,
+      docenteId: dati.docenteId,
+      docenteNome: dati.docenteNome,
+      destinatariFamiglia: dati.destinatariFamiglia,
       materia: dati.materia.trim() || undefined,
       materiaId: generaMateriaId(dati.materia),
       tipo: 'suggerimento_ripasso',
       titolo: dati.titolo?.trim() || `Suggerimento di ripasso in ${dati.materia}`,
       messaggio: messaggioPulito,
     });
+  };
+
+  const registraSessioneStrumentiCompensativi = (params: {
+    studenteId: string;
+    studenteNome: string;
+    studenteEmail?: string;
+    istitutoId?: string;
+    sessioniConsecutive: number;
+    sogliaK?: number;
+  }): boolean => {
+    const sogliaK = params.sogliaK ?? 3;
+    if (params.sessioniConsecutive < sogliaK) return false;
+    const ultimoNotificato =
+      stato.sessioniCompensativeNotificate[params.studenteId] ?? 0;
+    if (ultimoNotificato >= params.sessioniConsecutive) return false;
+    if (ultimoNotificato >= sogliaK && params.sessioniConsecutive < ultimoNotificato + sogliaK) {
+      return false;
+    }
+
+    const contatto = trovaContattoStudentePerNome(params.studenteNome);
+    const istitutoEff =
+      params.istitutoId ??
+      trovaIstitutoStudente(
+        stato.gruppiClasse,
+        normalizzaTesto(params.studenteNome)
+      );
+
+    const nuovaNotifica: NotificaDidattica = {
+      id: generaId('not-dsa-k'),
+      tipo: 'traguardo_raggiunto',
+      eventoFamiglia: 'strumenti_compensativi',
+      titolo: `Utilizzo costante strumenti compensativi (${params.sessioniConsecutive} sessioni consecutive)`,
+      messaggio: `${params.studenteNome} ha utilizzato gli strumenti compensativi DSA (lettura vocale TTS, righello o dettatura) per ${params.sessioniConsecutive} sessioni consecutive (soglia K = ${sogliaK}).`,
+      destinatarioRuolo: 'famiglia',
+      letta: false,
+      dataOra: formattaDataOraCompleta(),
+      istitutoId: istitutoEff,
+      studenteId: params.studenteId,
+      studenteEmail: params.studenteEmail ?? contatto?.email,
+      studenteRiferimento: params.studenteNome,
+    };
+
+    setStato((prev) => ({
+      ...prev,
+      sessioniCompensativeNotificate: {
+        ...prev.sessioniCompensativeNotificate,
+        [params.studenteId]: params.sessioniConsecutive,
+      },
+      notifiche: [nuovaNotifica, ...prev.notifiche],
+    }));
+
+    return true;
   };
 
   const segnaNotificaLetta = (notificaId: string) => {
@@ -5317,7 +7652,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
   };
 
   const confermaPresaVisione = (notificaId: string) => {
-    const timestamp = formattaDataOraCorrente();
+    const timestamp = formattaDataOraCompleta();
     setStato((prev) => ({
       ...prev,
       notifiche: prev.notifiche.map((notifica) =>
@@ -5395,6 +7730,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         isMateriaLinguistica,
         ottieniMaterieStudente,
         creaGruppoClasse,
+        aggiungiPartecipanteEmailAClasse,
         eliminaGruppoClasse,
         aggiungiStudenteAClasse,
         rimuoviStudenteDaClasse,
@@ -5405,9 +7741,14 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         pubblicaDaArchivioPersonale,
         eliminaMateriale,
         attivaLikeMateriale,
+        attivaLikeQuiz,
         attivaConsigliatoDocente,
         isMaterialeConsigliatoDaDocente,
         ottieniMaterialiStudente,
+        ottieniMaterialiClasseDocente,
+        ottieniBozzeMaterialiDocente,
+        adottaMaterialeArchivioPerClasse,
+        salvaMaterialeArchivioInBozza,
         semplificaTestoConIA,
         estraiParoleChiaveIA,
         applicaSemplificazioneAMateriale,
@@ -5415,9 +7756,16 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         modificaDomandaQuiz,
         eliminaDomandaQuiz,
         pubblicaQuiz,
+        modificaQuiz,
+        pubblicaQuizDaBozza,
+        eliminaQuiz,
         aggiornaConfigurazioneQuiz,
         ottieniQuizStudente,
         ottieniQuizMateriaStudente,
+        ottieniQuizClasseDocente,
+        ottieniBozzeQuizDocente,
+        adottaQuizArchivioPerClasse,
+        salvaQuizArchivioInBozza,
         ottieniQuizArchivioPubblico,
         ottieniMaterieArchivioPubblico,
         ottieniRipassoArchivioPubblico,
@@ -5451,6 +7799,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         inviaMessaggioChat,
         inviaNotifica,
         inviaSuggerimentoRipasso,
+        registraSessioneStrumentiCompensativi,
         segnaNotificaLetta,
         confermaPresaVisione,
         segnaTutteNotificheLette,

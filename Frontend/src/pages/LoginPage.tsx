@@ -780,8 +780,16 @@ export function LoginPage() {
                   color: 'var(--text-secondary)',
                 }}
               >
-                Inserisci il codice token univoco fornito dalla scuola (valido per un massimo
-                di 2 account genitore) per collegare il profilo di tuo figlio.
+                Registra un account Famiglia con il codice di attivazione associato allo
+                studente (valido fino a un massimo di <strong>X = 2 utilizzi</strong>). Dopo
+                l&apos;attivazione potrai accedere sempre con la tua e-mail personale e
+                password, e aggiungere altri figli dalla sidebar.
+                <br />
+                <span style={{ fontSize: '0.82rem' }}>
+                  Codici demo disponibili: <code className="mono-code">FAM89X2K</code> (Marco
+                  Rossi), <code className="mono-code">LUM2026B</code> (Giulia Rossi),{' '}
+                  <code className="mono-code">SAR2026A</code> (Sara Neri).
+                </span>
               </p>
 
               <div className="form-row-2">
