@@ -131,6 +131,8 @@ export interface GruppoClasse {
    * Chat di gruppo e percorso cooperativo si attivano quando `studentiAbilitati.length >= 2`.
    */
   studentiAbilitati: string[];
+  /** Elenco strutturato con e-mail istituzionale dei partecipanti al gruppo classe. */
+  partecipanti?: PartecipanteClasse[];
   /** @deprecated Usare `studentiAbilitati`: tutti gli studenti LumEdu sono DSA. */
   studentiDsa?: string[];
   /** Soglia cumulativa di punti del percorso cooperativo (se >= 2 studenti). */
@@ -140,9 +142,61 @@ export interface GruppoClasse {
 export type LivelloVisibilitaMateriale =
   | 'tutte_classi_materia'
   | 'singola_classe'
-  | 'singolo_studente';
+  | 'piu_classi'
+  | 'singolo_studente'
+  | 'alunni_specifici'
+  | 'solo_archivio_pubblico';
 
 export type OrigineMateriale = 'docente' | 'archivio_pubblico';
+
+export interface PartecipanteClasse {
+  id?: string;
+  nome: string;
+  email: string;
+}
+
+export interface AdozioneArchivio {
+  docenteId: string;
+  istitutoId: string;
+  classeId: string;
+  destinatariStudenti?: string[];
+  isBozza?: boolean;
+}
+
+export type VistaDocenteSezione =
+  | 'crea_classe'
+  | 'classe_chat'
+  | 'classe_materiale'
+  | 'classe_quiz'
+  | 'archivio_pubblico'
+  | 'i_miei_post'
+  | 'comunicazioni'
+  | 'bozze_materiali'
+  | 'bozze_quiz'
+  | 'crea_materiale'
+  | 'crea_quiz'
+  | 'avvisi';
+
+export interface NavigazioneDocente {
+  materia: string;
+  vista: VistaDocenteSezione;
+  classeId?: string;
+  gruppoId?: string;
+  studenteChatNome?: string;
+  materialeDaModificareId?: string;
+  quizDaModificareId?: string;
+}
+
+export type VistaFamigliaSezione =
+  | 'dashboard'
+  | 'andamento'
+  | 'comunicazioni'
+  | 'aggiungi_studente';
+
+export interface NavigazioneFamiglia {
+  figlioId?: string;
+  vista: VistaFamigliaSezione;
+}
 
 export interface MaterialeDidattico {
   id: string;
@@ -159,6 +213,10 @@ export interface MaterialeDidattico {
   paroleChiave: string[];
   visibilita: LivelloVisibilitaMateriale;
   destinatarioSpecifica?: string;
+  classiDestinatarie?: string[];
+  destinatariStudenti?: string[];
+  destinatariStudentiIds?: string[];
+  adottatoPerClassi?: AdozioneArchivio[];
   pubblico: boolean;
   isBozza?: boolean;
   dataAggiornamento?: string;
@@ -211,6 +269,14 @@ export interface QuizDidattico {
   isMateriaLinguistica?: boolean;
   titolo: string;
   argomento?: string;
+  origine?: OrigineMateriale;
+  isBozza?: boolean;
+  visibilita?: LivelloVisibilitaMateriale;
+  destinatarioSpecifica?: string;
+  classiDestinatarie?: string[];
+  destinatariStudenti?: string[];
+  destinatariStudentiIds?: string[];
+  adottatoPerClassi?: AdozioneArchivio[];
   /** Condivisione nell'archivio pubblico della piattaforma (non controlla la visibilità in classe). */
   pubblico: boolean;
   /** Flag pubblicazione visibilità agli studenti della classe (default: true). */
@@ -221,6 +287,9 @@ export interface QuizDidattico {
   /** Soglia errori consecutivi per inviare notifica di allerta al docente (default: 3). */
   sogliaErroriAllerta?: number;
   dataPubblicazione?: string;
+  likes?: number;
+  piaciutoDaMe?: boolean;
+  piaciutiDaUtenti?: string[];
   domande: DomandaQuiz[];
 }
 
@@ -341,9 +410,15 @@ export type TipoNotifica =
   | 'consegna_quiz'
   | 'revisione_quiz';
 
+export type EventoAutomaticoFamiglia =
+  | 'nuovo_badge'
+  | 'percorso_quiz'
+  | 'strumenti_compensativi';
+
 export interface NotificaDidattica {
   id: string;
   tipo: TipoNotifica;
+  eventoFamiglia?: EventoAutomaticoFamiglia;
   titolo: string;
   messaggio: string;
   destinatarioRuolo: RuoloUtente | 'tutti';
@@ -353,7 +428,10 @@ export interface NotificaDidattica {
   istitutoId?: string;
   studenteRiferimento?: string;
   docenteId?: string;
+  docenteNome?: string;
   studenteId?: string;
+  studenteEmail?: string;
+  destinatariFamiglia?: string[];
   classeId?: string;
   materiaId?: string;
   materia?: string;
