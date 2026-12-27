@@ -118,6 +118,7 @@ interface DsaContextType {
   sessioniConsecutiveDsa: number;
   utilizziStrumenti: ContatoriStrumentiDsa;
   registraUsoStrumento: (strumento?: TipoStrumentoDsa) => void;
+  registraSessioneStudioConStrumenti: (usatoStrumenti: boolean) => number;
   onboardingCompletato: boolean;
   esitoOnboarding: EsitoOnboardingQuiz | null;
   applicaConfigurazioneIniziale: (preferenze: PreferenzeInizialiDsa) => void;
@@ -670,6 +671,17 @@ export function DsaProvider({ children }: { children: ReactNode }) {
     setConfig((prev) => aggiornaStatoUsoStrumento(prev, strumento));
   };
 
+  const registraSessioneStudioConStrumenti = (usatoStrumenti: boolean): number => {
+    const oggi = ottieniDataLocaleOggi();
+    const nuovoConteggio = usatoStrumenti ? config.sessioniConsecutiveDsa + 1 : 0;
+    setConfig((prev) => ({
+      ...prev,
+      sessioniConsecutiveDsa: usatoStrumenti ? prev.sessioniConsecutiveDsa + 1 : 0,
+      ultimaDataSessione: oggi,
+    }));
+    return nuovoConteggio;
+  };
+
   const setRighelloAttivo = (attivo: boolean) => {
     setConfig((prev) => {
       if (prev.righelloAttivo === attivo) return prev;
@@ -912,6 +924,7 @@ export function DsaProvider({ children }: { children: ReactNode }) {
         sessioniConsecutiveDsa: config.sessioniConsecutiveDsa,
         utilizziStrumenti: config.utilizziStrumenti,
         registraUsoStrumento,
+        registraSessioneStudioConStrumenti,
         onboardingCompletato: config.onboardingCompletato,
         esitoOnboarding: config.esitoOnboarding,
         applicaConfigurazioneIniziale,
