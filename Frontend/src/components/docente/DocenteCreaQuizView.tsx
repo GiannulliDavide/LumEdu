@@ -1,0 +1,813 @@
+import { useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
+import { generaMateriaId, useDidattica } from '../../context/DidatticaContext';
+import type { DomandaQuiz, TipoDomanda } from '../../types/models';
+import { generaQuizDaPromptAI } from '../../utils/aiDidatticaGenerator';
+import { etichettaTipoDomanda } from '../../utils/quizHelpers';
+import { SelettoreDestinatariPubblicazione } from './SelettoreDestinatariPubblicazione';
+import {
+  creaDestinatariIniziali,
+  risolviClasseSingola,
+  risolviIdsStudentiSelezionati,
+  validaDestinatariPubblicazione,
+} from '../../utils/destinatariPubblicazione';
+import type { ValoreDestinatariPubblicazione } from '../../utils/destinatariPubblicazione';
+
+interface DocenteCreaQuizViewProps {
+  materia: string;
+  quizIdIniziale?: string;
+  onApriBozze?: () => void;
+  onFineModifica?: () => void;
+}
+
+export function DocenteCreaQuizView({
+  materia,
+  quizIdIniziale,
+  onApriBozze,
+}: DocenteCreaQuizViewProps) {
+  const { utente, nomeUtente, istitutoAttivo } = useAuth();
+  const {
+    gruppiClasse,
+    domandeQuiz,
+    quizDidattici,
+    isMateriaLinguistica,
+    pubblicaQuiz,
+    modificaQuiz,
+  } = useDidattica();
+
+  const istitutoId = istitutoAttivo?.id ?? 'ist-salvemini';
+  const docenteId = utente?.id ?? 'doc-1';
+  const matIdTarget = generaMateriaId(materia);
+  const linguistica = isMateriaLinguistica(materia);
+
+  const gruppiMateria = gruppiClasse.filter(
+    (g) =>
+      g.istitutoId === istitutoId &&
+      (g.materiaId ?? generaMateriaId(g.materia)) === matIdTarget &&
+      (!g.docenteId || g.docenteId === docenteId)
+  );
+
+  const quizIniziale = quizIdIniziale
+    ? quizDidattici.find((q) => q.id === quizIdIniziale)
+    : undefined;
+
+  const [promptAI, setPromptAI] = useState('');
+  const [numeroDomandeAI, setNumeroDomandeAI] = useState(3);
+  const [titolo, setTitolo] = useState(quizIniziale?.titolo ?? '');
+  const [argomento, setArgomento] = useState(quizIniziale?.argomento ?? '');
+  const [domande, setDomande] = useState<DomandaQuiz[]>(
+    quizIniziale?.domande ?? []
+  );
+  const [isCompitoInClasse, setIsCompitoInClasse] = useState(
+    quizIniziale?.isCompitoInClasse ?? false
+  );
+  const [accumuloRipetizione, setAccumuloRipetizione] = useState(
+    quizIniziale?.accumuloPuntiRipetizione ?? false
+  );
+  const [sogliaAllerta, setSogliaAllerta] = useState(
+    quizIniziale?.sogliaErroriAllerta ?? 3
+  );
+
+  const [destinatari, setDestinatari] = useState<ValoreDestinatariPubblicazione>(() => {
+    if (quizIniziale) {
+      return {
+        visibilita: quizIniziale.visibilita ?? 'singola_classe',
+        classeSingola:
+          quizIniziale.classeId ||
+          quizIniziale.destinatarioSpecifica ||
+          gruppiMateria[0]?.nome ||
+          '2A',
+        classiMultiple: quizIniziale.classiDestinatarie ?? [],
+        studentiSelezionati: quizIniziale.destinatariStudenti ?? [],
+        condividiArchivioPubblico: quizIniziale.pubblico,
+      };
+    }
+    return creaDestinatariIniziali(gruppiMateria);
+  });
+
+  // Aggiunta domanda manuale inline
+  const [nuovoTipo, setNuovoTipo] = useState<TipoDomanda>('chiusa');
+  const [nuovoTesto, setNuovoTesto] = useState('');
+  const [opzioni, setOpzioni] = useState<string[]>(['', '', '']);
+  const [indiceCorretto, setIndiceCorretto] = useState(0);
+  const [rispostaAttesa, setRispostaAttesa] = useState('');
+  const [valoreNumerico, setValoreNumerico] = useState('');
+  const [spiegazione, setSpiegazione] = useState('');
+  const [tolleranzaOrt, setTolleranzaOrt] = useState(!linguistica);
+
+  const [errore, setErrore] = useState('');
+  const [feedback, setFeedback] = useState<{
+    testo: string;
+    isBozza: boolean;
+  } | null>(null);
+
+  const bancaMateria = domandeQuiz.filter(
+    (d) => generaMateriaId(d.materia) === matIdTarget
+  );
+
+  const gestisciGeneraConAI = () => {
+    const promptPulito = promptAI.trim();
+    if (!promptPulito) {
+      setErrore('Scrivi un prompt per generare automaticamente il quiz con AI.');
+      return;
+    }
+    setErrore('');
+    const generato = generaQuizDaPromptAI({
+      prompt: promptPulito,
+      materia,
+      numeroDomande: numeroDomandeAI,
+      isMateriaLinguistica: linguistica,
+    });
+    setTitolo(generato.titolo);
+    setArgomento(generato.argomento);
+    setDomande(generato.domande);
+    setFeedback({
+      testo: `Quiz generato con AI (${generato.domande.length} domande)! Puoi modificarle, aggiungerne altre o salvare subito.`,
+      isBozza: false,
+    });
+  };
+
+  const aggiungiDomandaManuale = () => {
+    setErrore('');
+    const testoPulito = nuovoTesto.trim();
+    if (!testoPulito) {
+      setErrore('Inserisci il testo della domanda da aggiungere.');
+      return;
+    }
+
+    let nuova: DomandaQuiz;
+    if (nuovoTipo === 'chiusa') {
+      const mappate = opzioni
+        .map((t, idxOrig) => ({ t: t.trim(), idxOrig }))
+        .filter((i) => i.t.length > 0);
+      if (mappate.length < 2) {
+        setErrore('Inserisci almeno 2 opzioni per la domanda a scelta multipla.');
+        return;
+      }
+      const idxRimappato = mappate.findIndex((i) => i.idxOrig === indiceCorretto);
+      nuova = {
+        id: `q-man-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        materia,
+        tipo: 'chiusa',
+        sottotipoChiusa: 'scelta_multipla',
+        testo: testoPulito,
+        opzioni: mappate.map((i) => i.t),
+        indiceCorretto: idxRimappato >= 0 ? idxRimappato : 0,
+        puntiMax: 10,
+        spiegazione: spiegazione.trim() || 'Verifica il concetto nella lezione di riferimento.',
+        tolleranzaOrtografica: false,
+      };
+    } else if (nuovoTipo === 'numerica') {
+      const parsed = Number(valoreNumerico.trim().replace(',', '.'));
+      if (!Number.isFinite(parsed)) {
+        setErrore('Inserisci un valore numerico valido per la risposta attesa.');
+        return;
+      }
+      nuova = {
+        id: `q-man-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        materia,
+        tipo: 'numerica',
+        testo: testoPulito,
+        valoreNumerico: parsed,
+        puntiMax: 10,
+        spiegazione: spiegazione.trim() || 'Controlla i passaggi di calcolo sulla linea dei numeri.',
+        tolleranzaOrtografica: false,
+      };
+    } else {
+      nuova = {
+        id: `q-man-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        materia,
+        tipo: 'aperta',
+        testo: testoPulito,
+        rispostaAttesa: rispostaAttesa.trim() || undefined,
+        puntiMax: 15,
+        spiegazione: spiegazione.trim() || 'Confronta i concetti chiave con il docente.',
+        tolleranzaOrtografica: !linguistica && tolleranzaOrt,
+      };
+    }
+
+    setDomande((prev) => [...prev, nuova]);
+    setNuovoTesto('');
+    setOpzioni(['', '', '']);
+    setIndiceCorretto(0);
+    setRispostaAttesa('');
+    setValoreNumerico('');
+    setSpiegazione('');
+  };
+
+  const salvaQuiz = (comeBozza: boolean) => {
+    setErrore('');
+    setFeedback(null);
+
+    const titoloPulito = titolo.trim();
+    if (!titoloPulito) {
+      setErrore('Inserisci il titolo del quiz.');
+      return;
+    }
+    if (domande.length === 0) {
+      setErrore('Aggiungi o genera almeno una domanda prima di salvare.');
+      return;
+    }
+
+    if (!comeBozza) {
+      const errDest = validaDestinatariPubblicazione(destinatari, gruppiMateria);
+      if (errDest) {
+        setErrore(errDest);
+        return;
+      }
+    }
+
+    const classeSingolaEff = risolviClasseSingola(
+      destinatari.classeSingola,
+      gruppiMateria
+    );
+
+    const studentiIds =
+      destinatari.visibilita === 'alunni_specifici' ||
+      destinatari.visibilita === 'singolo_studente'
+        ? risolviIdsStudentiSelezionati(
+            destinatari.studentiSelezionati,
+            gruppiMateria
+          )
+        : undefined;
+
+    const classePrincipale =
+      destinatari.visibilita === 'singola_classe'
+        ? classeSingolaEff
+        : destinatari.visibilita === 'piu_classi' &&
+            destinatari.classiMultiple.length > 0
+          ? destinatari.classiMultiple[0]
+          : (gruppiMateria[0]?.nome ?? '');
+
+    const pubblicoEff =
+      comeBozza || isCompitoInClasse
+        ? false
+        : destinatari.visibilita === 'solo_archivio_pubblico'
+          ? true
+          : destinatari.condividiArchivioPubblico;
+
+    if (quizIniziale) {
+      modificaQuiz(quizIniziale.id, {
+        titolo: titoloPulito,
+        argomento: argomento.trim() || titoloPulito,
+        materia,
+        classeId: classePrincipale,
+        domande,
+        visibilita: destinatari.visibilita,
+        destinatarioSpecifica:
+          destinatari.visibilita === 'singola_classe'
+            ? classeSingolaEff
+            : undefined,
+        classiDestinatarie:
+          destinatari.visibilita === 'piu_classi'
+            ? destinatari.classiMultiple
+            : undefined,
+        destinatariStudenti:
+          destinatari.visibilita === 'alunni_specifici' ||
+          destinatari.visibilita === 'singolo_studente'
+            ? destinatari.studentiSelezionati
+            : undefined,
+        destinatariStudentiIds: studentiIds,
+        isCompitoInClasse,
+        accumuloPuntiRipetizione: isCompitoInClasse ? false : accumuloRipetizione,
+        sogliaErroriAllerta: Math.max(1, sogliaAllerta),
+        pubblico: pubblicoEff,
+        pubblicato: !comeBozza,
+        isBozza: comeBozza,
+      });
+
+      setFeedback({
+        testo: comeBozza
+          ? `Bozza quiz "${titoloPulito}" aggiornata nell'Archivio privato.`
+          : `Quiz "${titoloPulito}" aggiornato e pubblicato.`,
+        isBozza: comeBozza,
+      });
+      return;
+    }
+
+    pubblicaQuiz({
+      istitutoId,
+      classeId: classePrincipale,
+      materia,
+      docenteId,
+      docenteNome: nomeUtente,
+      titolo: titoloPulito,
+      argomento: argomento.trim() || titoloPulito,
+      domande,
+      isBozza: comeBozza,
+      visibilita: destinatari.visibilita,
+      destinatarioSpecifica:
+        destinatari.visibilita === 'singola_classe'
+          ? classeSingolaEff
+          : undefined,
+      classiDestinatarie:
+        destinatari.visibilita === 'piu_classi'
+          ? destinatari.classiMultiple
+          : undefined,
+      destinatariStudenti:
+        destinatari.visibilita === 'alunni_specifici' ||
+        destinatari.visibilita === 'singolo_studente'
+          ? destinatari.studentiSelezionati
+          : undefined,
+      destinatariStudentiIds: studentiIds,
+      pubblico: pubblicoEff,
+      pubblicato: !comeBozza,
+      isCompitoInClasse,
+      accumuloPuntiRipetizione: isCompitoInClasse ? false : accumuloRipetizione,
+      sogliaErroriAllerta: Math.max(1, sogliaAllerta),
+    });
+
+    setPromptAI('');
+    setTitolo('');
+    setArgomento('');
+    setDomande([]);
+    setIsCompitoInClasse(false);
+    setAccumuloRipetizione(false);
+    setDestinatari(creaDestinatariIniziali(gruppiMateria));
+    setFeedback({
+      testo: comeBozza
+        ? `Quiz "${titoloPulito}" salvato nell'Archivio privato.`
+        : `Quiz "${titoloPulito}" pubblicato con successo!`,
+      isBozza: comeBozza,
+    });
+  };
+
+  return (
+    <div className="page-section">
+      <section
+        className="card"
+        style={{
+          display: 'grid',
+          gap: '8px',
+          backgroundImage:
+            'radial-gradient(circle at top right, var(--accent-primary-soft), transparent 60%)',
+        }}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+          <span className="subject-tag">{materia}</span>
+          <span className="value-pill">Crea</span>
+          {quizIniziale && <span className="score-badge">Modalità modifica</span>}
+        </div>
+        <h1 className="page-title">
+          {quizIniziale ? `Modifica Quiz — ${materia}` : `Crea Quiz — ${materia}`}
+        </h1>
+        <p className="card-meta" style={{ margin: 0 }}>
+          Genera automaticamente le domande con l&apos;AI partendo da un prompt oppure
+          componi il quiz manualmente. Puoi salvarlo come bozza, pubblicarlo a classi o
+          alunni specifici, oppure flaggarlo come <strong>Compito in classe</strong>.
+        </p>
+      </section>
+
+      {/* GENERATORE AI DA PROMPT */}
+      <section
+        className="card"
+        style={{
+          display: 'grid',
+          gap: '12px',
+          backgroundColor: 'var(--accent-audio-soft)',
+          borderColor: 'var(--accent-audio)',
+        }}
+      >
+        <div style={{ display: 'grid', gap: '4px' }}>
+          <strong style={{ fontSize: '1.04rem', color: 'var(--accent-audio-text)' }}>
+            Genera automaticamente quiz con AI
+          </strong>
+          <span className="card-meta">
+            Indica l&apos;argomento e il tipo di verifica nel prompt.
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end' }}>
+          <label style={{ display: 'grid', gap: '4px', flex: '1 1 300px' }}>
+            <span className="card-meta" style={{ fontWeight: 700 }}>
+              Prompt per l&apos;AI
+            </span>
+            <textarea
+              rows={2}
+              className="form-textarea"
+              style={{ minHeight: '70px', backgroundColor: 'var(--bg-card)' }}
+              placeholder={`Es. Genera un quiz su ${materia}: i vulcani e le placche tettoniche con domande chiuse e una aperta`}
+              value={promptAI}
+              onChange={(e) => setPromptAI(e.target.value)}
+            />
+          </label>
+
+          <label style={{ display: 'grid', gap: '4px', width: '130px' }}>
+            <span className="card-meta" style={{ fontWeight: 700 }}>
+              N° domande
+            </span>
+            <select
+              className="form-select"
+              style={{ backgroundColor: 'var(--bg-card)' }}
+              value={numeroDomandeAI}
+              onChange={(e) => setNumeroDomandeAI(Number(e.target.value))}
+            >
+              {[2, 3, 4, 5, 6].map((n) => (
+                <option key={n} value={n}>
+                  {n} domande
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            className="btn btn-audio"
+            onClick={gestisciGeneraConAI}
+          >
+            Genera quiz con AI
+          </button>
+        </div>
+      </section>
+
+      {/* CONFIGURAZIONE QUIZ + COMPITO IN CLASSE */}
+      <section className="card" style={{ display: 'grid', gap: '16px' }}>
+        <div className="form-row-2">
+          <label style={{ display: 'grid', gap: '6px' }}>
+            <span className="dsa-label">Titolo del quiz *</span>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Es. Verifica sui Vulcani"
+              value={titolo}
+              onChange={(e) => setTitolo(e.target.value)}
+            />
+          </label>
+
+          <label style={{ display: 'grid', gap: '6px' }}>
+            <span className="dsa-label">Argomento</span>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Es. Tettonica delle placche"
+              value={argomento}
+              onChange={(e) => setArgomento(e.target.value)}
+            />
+          </label>
+        </div>
+
+        {/* FLAG COMPITO IN CLASSE */}
+        <label
+          style={{
+            display: 'grid',
+            gap: '4px',
+            padding: '14px',
+            borderRadius: 'var(--radius-lg)',
+            backgroundColor: isCompitoInClasse
+              ? 'var(--accent-warning-soft)'
+              : 'var(--bg-primary)',
+            border: isCompitoInClasse
+              ? '2px solid var(--accent-warning-border)'
+              : '1px solid var(--border-color)',
+            cursor: 'pointer',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', fontWeight: 700 }}>
+            <input
+              type="checkbox"
+              checked={isCompitoInClasse}
+              onChange={(e) => {
+                const attivo = e.target.checked;
+                setIsCompitoInClasse(attivo);
+                if (attivo) {
+                  setAccumuloRipetizione(false);
+                  setDestinatari((prev) => ({
+                    ...prev,
+                    condividiArchivioPubblico: false,
+                    visibilita:
+                      prev.visibilita === 'solo_archivio_pubblico'
+                        ? 'singola_classe'
+                        : prev.visibilita,
+                  }));
+                }
+              }}
+              style={{
+                width: '18px',
+                height: '18px',
+                accentColor: 'var(--accent-warning-border)',
+              }}
+            />
+            <span>Compito in classe (valutazione esclusiva del docente)</span>
+          </span>
+          <span className="card-meta" style={{ paddingLeft: '28px' }}>
+            Lo studente non vedrà un responso immediato alla consegna: tutte le risposte
+            saranno valutate esclusivamente da te e comunicate personalmente nella chat
+            individuale con un avviso. Non influisce sul punteggio XP né sull&apos;acquisizione
+            di badge.
+          </span>
+        </label>
+
+        <div className="form-row-2" style={{ alignItems: 'center' }}>
+          {!isCompitoInClasse && (
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '10px',
+                padding: '10px 12px',
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'var(--bg-primary)',
+                border: '1px solid var(--border-color)',
+                cursor: 'pointer',
+                fontSize: '0.9rem',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={accumuloRipetizione}
+                onChange={(e) => setAccumuloRipetizione(e.target.checked)}
+              />
+              <span>Consenti accumulo punti anche nei tentativi di ripasso</span>
+            </label>
+          )}
+
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem' }}>
+            <span>Soglia allerta errori consecutivi al docente (N):</span>
+            <input
+              type="number"
+              min={1}
+              max={10}
+              className="form-input mono-num"
+              style={{ width: '80px' }}
+              value={sogliaAllerta}
+              onChange={(e) =>
+                setSogliaAllerta(Math.max(1, Number(e.target.value) || 3))
+              }
+            />
+          </label>
+        </div>
+
+        {/* ELENCO DOMANDE DEL QUIZ */}
+        <div style={{ display: 'grid', gap: '10px' }}>
+          <span className="dsa-label">
+            Domande incluse nel quiz ({domande.length})
+          </span>
+
+          {domande.length === 0 ? (
+            <div className="empty-bento" style={{ padding: '14px' }}>
+              Nessuna domanda ancora inserita. Generane alcune con l&apos;AI sopra oppure
+              aggiungile manualmente qui sotto.
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gap: '8px' }}>
+              {domande.map((dom, idx) => (
+                <article
+                  key={dom.id}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--bg-primary)',
+                    border: '1px solid var(--border-color)',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'grid', gap: '4px', flex: '1 1 280px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                      <span className="value-pill">D{idx + 1}</span>
+                      <span className="card-meta">{etichettaTipoDomanda(dom.tipo)}</span>
+                      <span className="card-meta">({dom.puntiMax ?? 10} pt)</span>
+                    </div>
+                    <strong>{dom.testo}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={() =>
+                      setDomande((prev) => prev.filter((item) => item.id !== dom.id))
+                    }
+                  >
+                    Rimuovi
+                  </button>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* AGGIUNTA DOMANDA MANUALE + BANCA QUESITI */}
+        <details
+          style={{
+            padding: '12px 14px',
+            borderRadius: 'var(--radius-lg)',
+            backgroundColor: 'var(--bg-primary)',
+            border: '1px solid var(--border-color)',
+          }}
+        >
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+            + Aggiungi domanda manuale o dalla Banca Quesiti ({bancaMateria.length})
+          </summary>
+
+          <div style={{ display: 'grid', gap: '12px', marginTop: '12px' }}>
+            {bancaMateria.length > 0 && (
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <span className="card-meta" style={{ fontWeight: 700 }}>
+                  Quesiti già disponibili per {materia}:
+                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {bancaMateria.map((d) => {
+                    const giaNelQuiz = domande.some((item) => item.id === d.id);
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        disabled={giaNelQuiz}
+                        className={`btn btn-sm ${giaNelQuiz ? 'btn-primary' : 'btn-outline'}`}
+                        onClick={() => setDomande((prev) => [...prev, d])}
+                      >
+                        {giaNelQuiz ? '✓ ' : '+ '}
+                        {d.testo.slice(0, 48)}
+                        {d.testo.length > 48 ? '...' : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div
+              style={{
+                display: 'grid',
+                gap: '10px',
+                paddingTop: '10px',
+                borderTop: '1px solid var(--border-color)',
+              }}
+            >
+              <span className="card-meta" style={{ fontWeight: 700 }}>
+                Oppure crea una nuova domanda:
+              </span>
+              <div className="form-row-2">
+                <label style={{ display: 'grid', gap: '4px' }}>
+                  <span className="card-meta">Tipologia</span>
+                  <select
+                    className="form-select"
+                    style={{ backgroundColor: 'var(--bg-card)' }}
+                    value={nuovoTipo}
+                    onChange={(e) => setNuovoTipo(e.target.value as TipoDomanda)}
+                  >
+                    <option value="chiusa">Scelta multipla</option>
+                    <option value="aperta">Risposta aperta</option>
+                    <option value="numerica">Calcolo numerico</option>
+                  </select>
+                </label>
+                <label style={{ display: 'grid', gap: '4px' }}>
+                  <span className="card-meta">Testo domanda</span>
+                  <input
+                    type="text"
+                    className="form-input"
+                    style={{ backgroundColor: 'var(--bg-card)' }}
+                    value={nuovoTesto}
+                    onChange={(e) => setNuovoTesto(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              {nuovoTipo === 'chiusa' && (
+                <div style={{ display: 'grid', gap: '6px' }}>
+                  {opzioni.map((opz, idx) => (
+                    <div key={idx} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <input
+                        type="radio"
+                        name="crea-quiz-opz-corretta"
+                        checked={indiceCorretto === idx}
+                        onChange={() => setIndiceCorretto(idx)}
+                        aria-label={`Segna opzione ${idx + 1} come corretta`}
+                      />
+                      <input
+                        type="text"
+                        className="form-input"
+                        style={{ backgroundColor: 'var(--bg-card)' }}
+                        placeholder={`Opzione ${idx + 1}`}
+                        value={opz}
+                        onChange={(e) =>
+                          setOpzioni((prev) =>
+                            prev.map((v, i) => (i === idx ? e.target.value : v))
+                          )
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {nuovoTipo === 'aperta' && (
+                <div style={{ display: 'grid', gap: '6px' }}>
+                  <input
+                    type="text"
+                    className="form-input"
+                    style={{ backgroundColor: 'var(--bg-card)' }}
+                    placeholder="Risposta di riferimento (opzionale)"
+                    value={rispostaAttesa}
+                    onChange={(e) => setRispostaAttesa(e.target.value)}
+                  />
+                  {!linguistica && (
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.86rem' }}>
+                      <input
+                        type="checkbox"
+                        checked={tolleranzaOrt}
+                        onChange={(e) => setTolleranzaOrt(e.target.checked)}
+                      />
+                      <span>Tolleranza ortografica non punitiva</span>
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {nuovoTipo === 'numerica' && (
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="form-input mono-num"
+                  style={{ maxWidth: '200px', backgroundColor: 'var(--bg-card)' }}
+                  placeholder="Valore atteso"
+                  value={valoreNumerico}
+                  onChange={(e) => setValoreNumerico(e.target.value)}
+                />
+              )}
+
+              <input
+                type="text"
+                className="form-input"
+                style={{ backgroundColor: 'var(--bg-card)' }}
+                placeholder="Spiegazione (mostrata dopo il controllo o ripasso)"
+                value={spiegazione}
+                onChange={(e) => setSpiegazione(e.target.value)}
+              />
+
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={aggiungiDomandaManuale}
+                >
+                  + Aggiungi domanda al quiz
+                </button>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <SelettoreDestinatariPubblicazione
+          idPrefisso="crea-quiz"
+          materia={materia}
+          gruppiMateria={gruppiMateria}
+          valore={destinatari}
+          nascondiArchivioPubblicoSeCompito={isCompitoInClasse}
+          onChange={setDestinatari}
+        />
+
+        {errore && (
+          <div role="alert" className="quiz-feedback wrong" style={{ marginTop: 0 }}>
+            {errore}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => salvaQuiz(false)}
+          >
+            Pubblica quiz
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => salvaQuiz(true)}
+          >
+            Salva come bozza
+          </button>
+        </div>
+
+        {feedback && (
+          <div
+            role="status"
+            className="quiz-feedback correct"
+            style={{
+              marginTop: 0,
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '10px',
+            }}
+          >
+            <span>{feedback.testo}</span>
+            {feedback.isBozza && onApriBozze && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={onApriBozze}
+              >
+                Vai a Bozze quiz →
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
