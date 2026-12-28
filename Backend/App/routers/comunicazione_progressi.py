@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -94,10 +94,53 @@ class NotificaOut(BaseModel):
 class InviaSuggerimentoRipassoRequest(BaseModel):
     id_studente: int
     id_materia: int | None = None
+    materia: str | None = None
     tipo: Literal["comunicazione", "suggerimento_ripasso"] = "suggerimento_ripasso"
     titolo: str = Field(min_length=1, max_length=200)
     testo: str = Field(min_length=1, max_length=2000)
     id_famiglia: int | None = None
+
+
+class ErroreConsecutivoOut(BaseModel):
+    chiave: str
+    id_studente: int
+    studente_nome: str
+    id_quiz: int
+    quiz_titolo: str
+    quiz_argomento: str | None
+    id_domanda: int
+    numero_domanda: int
+    id_materia: int
+    materia_nome: str
+    id_docente: int
+    errori_consecutivi: int
+    soglia_allerta: int
+    notifica_inviata: bool
+    ultimo_errore_at: datetime | None
+
+
+class VoceReportMateriaOut(BaseModel):
+    id_materia: int
+    materia_codice: str
+    materia_nome: str
+    punteggio_assoluto_totale: float
+    punteggio_periodo_corrente: float
+    punteggio_periodo_precedente: float
+    incremento: float
+    tentativi_nel_periodo: int
+
+
+class ReportPeriodicoOut(BaseModel):
+    id_studente: int
+    studente_nome: str
+    cadenza: Literal["settimanale", "bisettimanale", "mensile"]
+    inizio_periodo_corrente: datetime
+    fine_periodo_corrente: datetime
+    inizio_periodo_precedente: datetime
+    fine_periodo_precedente: datetime
+    voci_per_materia: list[VoceReportMateriaOut]
+    materie_punteggio_piu_alto: list[VoceReportMateriaOut]
+    materie_incremento_maggiore: list[VoceReportMateriaOut]
 
 
 class SessioneCompensativaRequest(BaseModel):
@@ -528,11 +571,21 @@ def invia_suggerimento_ripasso(
 
     stu_u = db.query(models.Utente).filter_by(id=dati.id_studente).first()
     mat = db.query(models.Materia).filter_by(id=dati.id_materia).first() if dati.id_materia else None
+    if mat is None and dati.materia and dati.materia.strip():
+        mat = (
+            db.query(models.Materia)
+            .filter(
+                (func.lower(models.Materia.nome) == dati.materia.strip().lower())
+                | (func.lower(models.Materia.codice) == dati.materia.strip().lower())
+            )
+            .first()
+        )
+    id_mat_eff = mat.id if mat else dati.id_materia
     create: list[models.Comunicazione] = []
     for fid in famiglia_ids:
         com = models.Comunicazione(
             id_docente=contesto.docente.id,
-            id_materia=dati.id_materia,
+            id_materia=id_mat_eff,
             id_studente=dati.id_studente,
             id_famiglia=fid,
             tipo=dati.tipo,
@@ -609,6 +662,176 @@ def registra_sessione_compensativa(
         sessione_consecutiva_num=int(pref.sessioni_consecutive_strumenti),
         soglia_k=int(pref.soglia_notifica_k),
         notifica_inviata=int(pref.ultima_notifica_k_inviata) > ultimo_k_prima,
+    )
+
+
+@router.get("/notifiche/errori-consecutivi", response_model=list[ErroreConsecutivoOut])
+def elenco_errori_consecutivi(
+    studente_id: int | None = Query(default=None),
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    """RF-26: restituisce lo stato del tracciamento errori consecutivi per domanda."""
+    q = (
+        db.query(
+            models.TracciamentoErroriDomanda,
+            models.Quiz,
+            models.Domanda,
+            models.Materia,
+            models.Utente,
+        )
+        .join(models.Quiz, models.Quiz.id == models.TracciamentoErroriDomanda.id_quiz)
+        .join(models.Domanda, models.Domanda.id == models.TracciamentoErroriDomanda.id_domanda)
+        .join(models.Materia, models.Materia.id == models.Quiz.id_materia)
+        .join(models.Utente, models.Utente.id == models.TracciamentoErroriDomanda.id_studente)
+        .filter(models.TracciamentoErroriDomanda.errori_consecutivi > 0)
+    )
+
+    if contesto.ruolo == "docente" and contesto.docente is not None:
+        q = q.filter(models.Quiz.id_docente == contesto.docente.id)
+        if studente_id is not None:
+            q = q.filter(models.TracciamentoErroriDomanda.id_studente == studente_id)
+    elif contesto.ruolo == "studente" and contesto.studente is not None:
+        q = q.filter(models.TracciamentoErroriDomanda.id_studente == contesto.studente.id)
+    elif contesto.ruolo == "famiglia" and contesto.famiglia is not None:
+        stu = _studente_per_famiglia(db, contesto.famiglia.id, studente_id)
+        if stu is None:
+            return []
+        q = q.filter(models.TracciamentoErroriDomanda.id_studente == stu.id)
+    else:
+        return []
+
+    righe = q.order_by(models.TracciamentoErroriDomanda.errori_consecutivi.desc()).all()
+    return [
+        ErroreConsecutivoOut(
+            chiave=f"{tr.id_studente}::{tr.id_quiz}::{tr.id_domanda}",
+            id_studente=tr.id_studente,
+            studente_nome=u.nome,
+            id_quiz=qz.id,
+            quiz_titolo=qz.titolo,
+            quiz_argomento=qz.argomento,
+            id_domanda=dom.id,
+            numero_domanda=dom.ordine,
+            id_materia=mat.id,
+            materia_nome=mat.nome,
+            id_docente=qz.id_docente,
+            errori_consecutivi=int(tr.errori_consecutivi),
+            soglia_allerta=int(qz.soglia_errori_allerta),
+            notifica_inviata=bool(tr.notifica_inviata),
+            ultimo_errore_at=tr.ultimo_errore_at,
+        )
+        for tr, qz, dom, mat, u in righe
+    ]
+
+
+@router.get("/progressi/report-periodico", response_model=ReportPeriodicoOut)
+def ottieni_report_periodico(
+    cadenza: Literal["settimanale", "bisettimanale", "mensile"] | None = Query(default=None),
+    studente_id: int | None = Query(default=None),
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    """RF-24: Report periodico di miglioramento calcolato sui tentativi nel DB."""
+    target_stu: models.Studente | None = None
+    if contesto.ruolo == "studente":
+        target_stu = contesto.studente
+    elif contesto.ruolo == "famiglia" and contesto.famiglia is not None:
+        target_stu = _studente_per_famiglia(db, contesto.famiglia.id, studente_id)
+    elif contesto.ruolo == "docente" and studente_id is not None:
+        target_stu = db.query(models.Studente).filter_by(id=studente_id).first()
+
+    if target_stu is None:
+        raise HTTPException(status_code=404, detail="Studente non trovato.")
+    stu_u = db.query(models.Utente).filter_by(id=target_stu.id).first()
+
+    cadenza_eff = cadenza or target_stu.cadenza_riepilogo or "settimanale"
+    if cadenza_eff not in {"settimanale", "bisettimanale", "mensile"}:
+        cadenza_eff = "settimanale"
+
+    giorni = 7 if cadenza_eff == "settimanale" else 14 if cadenza_eff == "bisettimanale" else 30
+    now = datetime.now(timezone.utc)
+    inizio_corr = now - timedelta(days=giorni)
+    inizio_prec = inizio_corr - timedelta(days=giorni)
+
+    mappa_materie: dict[int, VoceReportMateriaOut] = {}
+
+    righe_psm = (
+        db.query(models.PunteggioStudenteMateria, models.Materia)
+        .join(models.Materia, models.Materia.id == models.PunteggioStudenteMateria.id_materia)
+        .filter(models.PunteggioStudenteMateria.id_studente == target_stu.id)
+        .all()
+    )
+    for psm, mat in righe_psm:
+        mappa_materie[mat.id] = VoceReportMateriaOut(
+            id_materia=mat.id,
+            materia_codice=mat.codice,
+            materia_nome=mat.nome,
+            punteggio_assoluto_totale=float(psm.punteggio_totale),
+            punteggio_periodo_corrente=0.0,
+            punteggio_periodo_precedente=0.0,
+            incremento=0.0,
+            tentativi_nel_periodo=0,
+        )
+
+    righe_t = (
+        db.query(models.TentativoQuizStudente, models.Quiz, models.Materia)
+        .join(models.Quiz, models.Quiz.id == models.TentativoQuizStudente.id_quiz)
+        .join(models.Materia, models.Materia.id == models.Quiz.id_materia)
+        .filter(
+            models.TentativoQuizStudente.id_studente == target_stu.id,
+            models.TentativoQuizStudente.conteggia_nel_percorso.is_(True),
+            models.Quiz.is_compito_in_classe.is_(False),
+        )
+        .all()
+    )
+    for t, _qz, mat in righe_t:
+        voce = mappa_materie.get(mat.id)
+        if voce is None:
+            voce = VoceReportMateriaOut(
+                id_materia=mat.id,
+                materia_codice=mat.codice,
+                materia_nome=mat.nome,
+                punteggio_assoluto_totale=0.0,
+                punteggio_periodo_corrente=0.0,
+                punteggio_periodo_precedente=0.0,
+                incremento=0.0,
+                tentativi_nel_periodo=0,
+            )
+            mappa_materie[mat.id] = voce
+
+        data_inv = t.data_invio
+        if data_inv.tzinfo is None:
+            data_inv = data_inv.replace(tzinfo=timezone.utc)
+        xp_val = float(t.punti_xp or 0)
+        if inizio_corr <= data_inv <= now:
+            voce.punteggio_periodo_corrente += xp_val
+            voce.tentativi_nel_periodo += 1
+        elif inizio_prec <= data_inv < inizio_corr:
+            voce.punteggio_periodo_precedente += xp_val
+
+    voci = sorted(mappa_materie.values(), key=lambda v: v.materia_nome)
+    for v in voci:
+        v.incremento = round(v.punteggio_periodo_corrente - v.punteggio_periodo_precedente, 2)
+        v.punteggio_periodo_corrente = round(v.punteggio_periodo_corrente, 2)
+        v.punteggio_periodo_precedente = round(v.punteggio_periodo_precedente, 2)
+
+    max_ass = max((v.punteggio_assoluto_totale for v in voci), default=0.0)
+    piu_alti = [v for v in voci if v.punteggio_assoluto_totale == max_ass] if max_ass > 0 else []
+
+    max_inc = max((v.incremento for v in voci if v.incremento > 0), default=0.0)
+    inc_maggiori = [v for v in voci if v.incremento == max_inc] if max_inc > 0 else []
+
+    return ReportPeriodicoOut(
+        id_studente=target_stu.id,
+        studente_nome=stu_u.nome if stu_u else "Studente",
+        cadenza=cadenza_eff,  # type: ignore[arg-type]
+        inizio_periodo_corrente=inizio_corr,
+        fine_periodo_corrente=now,
+        inizio_periodo_precedente=inizio_prec,
+        fine_periodo_precedente=inizio_corr,
+        voci_per_materia=voci,
+        materie_punteggio_piu_alto=piu_alti,
+        materie_incremento_maggiore=inc_maggiori,
     )
 
 

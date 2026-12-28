@@ -50,6 +50,13 @@ class RisultatoGenerazioneQuiz:
     tempo_elaborazione_ms: int
 
 
+@dataclass
+class RisultatoSpiegazioneRisposta:
+    spiegazione_ai: str
+    modalita_ai: str
+    tempo_elaborazione_ms: int
+
+
 _SOSTITUZIONI_LESSICALI: tuple[tuple[str, str], ...] = (
     ("al fine di", "per"),
     ("in grado di", "capace di"),
@@ -617,6 +624,89 @@ def genera_bozze_quiz(
     return RisultatoGenerazioneQuiz(
         bozze_domande=bozze_loc,
         num_parole=num_parole,
+        modalita_ai="locale_gratuita",
+        tempo_elaborazione_ms=ms,
+    )
+
+
+def spiega_risposta_ai(
+    domanda: str,
+    risposta_studente: str,
+    soluzione_corretta: str,
+    esito: str,
+    spiegazione_base: str | None = None,
+    materia: str | None = None,
+    is_materia_linguistica: bool = False,
+) -> RisultatoSpiegazioneRisposta:
+    """Genera una breve spiegazione inclusiva e non punitiva (RF-19) per lo studente."""
+    t0 = time.perf_counter()
+    dom_p = domanda.strip()
+    risp_p = risposta_studente.strip() or "Nessuna risposta inserita"
+    sol_p = soluzione_corretta.strip()
+    base_p = (spiegazione_base or "").strip()
+    mat_p = (materia or "questa materia").strip()
+
+    system_prompt = (
+        "Sei un tutor AI di didattica inclusiva per studenti italiani con DSA. "
+        "Fornisci una spiegazione BREVE (massimo 3 frasi corte e semplici), incoraggiante, "
+        "non punitiva e priva di corsivo o markdown, per aiutare lo studente a capire "
+        "la risposta corretta a un quesito. Rispondi SOLO in testo semplice in italiano."
+    )
+    user_prompt = (
+        f"Materia: {mat_p} ({'linguistica' if is_materia_linguistica else 'non linguistica'})\n"
+        f"Domanda: {dom_p}\n"
+        f"Risposta dello studente: {risp_p}\n"
+        f"Soluzione di riferimento: {sol_p}\n"
+        f"Esito: {esito}\n"
+        f"Nota docente: {base_p or 'Non disponibile'}\n"
+        "Spiega brevemente perché la soluzione è corretta."
+    )
+
+    risposta_llm = _chiama_llm_compatibile(system_prompt, user_prompt)
+    if risposta_llm:
+        testo_pulito = re.sub(r"[*_`#]+", "", risposta_llm).strip()
+        if testo_pulito:
+            ms = int((time.perf_counter() - t0) * 1000)
+            return RisultatoSpiegazioneRisposta(
+                spiegazione_ai=testo_pulito,
+                modalita_ai="api_esterna",
+                tempo_elaborazione_ms=ms,
+            )
+
+    # Motore locale inclusivo (fallback gratuito quando non è configurato un LLM esterno)
+    parti: list[str] = []
+    if esito == "esatta":
+        parti.append("Ottimo lavoro! La tua risposta è corretta.")
+    elif esito == "esatta_con_avviso":
+        parti.append(
+            f"Ottimo lavoro! Il concetto è corretto e hai ottenuto il punteggio pieno. "
+            f"Ricorda solo la grafia: «{sol_p}»."
+        )
+    elif esito == "in_attesa_docente":
+        parti.append(
+            "Questa risposta sarà valutata dal docente. Intanto puoi confrontarla con la traccia di riferimento."
+        )
+    else:
+        if risp_p.lower().startswith("nessuna"):
+            parti.append(f"Nessun problema: la risposta corretta per questo quesito è «{sol_p}».")
+        else:
+            parti.append(
+                f"Hai risposto «{risp_p}», mentre la soluzione corretta è «{sol_p}». "
+                "Rivediamolo insieme con calma."
+            )
+
+    if base_p:
+        sempl, _ = _semplifica_locale(base_p)
+        parti.append(sempl.replace("\n", " "))
+    elif sol_p and esito != "esatta_con_avviso":
+        parti.append(
+            f"In {mat_p}, il punto chiave da ricordare è proprio «{sol_p}»."
+        )
+
+    spiegazione_loc = " ".join(p.strip() for p in parti if p.strip())
+    ms = int((time.perf_counter() - t0) * 1000)
+    return RisultatoSpiegazioneRisposta(
+        spiegazione_ai=spiegazione_loc,
         modalita_ai="locale_gratuita",
         tempo_elaborazione_ms=ms,
     )

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useDidattica } from '../../context/DidatticaContext';
 import { useDsa } from '../../context/DsaContext';
-import type { CadenzaRiepilogo } from '../../types/models';
+import { didatticaApi } from '../../services/didatticaApi';
+import type { CadenzaRiepilogo, RiepilogoPeriodicoStudente } from '../../types/models';
 
 export interface ProfiloStudenteViewProps {
   onApriBadge?: () => void;
@@ -76,10 +77,51 @@ export function ProfiloStudenteView({
     materia: filtroCooperativo === 'tutte' ? undefined : filtroCooperativo,
   });
 
-  const riepilogo = ottieniRiepilogoPeriodico({
+  const riepilogoLocale = ottieniRiepilogoPeriodico({
     studenteId,
     cadenza: cadenzaAttiva,
   });
+
+  const [riepilogoDb, setRiepilogoDb] = useState<RiepilogoPeriodicoStudente | null>(null);
+
+  useEffect(() => {
+    let annullato = false;
+    didatticaApi
+      .ottieniReportPeriodico({ cadenza: cadenzaAttiva })
+      .then((res) => {
+        if (annullato) return;
+        const fmt = (iso: string) =>
+          new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+        const mapVoce = (v: (typeof res.voci_per_materia)[number]) => ({
+          materia: v.materia_nome,
+          materiaId: v.materia_codice.toLowerCase(),
+          punteggioAssolutoTotale: v.punteggio_assoluto_totale,
+          punteggioPeriodoCorrente: v.punteggio_periodo_corrente,
+          punteggioPeriodoPrecedente: v.punteggio_periodo_precedente,
+          incremento: v.incremento,
+          tentativiNelPeriodo: v.tentativi_nel_periodo,
+        });
+        setRiepilogoDb({
+          cadenza: res.cadenza,
+          inizioPeriodoCorrente: fmt(res.inizio_periodo_corrente),
+          finePeriodoCorrente: fmt(res.fine_periodo_corrente),
+          inizioPeriodoPrecedente: fmt(res.inizio_periodo_precedente),
+          finePeriodoPrecedente: fmt(res.fine_periodo_precedente),
+          vociPerMateria: res.voci_per_materia.map(mapVoce),
+          materiePunteggioPiuAlto: res.materie_punteggio_piu_alto.map(mapVoce),
+          materieIncrementoMaggiore: res.materie_incremento_maggiore.map(mapVoce),
+        });
+      })
+      .catch(() => {
+        if (!annullato) setRiepilogoDb(null);
+      });
+    return () => {
+      annullato = true;
+    };
+  }, [cadenzaAttiva, utente?.id]);
+
+  const riepilogo =
+    riepilogoDb && riepilogoDb.vociPerMateria.length > 0 ? riepilogoDb : riepilogoLocale;
 
   const badgeOttenuti = ottieniBadgeProfilo({
     studenteId,

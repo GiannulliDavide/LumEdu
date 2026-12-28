@@ -14,6 +14,19 @@ function normalizza(valore: string): string {
     .replace(/\s+/g, ' ');
 }
 
+function formattaDataOra(valore?: string): string {
+  if (!valore) return '';
+  const ms = Date.parse(valore);
+  if (!Number.isFinite(ms)) return valore;
+  return new Date(ms).toLocaleString('it-IT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function etichettaTipoComunicazione(tipo: TipoNotifica): string {
   switch (tipo) {
     case 'suggerimento_ripasso':
@@ -208,7 +221,7 @@ export function FamigliaComunicazioniView() {
                     {notifica.messaggio}
                   </p>
                   <span className="card-meta mono-num">
-                    Ricevuta: {notifica.dataOra}
+                    Ricevuta: {formattaDataOra(notifica.dataOra)}
                   </span>
                 </div>
 
@@ -218,7 +231,7 @@ export function FamigliaComunicazioniView() {
                       className="inline-pill-ok mono-num"
                       style={{ padding: '8px 14px' }}
                     >
-                      Presa visione registrata ({notifica.presaVisioneDataOra})
+                      Presa visione registrata ({formattaDataOra(notifica.presaVisioneDataOra)})
                     </span>
                   ) : (
                     <button

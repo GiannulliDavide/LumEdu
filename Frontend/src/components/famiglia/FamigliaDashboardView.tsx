@@ -40,6 +40,19 @@ function classificaEventoFamiglia(
   return 'nuovo_badge';
 }
 
+function formattaDataOra(valore?: string): string {
+  if (!valore) return '';
+  const ms = Date.parse(valore);
+  if (!Number.isFinite(ms)) return valore;
+  return new Date(ms).toLocaleString('it-IT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function etichettaEvento(
   evento: Exclude<FiltroEventoDashboard, 'tutti'>
 ): string {
@@ -370,7 +383,7 @@ export function FamigliaDashboardView({
                       {notifica.materia && (
                         <span className="value-pill">{notifica.materia}</span>
                       )}
-                      <span className="card-meta mono-num">{notifica.dataOra}</span>
+                      <span className="card-meta mono-num">{formattaDataOra(notifica.dataOra)}</span>
                     </div>
                     <strong>{notifica.titolo}</strong>
                     <p style={{ margin: 0, fontSize: '0.94rem', color: 'var(--text-secondary)' }}>
@@ -390,7 +403,7 @@ export function FamigliaDashboardView({
                     )}
                     {notifica.presaVisioneDataOra ? (
                       <span className="inline-pill-ok mono-num">
-                        Presa visione ({notifica.presaVisioneDataOra})
+                        Presa visione ({formattaDataOra(notifica.presaVisioneDataOra)})
                       </span>
                     ) : (
                       <button

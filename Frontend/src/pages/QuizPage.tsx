@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { didatticaApi } from '../services/didatticaApi';
 import { generaMateriaId, useDidattica } from '../context/DidatticaContext';
 import type {
   ConsegnaQuiz,
@@ -136,6 +137,9 @@ export function QuizPage({
   const [allerteUltime, setAllerteUltime] = useState<string[]>([]);
   const [pannelloOverrideAperto, setPannelloOverrideAperto] = useState<boolean>(false);
   const [feedbackOverride, setFeedbackOverride] = useState<string>('');
+  const [spiegazioniAi, setSpiegazioniAi] = useState<
+    Record<string, { testo: string; modalita: string; caricamento: boolean }>
+  >({});
 
   // Reset alla lista quando lo studente cambia materia dalla sidebar
   const [materiaPrecedente, setMateriaPrecedente] = useState(materiaCorrenteStudente);
@@ -148,6 +152,7 @@ export function QuizPage({
     setAllerteUltime([]);
     setPannelloOverrideAperto(false);
     setFeedbackOverride('');
+    setSpiegazioniAi({});
   }
 
   // ==================== STATI DOCENTE ====================
@@ -1619,8 +1624,18 @@ export function QuizPage({
             </div>
           </section>
         ) : (
-          <div style={{ display: 'grid', gap: '14px' }}>
-            {riepiloghiQuizMateria.map((item) => {
+          (() => {
+            const quizConsigliati = riepiloghiQuizMateria.filter(
+              (item) => Boolean(item.quiz.isConsigliato || item.quiz.consigliatoDalDocente)
+            );
+            const quizAssegnati = riepiloghiQuizMateria.filter(
+              (item) => !item.quiz.isConsigliato && !item.quiz.consigliatoDalDocente
+            );
+
+            const renderCardQuizStudente = (
+              item: (typeof riepiloghiQuizMateria)[number],
+              etichettaSezione: 'assegnato' | 'consigliato'
+            ) => {
               const { quiz } = item;
               return (
                 <article
@@ -1630,6 +1645,10 @@ export function QuizPage({
                     display: 'grid',
                     gap: '12px',
                     boxShadow: 'var(--shadow-xs)',
+                    borderLeft:
+                      etichettaSezione === 'consigliato'
+                        ? '4px solid var(--accent-audio)'
+                        : '4px solid var(--accent-primary)',
                   }}
                 >
                   <div
@@ -1644,6 +1663,17 @@ export function QuizPage({
                     <div style={{ display: 'grid', gap: '6px', flex: '1 1 300px' }}>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
                         <span className="subject-tag">{quiz.materia}</span>
+                        <span
+                          className={
+                            etichettaSezione === 'consigliato'
+                              ? 'inline-pill-ok'
+                              : 'value-pill'
+                          }
+                        >
+                          {etichettaSezione === 'consigliato'
+                            ? 'Consigliato'
+                            : 'Assegnato in classe'}
+                        </span>
                         <span className="value-pill mono-num">
                           {quiz.domande.length}{' '}
                           {quiz.domande.length === 1 ? 'domanda' : 'domande'}
@@ -1708,7 +1738,6 @@ export function QuizPage({
                           </button>
                         )}
 
-                        {/* Pulsante Ripassa affianco al nome del quiz dopo la prima volta (non per compiti in classe) */}
                         {item.mostraPulsanteRipassa && !quiz.isCompitoInClasse && (
                           <button
                             type="button"
@@ -1789,8 +1818,69 @@ export function QuizPage({
                   </div>
                 </article>
               );
-            })}
-          </div>
+            };
+
+            return (
+              <div style={{ display: 'grid', gap: '22px' }}>
+                <section style={{ display: 'grid', gap: '12px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+                      Quiz assegnati in classe ({quizAssegnati.length})
+                    </h2>
+                    <span className="value-pill">Percorso classe {classeStudente}</span>
+                  </div>
+                  {quizAssegnati.length === 0 ? (
+                    <div className="card empty-bento">
+                      Nessun quiz obbligatorio assegnato in questa classe per{' '}
+                      {materiaCorrenteStudente}.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gap: '12px' }}>
+                      {quizAssegnati.map((item) =>
+                        renderCardQuizStudente(item, 'assegnato')
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                <section style={{ display: 'grid', gap: '12px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+                      Quiz consigliati ({quizConsigliati.length})
+                    </h2>
+                    <span className="inline-pill-ok">Facoltativi · Per allenarti</span>
+                  </div>
+                  {quizConsigliati.length === 0 ? (
+                    <div className="card empty-bento">
+                      Nessun quiz consigliato al momento per {materiaCorrenteStudente}.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gap: '12px' }}>
+                      {quizConsigliati.map((item) =>
+                        renderCardQuizStudente(item, 'consigliato')
+                      )}
+                    </div>
+                  )}
+                </section>
+              </div>
+            );
+          })()
         )}
       </div>
     );
@@ -2585,43 +2675,123 @@ export function QuizPage({
                 </div>
               )}
 
-              {/* Spiegazione testuale SOLO su richiesta esplicita dello studente */}
-              {voce.spiegazioneSbloccata && voce.spiegazione ? (
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    backgroundColor: 'var(--bg-primary)',
-                    border: '1px dashed var(--accent-primary)',
-                    display: 'grid',
-                    gap: '6px',
-                  }}
-                >
-                  <strong style={{ fontSize: '0.88rem', color: 'var(--accent-primary-text)' }}>
-                    Spiegazione del quesito
-                  </strong>
-                  <TtsTextReader
-                    idSorgente={`spieg-${voce.domandaId}`}
-                    testo={voce.spiegazione}
-                    mostraControllo={true}
-                    etichettaAscolta="Ascolta spiegazione"
-                  />
-                </div>
-              ) : (
-                <div>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline"
-                    onClick={() => {
-                      if (consegnaApertaId) {
-                        sbloccaSpiegazioneRisposta(consegnaApertaId, voce.domandaId);
-                      }
-                    }}
-                  >
-                    Mostra spiegazione
-                  </button>
-                </div>
-              )}
+              {/* Spiegazione testuale AI SOLO su richiesta esplicita dello studente (RF-19) */}
+              {(() => {
+                const chiaveSpieg = `${consegnaApertaId ?? 'csg'}::${voce.domandaId}`;
+                const aiState = spiegazioniAi[chiaveSpieg];
+                const richiediSpiegazioneAi = () => {
+                  if (consegnaApertaId) {
+                    sbloccaSpiegazioneRisposta(consegnaApertaId, voce.domandaId);
+                  }
+                  setSpiegazioniAi((prev) => ({
+                    ...prev,
+                    [chiaveSpieg]: { testo: '', modalita: '', caricamento: true },
+                  }));
+                  const domIdNum = Number(voce.domandaId);
+                  void didatticaApi
+                    .spiegaRispostaAI({
+                      domanda_id:
+                        Number.isFinite(domIdNum) && domIdNum > 0
+                          ? domIdNum
+                          : undefined,
+                      domanda: voce.testo,
+                      risposta_studente: voce.rispostaStudente,
+                      soluzione_corretta: voce.soluzioneCorretta,
+                      esito: voce.esitoAutomatico ?? 'errata',
+                      spiegazione_base: voce.spiegazione || undefined,
+                      materia: quizAperto.materia,
+                      is_materia_linguistica: isMateriaQuizLinguistica,
+                    })
+                    .then((res) => {
+                      setSpiegazioniAi((prev) => ({
+                        ...prev,
+                        [chiaveSpieg]: {
+                          testo: res.spiegazione_ai,
+                          modalita: res.modalita_ai,
+                          caricamento: false,
+                        },
+                      }));
+                    })
+                    .catch(() => {
+                      setSpiegazioniAi((prev) => ({
+                        ...prev,
+                        [chiaveSpieg]: {
+                          testo:
+                            voce.spiegazione ||
+                            `La soluzione corretta è «${voce.soluzioneCorretta}».`,
+                          modalita: 'locale_docente',
+                          caricamento: false,
+                        },
+                      }));
+                    });
+                };
+
+                if (voce.spiegazioneSbloccata || aiState) {
+                  const testoFinale = aiState?.testo || voce.spiegazione || '';
+                  return (
+                    <div
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 'var(--radius-md)',
+                        backgroundColor: 'var(--bg-primary)',
+                        border: '1px dashed var(--accent-primary)',
+                        display: 'grid',
+                        gap: '6px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '8px',
+                        }}
+                      >
+                        <strong
+                          style={{
+                            fontSize: '0.88rem',
+                            color: 'var(--accent-primary-text)',
+                          }}
+                        >
+                          Spiegazione AI del quesito
+                        </strong>
+                        {aiState && !aiState.caricamento && (
+                          <span className="value-pill" style={{ fontSize: '0.72rem' }}>
+                            {aiState.modalita === 'api_esterna'
+                              ? 'AI Esterna'
+                              : 'Assistente AI Inclusivo'}
+                          </span>
+                        )}
+                      </div>
+                      {aiState?.caricamento ? (
+                        <span className="card-meta" role="status">
+                          Generazione spiegazione AI in corso...
+                        </span>
+                      ) : (
+                        <TtsTextReader
+                          idSorgente={`spieg-${voce.domandaId}`}
+                          testo={testoFinale}
+                          mostraControllo={true}
+                          etichettaAscolta="Ascolta spiegazione"
+                        />
+                      )}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={richiediSpiegazioneAi}
+                    >
+                      Mostra spiegazione AI
+                    </button>
+                  </div>
+                );
+              })()}
             </article>
           );
         })}

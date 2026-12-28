@@ -9,6 +9,7 @@ from ..services.ai_service import (
     MAX_PAROLE_AI,
     genera_bozze_quiz,
     semplifica_testo,
+    spiega_risposta_ai,
 )
 from .auth import ContestoAutenticato, ottieni_contesto_corrente
 
@@ -250,4 +251,77 @@ def genera_quiz_assistito(
             )
             for b in ris.bozze_domande
         ],
+    )
+
+
+class SpiegaRispostaRequest(BaseModel):
+    domanda_id: int | None = None
+    domanda: str = Field(min_length=1)
+    risposta_studente: str = ""
+    soluzione_corretta: str = ""
+    esito: str = "errata"
+    spiegazione_base: str | None = None
+    materia: str | None = None
+    is_materia_linguistica: bool = False
+
+
+class SpiegaRispostaResponse(BaseModel):
+    spiegazione_ai: str
+    modalita_ai: str
+    tempo_elaborazione_ms: int
+
+
+@router.post("/spiega-risposta", response_model=SpiegaRispostaResponse)
+def spiega_risposta_endpoint(
+    dati: SpiegaRispostaRequest,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    """RF-19: fornisce su richiesta esplicita dello studente una breve spiegazione AI post-invio."""
+    domanda_testo = dati.domanda.strip()
+    soluzione = dati.soluzione_corretta.strip()
+    spiegazione_base = (dati.spiegazione_base or "").strip() or None
+    materia_nome = dati.materia
+    is_linguistica = dati.is_materia_linguistica
+
+    if dati.domanda_id is not None:
+        dom = db.query(models.Domanda).filter_by(id=dati.domanda_id).first()
+        if dom is not None:
+            qz = db.query(models.Quiz).filter_by(id=dom.id_quiz).first()
+            if qz is not None:
+                ha_tentativo = False
+                if contesto.ruolo == "studente" and contesto.studente is not None:
+                    ha_tentativo = (
+                        db.query(models.TentativoQuizStudente.id)
+                        .filter_by(id_studente=contesto.studente.id, id_quiz=qz.id)
+                        .first()
+                        is not None
+                    )
+                elif contesto.ruolo == "docente":
+                    ha_tentativo = True
+                elif contesto.ruolo == "famiglia":
+                    ha_tentativo = False
+
+                if ha_tentativo or (qz.is_pubblico and not qz.is_bozza):
+                    domanda_testo = dom.domanda
+                    soluzione = dom.soluzione or soluzione
+                    spiegazione_base = dom.spiegazione or spiegazione_base
+                    mat = db.query(models.Materia).filter_by(id=qz.id_materia).first()
+                    if mat is not None:
+                        materia_nome = mat.nome
+                        is_linguistica = bool(mat.is_linguistica)
+
+    ris = spiega_risposta_ai(
+        domanda=domanda_testo,
+        risposta_studente=dati.risposta_studente,
+        soluzione_corretta=soluzione,
+        esito=dati.esito,
+        spiegazione_base=spiegazione_base,
+        materia=materia_nome,
+        is_materia_linguistica=is_linguistica,
+    )
+    return SpiegaRispostaResponse(
+        spiegazione_ai=ris.spiegazione_ai,
+        modalita_ai=ris.modalita_ai,
+        tempo_elaborazione_ms=ris.tempo_elaborazione_ms,
     )

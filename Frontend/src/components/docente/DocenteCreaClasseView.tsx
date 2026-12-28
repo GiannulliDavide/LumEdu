@@ -2,13 +2,19 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useDidattica } from '../../context/DidatticaContext';
+import { didatticaApi } from '../../services/didatticaApi';
 import {
-  cercaSuggerimentiEmailIstituzionale,
   formattaNomeStudenteDaEmail,
   generaIdStudenteDaEmail,
 } from '../../services/istitutiService';
-import type { SuggerimentoEmailIstituzionale } from '../../services/istitutiService';
 import type { GruppoClasse, PartecipanteClasse } from '../../types/models';
+
+interface StudenteIdoneo {
+  id: string;
+  nome: string;
+  email: string;
+  classe: string;
+}
 
 interface DocenteCreaClasseViewProps {
   materia: string;
@@ -30,9 +36,8 @@ export function DocenteCreaClasseView({
   const [nomeGruppoClasse, setNomeGruppoClasse] = useState('');
   const [emailInput, setEmailInput] = useState('');
   const [partecipanti, setPartecipanti] = useState<PartecipanteClasse[]>([]);
-  const [suggerimenti, setSuggerimenti] = useState<SuggerimentoEmailIstituzionale[]>(
-    []
-  );
+  const [studentiIdonei, setStudentiIdonei] = useState<StudenteIdoneo[]>([]);
+  const [caricamentoStudenti, setCaricamentoStudenti] = useState(false);
   const [mostraSuggerimenti, setMostraSuggerimenti] = useState(false);
   const [errorePartecipante, setErrorePartecipante] = useState('');
   const [erroreForm, setErroreForm] = useState('');
@@ -41,40 +46,47 @@ export function DocenteCreaClasseView({
     numeroNotificati: number;
   } | null>(null);
 
+  // Carica esclusivamente gli studenti a cui questo docente insegna la materia selezionata
   useEffect(() => {
-    if (!mostraSuggerimenti) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      try {
-        const res = await cercaSuggerimentiEmailIstituzionale({
-          query: emailInput,
-          ruolo: 'studente',
-          signal: controller.signal,
-        });
-        if (!controller.signal.aborted) {
-          const filtrati = res.filter(
-            (s) =>
-              s.tipo === 'account_registrato' ||
-              s.istituto.id === istitutoId ||
-              !s.completaSoloDominio
-          );
-          setSuggerimenti(filtrati.slice(0, 6));
-        }
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        setSuggerimenti([]);
-      }
-    }, 80);
-
+    let annullato = false;
+    setCaricamentoStudenti(true);
+    didatticaApi
+      .elencoStudentiMateria({ materia, solo_miei_studenti: true })
+      .then((lista) => {
+        if (annullato) return;
+        setStudentiIdonei(
+          lista.map((s) => ({
+            id: String(s.id),
+            nome: s.nome,
+            email: s.email.toLowerCase(),
+            classe: s.classe,
+          }))
+        );
+      })
+      .catch(() => {
+        if (!annullato) setStudentiIdonei([]);
+      })
+      .finally(() => {
+        if (!annullato) setCaricamentoStudenti(false);
+      });
     return () => {
-      controller.abort();
-      window.clearTimeout(timer);
+      annullato = true;
     };
-  }, [emailInput, istitutoId, mostraSuggerimenti]);
+  }, [materia, istitutoId, docenteId]);
+
+  const queryEmailNorm = emailInput.trim().toLowerCase();
+  const suggerimenti = studentiIdonei
+    .filter((s) => {
+      if (partecipanti.some((p) => p.email === s.email)) return false;
+      if (!queryEmailNorm) return true;
+      return `${s.nome} ${s.email} ${s.classe}`.toLowerCase().includes(queryEmailNorm);
+    })
+    .slice(0, 8);
 
   const aggiungiPartecipanteDaEmail = (
     emailDaAggiungere: string,
-    nomeEsplicito?: string
+    nomeEsplicito?: string,
+    idEsplicito?: string
   ) => {
     setErrorePartecipante('');
     const pulita = emailDaAggiungere.trim().toLowerCase();
@@ -85,14 +97,22 @@ export function DocenteCreaClasseView({
       return;
     }
 
+    const matchIdoneo = studentiIdonei.find((s) => s.email === pulita);
+    if (studentiIdonei.length > 0 && !matchIdoneo) {
+      setErrorePartecipante(
+        `Puoi aggiungere solo studenti a cui insegni ${materia} in questo istituto.`
+      );
+      return;
+    }
+
     if (partecipanti.some((p) => p.email === pulita)) {
       setErrorePartecipante('Questo studente è già presente nell’elenco partecipanti.');
       return;
     }
 
     const nuovo: PartecipanteClasse = {
-      id: generaIdStudenteDaEmail(pulita),
-      nome: nomeEsplicito?.trim() || formattaNomeStudenteDaEmail(pulita),
+      id: idEsplicito ?? matchIdoneo?.id ?? generaIdStudenteDaEmail(pulita),
+      nome: nomeEsplicito?.trim() || matchIdoneo?.nome || formattaNomeStudenteDaEmail(pulita),
       email: pulita,
     };
 
@@ -245,7 +265,7 @@ export function DocenteCreaClasseView({
                 {mostraSuggerimenti && suggerimenti.length > 0 && (
                   <div
                     role="listbox"
-                    aria-label="Suggerimenti studenti"
+                    aria-label={`Studenti di ${materia}`}
                     className="autocomplete-listbox"
                   >
                     {suggerimenti.map((s) => (
@@ -256,31 +276,17 @@ export function DocenteCreaClasseView({
                         aria-selected={false}
                         className="autocomplete-option"
                         onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          if (s.completaSoloDominio) {
-                            setEmailInput(s.emailSuggerita);
-                            setMostraSuggerimenti(false);
-                          } else {
-                            aggiungiPartecipanteDaEmail(
-                              s.emailSuggerita,
-                              s.nomeContatto
-                            );
-                          }
-                        }}
+                        onClick={() =>
+                          aggiungiPartecipanteDaEmail(s.email, s.nome, s.id)
+                        }
                       >
                         <span className="autocomplete-option-main">
-                          <strong className="autocomplete-email">
-                            {s.completaSoloDominio
-                              ? `nome.cognome${s.emailSuggerita}`
-                              : s.emailSuggerita}
-                          </strong>
+                          <strong className="autocomplete-email">{s.nome}</strong>
                           <span className="autocomplete-institute">
-                            {s.nomeContatto ?? s.istituto.nome}
+                            {s.email} {s.classe ? `· Classe ${s.classe}` : ''}
                           </span>
                         </span>
-                        <span className="autocomplete-badge">
-                          {s.tipo === 'account_registrato' ? 'Studente' : 'Dominio'}
-                        </span>
+                        <span className="autocomplete-badge">{materia}</span>
                       </button>
                     ))}
                   </div>
@@ -294,6 +300,46 @@ export function DocenteCreaClasseView({
               >
                 + Aggiungi partecipante
               </button>
+            </div>
+
+            <div style={{ display: 'grid', gap: '8px' }}>
+              <span className="card-meta" style={{ fontWeight: 700 }}>
+                Studenti a cui insegni {materia} ({studentiIdonei.length})
+              </span>
+              {caricamentoStudenti ? (
+                <span className="card-meta">Caricamento studenti abilitati...</span>
+              ) : studentiIdonei.length === 0 ? (
+                <span className="card-meta">
+                  Nessuno studente risulta attualmente associato a {materia} per il tuo
+                  account in questo istituto.
+                </span>
+              ) : (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {studentiIdonei.map((s) => {
+                    const giaAggiunto = partecipanti.some((p) => p.email === s.email);
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className={`btn btn-sm ${giaAggiunto ? 'btn-primary' : 'btn-outline'}`}
+                        aria-pressed={giaAggiunto}
+                        onClick={() => {
+                          if (giaAggiunto) {
+                            setPartecipanti((prev) =>
+                              prev.filter((item) => item.email !== s.email)
+                            );
+                          } else {
+                            aggiungiPartecipanteDaEmail(s.email, s.nome, s.id);
+                          }
+                        }}
+                      >
+                        {giaAggiunto ? '✓ ' : '+ '}
+                        {s.nome} {s.classe ? `(${s.classe})` : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {errorePartecipante && (

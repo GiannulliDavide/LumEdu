@@ -17,7 +17,15 @@ function formattaOrario(iso: string | null): string {
   if (!iso) return '';
   const data = new Date(iso);
   if (Number.isNaN(data.getTime())) return iso;
-  return data.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  const oggi = new Date();
+  const stessoGiorno =
+    data.getFullYear() === oggi.getFullYear() &&
+    data.getMonth() === oggi.getMonth() &&
+    data.getDate() === oggi.getDate();
+  const ora = data.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  if (stessoGiorno) return ora;
+  const giorno = data.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+  return `${giorno} ${ora}`;
 }
 
 export function ChatPrivatePage() {

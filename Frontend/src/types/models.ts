@@ -293,6 +293,12 @@ export interface QuizDidattico {
   pubblicato?: boolean;
   consigliatoDalDocente?: boolean;
   consigliatoDaDocenteNome?: string;
+  /** True se il quiz è stato inviato allo studente come consigliato (non assegnato obbligatoriamente alla classe). */
+  isConsigliato?: boolean;
+  /** True se il quiz è assegnato al gruppo classe dello studente. */
+  isAssegnatoClasse?: boolean;
+  gruppiAssegnatiIds?: string[];
+  statoStudente?: string;
   isCompitoInClasse: boolean;
   /** False = punti solo al 1° completamento; True = punti accumulabili anche sui tentativi Ripassa. */
   accumuloPuntiRipetizione: boolean;
@@ -342,6 +348,11 @@ export interface RispostaDataStudente {
   grafiaCorrettaSuggerita?: string;
   feedbackDocente?: string;
   spiegazioneSbloccata?: boolean;
+  /** Testo/soluzione/spiegazione restituiti dal backend post-consegna (RF-19, RF-20). */
+  soluzioneCorretta?: string;
+  spiegazioneBase?: string;
+  spiegazioneAi?: string;
+  modalitaAi?: string;
 }
 
 export type StatoTentativoQuiz =

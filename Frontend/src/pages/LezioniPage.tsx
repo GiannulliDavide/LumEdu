@@ -2666,9 +2666,10 @@ export function LezioniPage({
                 ? (mat.contenutoSemplificato as string)
                 : mat.contenuto;
             const piaciutoDaUtente =
-              idUtenteStudente && Array.isArray(mat.piaciutiDaUtenti)
+              Boolean(mat.piaciutoDaMe) ||
+              (idUtenteStudente && Array.isArray(mat.piaciutiDaUtenti)
                 ? mat.piaciutiDaUtenti.includes(idUtenteStudente)
-                : mat.piaciutoDaMe;
+                : false);
             const isDaArchivioPubblico = mat.origine === 'archivio_pubblico';
 
             return (

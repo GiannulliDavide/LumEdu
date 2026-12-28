@@ -53,7 +53,25 @@ export function mapGruppoApi(g: GruppoApi): GruppoClasse {
   };
 }
 
-export function mapMaterialeApi(m: MaterialeApi, istitutoFallback: string): MaterialeDidattico {
+export function formattaOrarioMessaggio(iso: string): string {
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return iso;
+  const oggi = new Date();
+  const stessoGiorno =
+    data.getFullYear() === oggi.getFullYear() &&
+    data.getMonth() === oggi.getMonth() &&
+    data.getDate() === oggi.getDate();
+  const ora = data.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  if (stessoGiorno) return ora;
+  const giorno = data.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+  return `${giorno} ${ora}`;
+}
+
+export function mapMaterialeApi(
+  m: MaterialeApi,
+  istitutoFallback: string,
+  utenteCorrenteId?: string
+): MaterialeDidattico {
   const visibilita =
     m.studenti_ids.length > 0
       ? 'singolo_studente'
@@ -89,7 +107,7 @@ export function mapMaterialeApi(m: MaterialeApi, istitutoFallback: string): Mate
     consigliatoDaDocenteNome: m.consigliato ? m.autore_nome : undefined,
     likes: m.num_like,
     piaciutoDaMe: m.piaciuto_da_me,
-    piaciutiDaUtenti: [],
+    piaciutiDaUtenti: m.piaciuto_da_me && utenteCorrenteId ? [utenteCorrenteId] : [],
   };
 }
 
@@ -129,7 +147,11 @@ export function mapDomandaApi(d: DomandaApi, materiaNome: string): DomandaQuiz {
   };
 }
 
-export function mapQuizApi(q: QuizApi, istitutoFallback: string): QuizDidattico {
+export function mapQuizApi(
+  q: QuizApi,
+  istitutoFallback: string,
+  utenteCorrenteId?: string
+): QuizDidattico {
   return {
     id: String(q.id),
     istitutoId: istitutoFallback,
@@ -147,18 +169,58 @@ export function mapQuizApi(q: QuizApi, istitutoFallback: string): QuizDidattico 
     classiDestinatarie: q.gruppi_nomi,
     pubblico: q.is_pubblico,
     pubblicato: !q.is_bozza,
+    consigliatoDalDocente: Boolean(q.is_consigliato),
+    isConsigliato: Boolean(q.is_consigliato),
+    isAssegnatoClasse: Boolean(q.is_assegnato_classe),
+    gruppiAssegnatiIds: (q.gruppi_assegnati_ids ?? []).map(String),
+    statoStudente: q.stato_studente ?? undefined,
     isCompitoInClasse: q.is_compito_in_classe,
     accumuloPuntiRipetizione: q.accumulo_punti_ripetizione,
     sogliaErroriAllerta: q.soglia_errori_allerta,
     dataPubblicazione: q.aggiornato_il,
     likes: q.num_like,
     piaciutoDaMe: q.piaciuto_da_me,
-    piaciutiDaUtenti: [],
+    piaciutiDaUtenti: q.piaciuto_da_me && utenteCorrenteId ? [utenteCorrenteId] : [],
     domande: q.domande.map((d) => mapDomandaApi(d, q.materia_nome)),
   };
 }
 
 export function mapTentativoApi(t: TentativoApi): TentativoQuiz {
+  const statoMapped: TentativoQuiz['stato'] =
+    t.stato === 'revisionato_docente' ? 'revisionato_docente' : 'inviato_in_attesa';
+
+  const risposteMapped = (t.dettaglio_risposte ?? []).map((det) => {
+    const tipoMapped: TipoDomanda =
+      det.tipo === 'numerica'
+        ? 'numerica'
+        : det.tipo === 'risposta_multipla'
+          ? 'chiusa'
+          : 'aperta';
+    return {
+      domandaId: String(det.domanda_id),
+      tipo: tipoMapped,
+      testoRisposta: det.risposta_studente,
+      esitoAutomatico: det.esito,
+      punteggioMax: det.punti_max,
+      punteggioAutomatico: det.punteggio_auto ?? undefined,
+      punteggioFinale:
+        t.stato === 'revisionato_docente' && det.punteggio_auto !== null
+          ? det.punteggio_auto
+          : undefined,
+      statoValutazione:
+        t.stato === 'revisionato_docente'
+          ? ('revisionata_docente' as const)
+          : tipoMapped === 'aperta'
+            ? ('in_attesa_docente' as const)
+            : ('provvisoria_automatica' as const),
+      avvisoOrtografico: det.avviso_ortografico ?? undefined,
+      grafiaCorrettaSuggerita: det.grafia_corretta ?? undefined,
+      soluzioneCorretta: det.soluzione_corretta ?? undefined,
+      spiegazioneBase: det.spiegazione ?? undefined,
+      spiegazioneSbloccata: false,
+    };
+  });
+
   return {
     id: String(t.id),
     quizId: String(t.id_quiz),
@@ -171,8 +233,8 @@ export function mapTentativoApi(t: TentativoApi): TentativoQuiz {
     conteggiaNelPercorso: t.conteggia_nel_percorso,
     inviatoAlDocente: true,
     dataInvio: t.data_invio,
-    stato: t.stato,
-    risposte: [],
+    stato: statoMapped,
+    risposte: risposteMapped,
     punteggioAutoChiuse: t.punteggio_auto ?? 0,
     punteggioDocenteTotale: t.punteggio_finale ?? undefined,
     punteggioMassimoTotale: t.punteggio_massimo,
@@ -203,10 +265,7 @@ export function mapMessaggioApi(
   conv: ConversazioneApi,
   istitutoFallback: string
 ): MessaggioChat {
-  const data = new Date(m.orario);
-  const orario = Number.isNaN(data.getTime())
-    ? m.orario
-    : data.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  const orario = formattaOrarioMessaggio(m.orario);
   const ruolo: RuoloUtente =
     m.mittente_ruolo === 'docente' ? 'docente' : 'studente';
   return {

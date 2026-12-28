@@ -74,7 +74,8 @@ export function DocenteArchivioPubblicoView({
     .filter((m) => !m.isBozza && m.origine !== 'archivio_pubblico')
     .map((mat) => {
       const piaciuto =
-        mat.piaciutiDaUtenti?.includes(docenteId) ?? false;
+        Boolean(mat.piaciutoDaMe) ||
+        (mat.piaciutiDaUtenti?.includes(docenteId) ?? false);
       return {
         chiave: `mat-${mat.id}`,
         id: mat.id,
@@ -113,7 +114,9 @@ export function DocenteArchivioPubblicoView({
     .filter((q) => !q.isBozza && q.pubblicato !== false && q.origine !== 'archivio_pubblico')
     .map((quiz) => {
       const likes = quiz.likes ?? 0;
-      const piaciuto = quiz.piaciutiDaUtenti?.includes(docenteId) ?? false;
+      const piaciuto =
+        Boolean(quiz.piaciutoDaMe) ||
+        (quiz.piaciutiDaUtenti?.includes(docenteId) ?? false);
       return {
         chiave: `qz-${quiz.id}`,
         id: quiz.id,

@@ -66,6 +66,10 @@ class QuizOut(BaseModel):
     salvato_da_me: bool
     gruppi_ids: list[int] = []
     gruppi_nomi: list[str] = []
+    is_consigliato: bool = False
+    is_assegnato_classe: bool = False
+    gruppi_assegnati_ids: list[int] = []
+    stato_studente: str | None = None
     num_domande: int
     punteggio_massimo: float
     creato_il: datetime
@@ -80,6 +84,7 @@ class CreaQuizRequest(BaseModel):
     is_compito_in_classe: bool = False
     is_pubblico: bool = False
     is_bozza: bool = True
+    is_consigliato: bool = False
     accumulo_punti_ripetizione: bool = False
     soglia_errori_allerta: int = Field(default=3, ge=1)
     domande: list[DomandaIn] = Field(min_length=1)
@@ -120,6 +125,22 @@ class ConsegnaQuizRequest(BaseModel):
     override_json: dict[str, Any] | None = None
 
 
+class DettaglioRispostaOut(BaseModel):
+    domanda_id: int
+    ordine: int
+    tipo: str
+    domanda: str
+    risposta_studente: str
+    soluzione_corretta: str | None = None
+    spiegazione: str | None = None
+    esito: str
+    punteggio_auto: float | None = None
+    punti_max: float
+    avviso_ortografico: str | None = None
+    grafia_corretta: str | None = None
+    motivo_tolleranza: str | None = None
+
+
 class TentativoOut(BaseModel):
     id: int
     id_quiz_gruppo_studente: int
@@ -133,6 +154,7 @@ class TentativoOut(BaseModel):
     numero_tentativo: int
     risposte: dict[str, Any]
     avvisi_ortografici: list[dict[str, Any]]
+    dettaglio_risposte: list[DettaglioRispostaOut] = []
     punteggio_auto: float | None
     punteggio_finale: float | None
     punteggio_massimo: float
@@ -175,6 +197,8 @@ def _costruisci_quiz_out(
     quiz: models.Quiz,
     contesto: ContestoAutenticato,
     includi_soluzioni: bool = True,
+    target_studente_id: int | None = None,
+    gruppo_id_filtro: int | None = None,
 ) -> QuizOut:
     materia = db.query(models.Materia).filter_by(id=quiz.id_materia).first()
     doc_u = db.query(models.Utente).filter_by(id=quiz.id_docente).first()
@@ -206,6 +230,33 @@ def _costruisci_quiz_out(
             .first()
             is not None
         )
+
+    is_consigliato = False
+    is_assegnato_classe = False
+    gruppi_assegnati_ids: list[int] = []
+    stato_studente: str | None = None
+    stu_id_eff = target_studente_id or (
+        contesto.studente.id
+        if contesto.ruolo == "studente" and contesto.studente is not None
+        else None
+    )
+    if stu_id_eff is not None:
+        qgs_q = db.query(models.QuizGruppoStudente).filter_by(
+            id_studente=stu_id_eff,
+            id_quiz=quiz.id,
+        )
+        if gruppo_id_filtro is not None:
+            qgs_q = qgs_q.filter(models.QuizGruppoStudente.id_gruppo == gruppo_id_filtro)
+        qgs_rows = qgs_q.all()
+        if qgs_rows:
+            gruppi_assegnati_ids = [r.id_gruppo for r in qgs_rows if r.id_gruppo is not None]
+            has_non_consigliato_gruppo = any(
+                r.id_gruppo is not None and not r.is_consigliato for r in qgs_rows
+            )
+            has_consigliato = any(bool(r.is_consigliato) for r in qgs_rows)
+            is_assegnato_classe = has_non_consigliato_gruppo
+            is_consigliato = has_consigliato and not has_non_consigliato_gruppo
+            stato_studente = qgs_rows[0].stato
 
     dom_out = [
         DomandaOut(
@@ -243,6 +294,10 @@ def _costruisci_quiz_out(
         salvato_da_me=salvato,
         gruppi_ids=[g.id for _, g in invii],
         gruppi_nomi=[g.nome for _, g in invii],
+        is_consigliato=is_consigliato,
+        is_assegnato_classe=is_assegnato_classe,
+        gruppi_assegnati_ids=gruppi_assegnati_ids,
+        stato_studente=stato_studente,
         num_domande=len(dom_out),
         punteggio_massimo=sum(d.punti_max for d in dom_out),
         creato_il=quiz.creato_il,
@@ -254,11 +309,91 @@ def _costruisci_quiz_out(
 def _costruisci_tentativo_out(
     db: Session,
     t: models.TentativoQuizStudente,
+    includi_dettagli: bool = True,
 ) -> TentativoOut:
     quiz = db.query(models.Quiz).filter_by(id=t.id_quiz).first()
     materia = db.query(models.Materia).filter_by(id=quiz.id_materia).first() if quiz else None
     stu_u = db.query(models.Utente).filter_by(id=t.id_studente).first()
     qgs = db.query(models.QuizGruppoStudente).filter_by(id=t.id_quiz_gruppo_studente).first()
+    risposte_dict = dict(t.risposte) if isinstance(t.risposte, dict) else {}
+    avvisi_list = list(t.avvisi_ortografici) if isinstance(t.avvisi_ortografici, list) else []
+
+    dettaglio_risposte: list[DettaglioRispostaOut] = []
+    if includi_dettagli and quiz is not None and not (
+        quiz.is_compito_in_classe and t.stato != "revisionato_docente"
+    ):
+        domande = (
+            db.query(models.Domanda)
+            .filter_by(id_quiz=quiz.id)
+            .order_by(models.Domanda.ordine, models.Domanda.id)
+            .all()
+        )
+        avvisi_map: dict[int, dict[str, Any]] = {}
+        for av in avvisi_list:
+            if isinstance(av, dict) and av.get("domanda_id") is not None:
+                try:
+                    avvisi_map[int(av["domanda_id"])] = av
+                except (TypeError, ValueError):
+                    pass
+
+        for dom in domande:
+            raw = risposte_dict.get(str(dom.id), risposte_dict.get(f"d{dom.ordine}", ""))
+            risp_str = str(raw).strip() if raw is not None else ""
+            av = avvisi_map.get(dom.id)
+            p_max = float(dom.punti_max)
+            p_auto: float | None = None
+
+            if dom.tipo in {"risposta_aperta", "correzione_docente"}:
+                esito = "in_attesa_docente"
+            elif dom.tipo == "numerica":
+                val_ris = valuta_risposta_testuale(
+                    risposta_studente=risp_str,
+                    soluzione_attesa=dom.soluzione or "",
+                    is_materia_linguistica=False,
+                    tolleranza_attiva=False,
+                )
+                esito = val_ris.esito
+                p_auto = p_max if esito != "errata" else 0.0
+            elif dom.tipo == "risposta_multipla" and isinstance(dom.opzioni, list) and len(dom.opzioni) > 0:
+                esatta = risp_str.lower() == (dom.soluzione or "").strip().lower()
+                esito = "esatta" if esatta else "errata"
+                p_auto = p_max if esatta else 0.0
+            else:
+                val_ris = valuta_risposta_testuale(
+                    risposta_studente=risp_str,
+                    soluzione_attesa=dom.soluzione or "",
+                    is_materia_linguistica=bool(materia.is_linguistica) if materia else False,
+                    tolleranza_attiva=bool(dom.tolleranza_ortografica),
+                )
+                esito = val_ris.esito
+                p_auto = p_max if esito != "errata" else 0.0
+
+            dettaglio_risposte.append(
+                DettaglioRispostaOut(
+                    domanda_id=dom.id,
+                    ordine=dom.ordine,
+                    tipo=dom.tipo,
+                    domanda=dom.domanda,
+                    risposta_studente=risp_str or "Nessuna risposta",
+                    soluzione_corretta=dom.soluzione,
+                    spiegazione=dom.spiegazione,
+                    esito=esito,
+                    punteggio_auto=p_auto,
+                    punti_max=p_max,
+                    avviso_ortografico=str(av.get("avviso")) if av and av.get("avviso") else None,
+                    grafia_corretta=(
+                        str(av.get("grafia_corretta") or av.get("suggerimento"))
+                        if av and (av.get("grafia_corretta") or av.get("suggerimento"))
+                        else None
+                    ),
+                    motivo_tolleranza=(
+                        str(av.get("motivo_tolleranza"))
+                        if av and av.get("motivo_tolleranza")
+                        else None
+                    ),
+                )
+            )
+
     return TentativoOut(
         id=t.id,
         id_quiz_gruppo_studente=t.id_quiz_gruppo_studente,
@@ -270,8 +405,9 @@ def _costruisci_tentativo_out(
         materia_nome=materia.nome if materia else "",
         id_gruppo=qgs.id_gruppo if qgs else None,
         numero_tentativo=t.numero_tentativo,
-        risposte=dict(t.risposte) if isinstance(t.risposte, dict) else {},
-        avvisi_ortografici=list(t.avvisi_ortografici) if isinstance(t.avvisi_ortografici, list) else [],
+        risposte=risposte_dict,
+        avvisi_ortografici=avvisi_list,
+        dettaglio_risposte=dettaglio_risposte,
         punteggio_auto=float(t.punteggio_auto) if t.punteggio_auto is not None else None,
         punteggio_finale=float(t.punteggio_finale) if t.punteggio_finale is not None else None,
         punteggio_massimo=float(t.punteggio_massimo),
@@ -282,6 +418,196 @@ def _costruisci_tentativo_out(
         data_revisione_docente=t.data_revisione_docente,
         id_docente_revisore=t.id_docente_revisore,
     )
+
+
+def _valuta_badge_e_percorso_e_notifica(
+    db: Session,
+    studente: models.Studente,
+    quiz: models.Quiz,
+    id_gruppo: int | None,
+) -> None:
+    """RF-23, RF-25.1, RF-25.2: sblocca badge individuali/cooperativi e invia notifiche positive alle famiglie."""
+    if quiz.is_compito_in_classe:
+        return
+
+    stu_u = db.query(models.Utente).filter_by(id=studente.id).first()
+    stu_nome = stu_u.nome if stu_u else "Lo studente"
+    famiglie_ids = [
+        r[0]
+        for r in db.query(models.StudenteFamiglia.id_famiglia)
+        .filter_by(id_studente=studente.id)
+        .all()
+    ]
+
+    db.flush()
+    psm_rows = (
+        db.query(models.PunteggioStudenteMateria)
+        .filter_by(id_studente=studente.id)
+        .all()
+    )
+    punti_totali = sum(float(p.punteggio_totale) for p in psm_rows)
+    quiz_tot = sum(int(p.quiz_completati) for p in psm_rows)
+    punti_per_mat = {p.id_materia: float(p.punteggio_totale) for p in psm_rows}
+
+    tutti_badge = db.query(models.Badge).all()
+    sbloccati_ids = {
+        r[0]
+        for r in db.query(models.BadgeStudente.id_badge)
+        .filter_by(id_studente=studente.id)
+        .all()
+    }
+
+    for b in tutti_badge:
+        if b.id in sbloccati_ids:
+            continue
+        if b.ambito == "cooperativo":
+            continue
+        soddisfatto = False
+        if b.regola_tipo == "quiz_completati" and quiz_tot >= b.soglia_punti:
+            soddisfatto = True
+        elif b.regola_tipo == "punti_totali" and punti_totali >= b.soglia_punti:
+            soddisfatto = True
+        elif (
+            b.regola_tipo == "punti_materia"
+            and b.id_materia is not None
+            and punti_per_mat.get(b.id_materia, 0.0) >= b.soglia_punti
+        ):
+            soddisfatto = True
+
+        if soddisfatto:
+            db.add(
+                models.BadgeStudente(
+                    id_badge=b.id,
+                    id_studente=studente.id,
+                    id_gruppo=None,
+                    id_obbiettivo=None,
+                )
+            )
+            for fid in famiglie_ids:
+                db.add(
+                    models.Comunicazione(
+                        id_docente=quiz.id_docente,
+                        id_materia=b.id_materia or quiz.id_materia,
+                        id_studente=studente.id,
+                        id_famiglia=fid,
+                        tipo="nuovo_badge",
+                        titolo=f"Nuovo badge sbloccato: {b.titolo}",
+                        testo=f"{stu_nome} ha sbloccato il badge \"{b.titolo}\": {b.descrizione}",
+                    )
+                )
+
+    # RF-25.2: completamento percorso di quiz della materia
+    quiz_assegnati_mat = (
+        db.query(models.QuizGruppoStudente, models.Quiz)
+        .join(models.Quiz, models.Quiz.id == models.QuizGruppoStudente.id_quiz)
+        .filter(
+            models.QuizGruppoStudente.id_studente == studente.id,
+            models.Quiz.id_materia == quiz.id_materia,
+            models.Quiz.is_compito_in_classe.is_(False),
+            models.Quiz.is_bozza.is_(False),
+        )
+        .all()
+    )
+    if quiz_assegnati_mat and all(int(qgs.num_tentativi or 0) >= 1 for qgs, _ in quiz_assegnati_mat):
+        mat = db.query(models.Materia).filter_by(id=quiz.id_materia).first()
+        mat_nome = mat.nome if mat else "questa materia"
+        for fid in famiglie_ids:
+            esiste_not = (
+                db.query(models.Comunicazione.id)
+                .filter_by(
+                    id_studente=studente.id,
+                    id_famiglia=fid,
+                    id_materia=quiz.id_materia,
+                    tipo="percorso_quiz",
+                )
+                .first()
+            )
+            if esiste_not is None:
+                db.add(
+                    models.Comunicazione(
+                        id_docente=quiz.id_docente,
+                        id_materia=quiz.id_materia,
+                        id_studente=studente.id,
+                        id_famiglia=fid,
+                        tipo="percorso_quiz",
+                        titolo=f"Percorso quiz completato in {mat_nome}",
+                        testo=(
+                            f"{stu_nome} ha completato tutti i quiz assegnati nel percorso di "
+                            f"{mat_nome} ({len(quiz_assegnati_mat)}/{len(quiz_assegnati_mat)})."
+                        ),
+                    )
+                )
+
+    # RF-23: obiettivi cooperativi di gruppo
+    if id_gruppo is not None:
+        obb = (
+            db.query(models.Obbiettivo)
+            .filter_by(id_gruppo=id_gruppo, raggiunto=False)
+            .first()
+        )
+        if obb is not None:
+            punti_grp = float(
+                db.query(func.coalesce(func.sum(models.QuizGruppoStudente.punti_xp_assegnati), 0))
+                .filter(models.QuizGruppoStudente.id_gruppo == id_gruppo)
+                .scalar()
+                or 0
+            )
+            if punti_grp >= obb.soglia_punti:
+                obb.raggiunto = True
+                obb.raggiunto_at = datetime.now(timezone.utc)
+                badge_coop = (
+                    db.query(models.Badge)
+                    .filter_by(ambito="cooperativo", regola_tipo="obbiettivo_gruppo")
+                    .first()
+                )
+                studenti_grp = [
+                    r[0]
+                    for r in db.query(models.GruppoStudente.id_studente)
+                    .filter_by(id_gruppo=id_gruppo)
+                    .all()
+                ]
+                if badge_coop is not None:
+                    for sid in studenti_grp:
+                        gia = (
+                            db.query(models.BadgeStudente.id)
+                            .filter_by(
+                                id_badge=badge_coop.id,
+                                id_studente=sid,
+                                id_gruppo=id_gruppo,
+                            )
+                            .first()
+                        )
+                        if gia is None:
+                            db.add(
+                                models.BadgeStudente(
+                                    id_badge=badge_coop.id,
+                                    id_studente=sid,
+                                    id_gruppo=id_gruppo,
+                                    id_obbiettivo=obb.id,
+                                )
+                            )
+                            fam_s = [
+                                r[0]
+                                for r in db.query(models.StudenteFamiglia.id_famiglia)
+                                .filter_by(id_studente=sid)
+                                .all()
+                            ]
+                            u_s = db.query(models.Utente).filter_by(id=sid).first()
+                            for fid in fam_s:
+                                db.add(
+                                    models.Comunicazione(
+                                        id_docente=quiz.id_docente,
+                                        id_materia=quiz.id_materia,
+                                        id_studente=sid,
+                                        id_famiglia=fid,
+                                        tipo="nuovo_badge",
+                                        titolo=f"Badge cooperativo sbloccato: {badge_coop.titolo}",
+                                        testo=(
+                                            f"{u_s.nome if u_s else 'Lo studente'} e il suo gruppo hanno "
+                                            f"raggiunto l'obiettivo \"{obb.nome}\"!"
+                                        ),
+                                    )
+                                )
 
 
 def _studente_per_famiglia(
@@ -355,7 +681,17 @@ def elenco_quiz(
         .order_by(models.Quiz.aggiornato_il.desc())
         .all()
     )
-    return [_costruisci_quiz_out(db, qz, contesto, includi_soluzioni=False) for qz in quizzes]
+    return [
+        _costruisci_quiz_out(
+            db,
+            qz,
+            contesto,
+            includi_soluzioni=False,
+            target_studente_id=target_stu.id,
+            gruppo_id_filtro=gruppo_id,
+        )
+        for qz in quizzes
+    ]
 
 
 @router.get("/quiz/archivio-pubblico", response_model=list[QuizOut])
@@ -443,6 +779,11 @@ def crea_quiz(
             g = db.query(models.Gruppo).filter_by(id=gid, id_docente=docente.id).first()
             if g is not None:
                 db.add(models.InvioQuiz(id_quiz=qz.id, id_gruppo=g.id))
+                if dati.is_consigliato:
+                    db.flush()
+                    db.query(models.QuizGruppoStudente).filter_by(
+                        id_quiz=qz.id, id_gruppo=g.id
+                    ).update({"is_consigliato": True})
         for sid in dict.fromkeys(dati.studenti_ids):
             s = db.query(models.Studente).filter_by(id=sid).first()
             if s is not None:
@@ -452,6 +793,7 @@ def crea_quiz(
                         id_gruppo=None,
                         id_quiz=qz.id,
                         punteggio_massimo=punteggio_max_tot,
+                        is_consigliato=dati.is_consigliato,
                         stato="assegnato",
                     )
                 )
@@ -516,6 +858,11 @@ def invia_quiz(
         if esiste is None:
             db.add(models.InvioQuiz(id_quiz=qz.id, id_gruppo=gid))
             inviati_gruppi += 1
+        if dati.is_consigliato:
+            db.flush()
+            db.query(models.QuizGruppoStudente).filter_by(
+                id_quiz=qz.id, id_gruppo=gid
+            ).update({"is_consigliato": True})
 
     inviati_studenti = 0
     for sid in dict.fromkeys(dati.studenti_ids):
@@ -726,10 +1073,37 @@ def consegna_quiz(
 
         if dom.tipo in {"risposta_aperta", "correzione_docente"}:
             ha_domande_docente = True
+            # RF-20: nelle materie non linguistiche mostra comunque un avviso ortografico non punitivo
+            if (
+                risposta_str
+                and dom.soluzione
+                and materia is not None
+                and not bool(materia.is_linguistica)
+                and dati.tolleranza_ortografica_attiva
+                and bool(dom.tolleranza_ortografica)
+            ):
+                val_ort = valuta_risposta_testuale(
+                    risposta_studente=risposta_str,
+                    soluzione_attesa=dom.soluzione,
+                    is_materia_linguistica=False,
+                    tolleranza_attiva=True,
+                )
+                if val_ort.esito == "esatta_con_avviso" and val_ort.avviso_non_punitivo:
+                    avvisi_ort.append(
+                        {
+                            "domanda_id": dom.id,
+                            "ordine": dom.ordine,
+                            "avviso": val_ort.avviso_non_punitivo,
+                            "grafia_corretta": val_ort.grafia_corretta,
+                            "suggerimento": val_ort.grafia_corretta,
+                            "motivo_tolleranza": val_ort.motivo_tolleranza,
+                        }
+                    )
             continue
 
         corretta = False
-        if dom.tipo == "risposta_multipla":
+        has_opzioni = isinstance(dom.opzioni, list) and len(dom.opzioni) > 0
+        if dom.tipo == "risposta_multipla" and has_opzioni:
             sol = (dom.soluzione or "").strip().lower()
             corretta = risposta_str.lower() == sol
         elif dom.tipo == "numerica":
@@ -741,6 +1115,7 @@ def consegna_quiz(
             )
             corretta = val_ris.esito != "errata"
         else:
+            # Risposta breve (senza opzioni) — applica tolleranza ortografica RF-20
             val_ris = valuta_risposta_testuale(
                 risposta_studente=risposta_str,
                 soluzione_attesa=dom.soluzione or "",
@@ -754,8 +1129,11 @@ def consegna_quiz(
                 avvisi_ort.append(
                     {
                         "domanda_id": dom.id,
+                        "ordine": dom.ordine,
                         "avviso": val_ris.avviso_non_punitivo,
+                        "grafia_corretta": val_ris.grafia_corretta,
                         "suggerimento": val_ris.grafia_corretta,
+                        "motivo_tolleranza": val_ris.motivo_tolleranza,
                     }
                 )
 
@@ -878,6 +1256,14 @@ def consegna_quiz(
             if numero_tentativo == 1:
                 psm.quiz_completati += 1
 
+    # RF-23, RF-25.1, RF-25.2: valuta sblocco badge, completamento percorso e obiettivi cooperativi
+    _valuta_badge_e_percorso_e_notifica(
+        db=db,
+        studente=studente,
+        quiz=qz,
+        id_gruppo=qgs.id_gruppo,
+    )
+
     db.commit()
     db.refresh(tentativo)
     return _costruisci_tentativo_out(db, tentativo)
@@ -972,6 +1358,66 @@ def revisiona_tentativo(
             psm.punteggio_periodo_corrente = max(
                 Decimal("0.00"), Decimal(str(psm.punteggio_periodo_corrente)) + delta_xp
             )
+
+    # RF-23, RF-25.1, RF-25.2: sblocca badge e notifica famiglia anche dopo revisione docente
+    stu_obj = db.query(models.Studente).filter_by(id=t.id_studente).first()
+    if stu_obj is not None and not qz.is_compito_in_classe:
+        _valuta_badge_e_percorso_e_notifica(
+            db=db,
+            studente=stu_obj,
+            quiz=qz,
+            id_gruppo=qgs.id_gruppo if qgs else None,
+        )
+
+    # RF-26: se il punteggio revisionato è sotto la soglia di superamento (60%), traccia errore
+    if (
+        not qz.is_compito_in_classe
+        and float(t.punteggio_massimo) > 0
+        and float(nuovo_p) < float(t.punteggio_massimo) * 0.6
+    ):
+        prima_dom = (
+            db.query(models.Domanda)
+            .filter_by(id_quiz=qz.id)
+            .order_by(models.Domanda.ordine.asc())
+            .first()
+        )
+        if prima_dom is not None:
+            err_row = (
+                db.query(models.TracciamentoErroriDomanda)
+                .filter_by(id_studente=t.id_studente, id_quiz=qz.id, id_domanda=prima_dom.id)
+                .first()
+            )
+            if err_row is None:
+                err_row = models.TracciamentoErroriDomanda(
+                    id_studente=t.id_studente,
+                    id_quiz=qz.id,
+                    id_domanda=prima_dom.id,
+                    errori_consecutivi=1,
+                    notifica_inviata=False,
+                    ultimo_errore_at=datetime.now(timezone.utc),
+                )
+                db.add(err_row)
+            else:
+                err_row.errori_consecutivi += 1
+                err_row.ultimo_errore_at = datetime.now(timezone.utc)
+            if err_row.errori_consecutivi >= qz.soglia_errori_allerta and not err_row.notifica_inviata:
+                err_row.notifica_inviata = True
+                stu_u = db.query(models.Utente).filter_by(id=t.id_studente).first()
+                db.add(
+                    models.Comunicazione(
+                        id_docente=qz.id_docente,
+                        id_materia=qz.id_materia,
+                        id_studente=t.id_studente,
+                        id_famiglia=None,
+                        tipo="allerta_errori",
+                        titolo=f"Allerta errori consecutivi ({qz.titolo})",
+                        testo=(
+                            f"{stu_u.nome if stu_u else 'Lo studente'} ha registrato "
+                            f"{err_row.errori_consecutivi} tentativi consecutivi sotto soglia "
+                            f"nel quiz \"{qz.titolo}\"."
+                        ),
+                    )
+                )
 
     db.commit()
     db.refresh(t)

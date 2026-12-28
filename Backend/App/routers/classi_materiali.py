@@ -740,6 +740,10 @@ def aggiorna_materiale(
                         is_consigliato=bool(dati.is_consigliato),
                     )
                 )
+    elif dati.is_consigliato is not None:
+        db.query(models.MaterialeGruppo).filter_by(id_materiale=disp.id).update(
+            {"is_consigliato": bool(dati.is_consigliato)}
+        )
 
     if dati.studenti_ids is not None:
         db.query(models.MaterialeStudente).filter_by(id_materiale=disp.id).delete()
@@ -754,6 +758,10 @@ def aggiorna_materiale(
                         is_consigliato=bool(dati.is_consigliato),
                     )
                 )
+    elif dati.is_consigliato is not None:
+        db.query(models.MaterialeStudente).filter_by(id_materiale=disp.id).update(
+            {"is_consigliato": bool(dati.is_consigliato)}
+        )
 
     db.commit()
     db.refresh(disp)
@@ -844,6 +852,79 @@ def toggle_salva_materiale(
         salvato = True
     db.commit()
     return SalvatoResponse(tipo="dispensa", id_elemento=disp.id, salvato_da_me=salvato)
+
+
+@router.post("/materiali/{materiale_id}/consigliato")
+def toggle_consigliato_materiale(
+    materiale_id: int,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    """RF-12: permette al docente di contrassegnare/rimuovere un materiale come consigliato per i propri studenti."""
+    docente = _verifica_docente(contesto)
+    disp = db.query(models.Dispensa).filter_by(id=materiale_id).first()
+    if disp is None:
+        raise HTTPException(status_code=404, detail="Materiale non trovato.")
+
+    gruppi_doc = (
+        db.query(models.Gruppo.id)
+        .filter_by(
+            id_docente=docente.id,
+            id_materia=disp.id_materia,
+            id_istituto=contesto.istituto_attivo_id,
+            is_privato=False,
+        )
+        .all()
+    )
+    gruppi_ids = [r[0] for r in gruppi_doc]
+
+    righe_mg = (
+        db.query(models.MaterialeGruppo)
+        .filter(
+            models.MaterialeGruppo.id_materiale == disp.id,
+            models.MaterialeGruppo.id_gruppo.in_(gruppi_ids) if gruppi_ids else False,
+        )
+        .all()
+        if gruppi_ids
+        else []
+    )
+    righe_ms = (
+        db.query(models.MaterialeStudente)
+        .filter_by(id_materiale=disp.id, id_docente=docente.id)
+        .all()
+    )
+
+    attualmente_consigliato = any(r.is_consigliato for r in righe_mg) or any(
+        r.is_consigliato for r in righe_ms
+    )
+    nuovo_stato = not attualmente_consigliato
+
+    if righe_mg:
+        for r in righe_mg:
+            r.is_consigliato = nuovo_stato
+    elif nuovo_stato and gruppi_ids:
+        for gid in gruppi_ids:
+            esiste = (
+                db.query(models.MaterialeGruppo)
+                .filter_by(id_gruppo=gid, id_materiale=disp.id)
+                .first()
+            )
+            if esiste is None:
+                db.add(
+                    models.MaterialeGruppo(
+                        id_gruppo=gid,
+                        id_materiale=disp.id,
+                        is_consigliato=True,
+                    )
+                )
+            else:
+                esiste.is_consigliato = True
+
+    for r in righe_ms:
+        r.is_consigliato = nuovo_stato
+
+    db.commit()
+    return {"materiale_id": disp.id, "consigliato": nuovo_stato}
 
 
 @router.get("/archivio-privato/salvati", response_model=ArchivioSalvatiOut)

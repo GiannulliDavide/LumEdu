@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { didatticaApi } from '../../services/didatticaApi';
 import { ottieniIstitutoPerId } from '../../services/istitutiService';
 import { generaMateriaId, useDidattica } from '../../context/DidatticaContext';
-import type { CadenzaRiepilogo } from '../../types/models';
+import type { CadenzaRiepilogo, RiepilogoPeriodicoStudente } from '../../types/models';
 
 const ETICHETTA_CADENZA: Record<CadenzaRiepilogo, string> = {
   settimanale: 'Settimanale',
@@ -25,6 +26,49 @@ export function FamigliaAndamentoView() {
   } = useDidattica();
 
   const [filtroMateria, setFiltroMateria] = useState<string>('tutte');
+  const [riepilogoDb, setRiepilogoDb] = useState<RiepilogoPeriodicoStudente | null>(null);
+
+  useEffect(() => {
+    if (!figlioAttivo) {
+      setRiepilogoDb(null);
+      return;
+    }
+    const idNum = Number(figlioAttivo.id);
+    if (!Number.isFinite(idNum) || idNum <= 0) return;
+    let annullato = false;
+    didatticaApi
+      .ottieniReportPeriodico({ cadenza: cadenzaRiepilogo, studente_id: idNum })
+      .then((res) => {
+        if (annullato) return;
+        const fmt = (iso: string) =>
+          new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+        const mapVoce = (v: (typeof res.voci_per_materia)[number]) => ({
+          materia: v.materia_nome,
+          materiaId: generaMateriaId(v.materia_nome),
+          punteggioAssolutoTotale: v.punteggio_assoluto_totale,
+          punteggioPeriodoCorrente: v.punteggio_periodo_corrente,
+          punteggioPeriodoPrecedente: v.punteggio_periodo_precedente,
+          incremento: v.incremento,
+          tentativiNelPeriodo: v.tentativi_nel_periodo,
+        });
+        setRiepilogoDb({
+          cadenza: res.cadenza,
+          inizioPeriodoCorrente: fmt(res.inizio_periodo_corrente),
+          finePeriodoCorrente: fmt(res.fine_periodo_corrente),
+          inizioPeriodoPrecedente: fmt(res.inizio_periodo_precedente),
+          finePeriodoPrecedente: fmt(res.fine_periodo_precedente),
+          vociPerMateria: res.voci_per_materia.map(mapVoce),
+          materiePunteggioPiuAlto: res.materie_punteggio_piu_alto.map(mapVoce),
+          materieIncrementoMaggiore: res.materie_incremento_maggiore.map(mapVoce),
+        });
+      })
+      .catch(() => {
+        if (!annullato) setRiepilogoDb(null);
+      });
+    return () => {
+      annullato = true;
+    };
+  }, [figlioAttivo, cadenzaRiepilogo]);
 
   if (!figlioAttivo) {
     return (
@@ -84,10 +128,12 @@ export function FamigliaAndamentoView() {
   const badgeGuadagnati = tuttiBadge.filter((b) => b.sbloccato);
   const badgeInCorso = tuttiBadge.filter((b) => !b.sbloccato);
 
-  const riepilogo = ottieniRiepilogoPeriodico({
+  const riepilogoLocale = ottieniRiepilogoPeriodico({
     studenteId: figlioAttivo.id,
     cadenza: cadenzaRiepilogo,
   });
+  const riepilogo =
+    riepilogoDb && riepilogoDb.vociPerMateria.length > 0 ? riepilogoDb : riepilogoLocale;
 
   const vociReportFiltrate = matIdFiltro
     ? riepilogo.vociPerMateria.filter(

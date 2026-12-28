@@ -203,11 +203,6 @@ export function ChatPage({
     materia: materiaCorrente,
   });
 
-  const stanzaIdAttiva =
-    contatti.stanzaId ??
-    stanzaDocenteAttiva?.id ??
-    `stanza-${generaMateriaId(materiaCorrente)}-${classeCorrente.toLowerCase()}`;
-
   const canaleEffettivo: TipoCanaleChat =
     ruolo === 'studente' && !contatti.chatGruppoAttiva ? 'privato' : tipoCanale;
 
@@ -225,6 +220,35 @@ export function ChatPage({
         ? studentePrivatoSelezionato
         : (studentiClasseDsa[0] ?? '')
       : '';
+
+  const stanzaGruppoMatch = stanzeIstituto.find(
+    (s) =>
+      s.studentiAbilitati.length === 0 &&
+      (s.materiaId ?? generaMateriaId(s.materia)) === generaMateriaId(materiaCorrente) &&
+      (s.classe.trim().toUpperCase() === classeCorrente.trim().toUpperCase() ||
+        s.nomeStanza.trim().toUpperCase() === classeCorrente.trim().toUpperCase())
+  );
+
+  const nomeStudentePrivatoMatch =
+    ruolo === 'studente' ? nomeUtente : nomeStudenteTarget;
+  const stanzaPrivataMatch =
+    canaleEffettivo === 'privato'
+      ? stanzeIstituto.find(
+          (s) =>
+            s.studentiAbilitati.length > 0 &&
+            (s.materiaId ?? generaMateriaId(s.materia)) === generaMateriaId(materiaCorrente) &&
+            s.studentiAbilitati.some(
+              (n) => normalizzaNome(n) === normalizzaNome(nomeStudentePrivatoMatch)
+            ) &&
+            (!docenteId || !s.docenteId || s.docenteId === docenteId)
+        )
+      : undefined;
+
+  const stanzaIdAttiva =
+    (canaleEffettivo === 'privato' ? stanzaPrivataMatch?.id : stanzaGruppoMatch?.id) ??
+    contatti.stanzaId ??
+    stanzaDocenteAttiva?.id ??
+    `stanza-${generaMateriaId(materiaCorrente)}-${classeCorrente.toLowerCase()}`;
 
   const interlocutoreId =
     canaleEffettivo === 'privato'

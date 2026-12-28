@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { didatticaApi } from '../../services/didatticaApi';
 import { generaMateriaId, useDidattica } from '../../context/DidatticaContext';
 import type {
   EsitoRipassoArchivioPubblico,
@@ -20,7 +21,7 @@ import { TtsTextReader } from './TtsTextReader';
 import { VisualMathSupport } from './VisualMathSupport';
 import { VoiceDictationButton } from './VoiceDictationButton';
 
-type FaseArchivioPubblico = 'lista' | 'svolgimento' | 'confronto';
+type FaseArchivioPubblico = 'lista' | 'svolgimento' | 'riepilogo' | 'confronto';
 type FiltroProvenienza = 'tutti' | 'altri_istituti' | 'mio_istituto';
 
 function normalizzaRicerca(valore: string): string {
@@ -45,6 +46,7 @@ export function ArchivioPubblicoView() {
     ottieniMaterieArchivioPubblico,
     ottieniRipassoArchivioPubblico,
     valutaRipassoArchivioPubblico,
+    attivaLikeQuiz,
     isMateriaLinguistica,
     ottieniStrumentiGlobaliStudente,
     ottieniOverrideStrumentiQuiz,
@@ -90,6 +92,9 @@ export function ArchivioPubblicoView() {
     useState<EsitoRipassoArchivioPubblico | null>(null);
   const [spiegazioniAperte, setSpiegazioniAperte] = useState<
     Record<string, boolean>
+  >({});
+  const [spiegazioniAi, setSpiegazioniAi] = useState<
+    Record<string, { testo: string; modalita: string; caricamento: boolean }>
   >({});
   const [pannelloOverrideAperto, setPannelloOverrideAperto] = useState(false);
   const [feedbackOverride, setFeedbackOverride] = useState('');
@@ -502,6 +507,17 @@ export function ArchivioPubblicoView() {
                               alignItems: 'center',
                             }}
                           >
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${
+                                quiz.piaciutoDaMe ? 'btn-primary' : 'btn-outline'
+                              }`}
+                              aria-pressed={Boolean(quiz.piaciutoDaMe)}
+                              onClick={() => attivaLikeQuiz(quiz.id, studenteId)}
+                            >
+                              {quiz.piaciutoDaMe ? '♥ Ti piace' : '♡ Mi piace'} (
+                              {quiz.likes ?? 0})
+                            </button>
                             <button
                               type="button"
                               className="btn btn-primary"
@@ -1068,15 +1084,121 @@ export function ArchivioPubblicoView() {
           }}
         >
           <span className="card-meta">
-            Al termine vedrai subito il confronto con le risposte corrette e le spiegazioni,
-            senza inviare nulla al docente.
+            Prima di confermare potrai rivedere il riepilogo completo di tutte le domande
+            con le risposte inserite.
           </span>
           <button
             type="button"
             className="btn btn-primary"
-            onClick={completaRipasso}
+            onClick={() => {
+              setFase('riepilogo');
+              window.scrollTo({ top: 0 });
+            }}
           >
-            Verifica risposte (Solo Ripasso)
+            Vai al riepilogo risposte →
+          </button>
+        </section>
+      </div>
+    );
+  }
+
+  // ==================== FASE 2B: RIEPILOGO PRE-VERIFICA (RF-18) ====================
+  if (fase === 'riepilogo') {
+    const vociPre = quizAperto.domande.map((domanda, idx) => {
+      const input = risposteBozza[domanda.id];
+      const hasMultipla =
+        domanda.tipo === 'chiusa' &&
+        Array.isArray(domanda.opzioni) &&
+        domanda.opzioni.length > 0;
+      let rispostaStudente = 'Nessuna risposta inserita';
+      let compilata = false;
+      if (hasMultipla && domanda.opzioni) {
+        if (typeof input?.indiceSelezionato === 'number') {
+          rispostaStudente =
+            domanda.opzioni[input.indiceSelezionato] ??
+            `Opzione ${input.indiceSelezionato + 1}`;
+          compilata = true;
+        }
+      } else {
+        const pulito = (input?.testoRisposta ?? '').trim();
+        if (pulito) {
+          rispostaStudente = pulito;
+          compilata = true;
+        }
+      }
+      return {
+        domandaId: domanda.id,
+        numero: idx + 1,
+        testo: domanda.testo,
+        rispostaStudente,
+        compilata,
+      };
+    });
+
+    return (
+      <div className="page-section">
+        <section className="card" style={{ display: 'grid', gap: '8px' }}>
+          <span className="subject-tag">Riepilogo prima della verifica</span>
+          <h1 className="page-title">Controlla le risposte: {quizAperto.titolo}</h1>
+          <p className="card-meta" style={{ margin: 0 }}>
+            Hai risposto a <strong>{vociPre.filter((v) => v.compilata).length}</strong> su{' '}
+            <strong>{vociPre.length}</strong> domande. Controlla qui sotto prima di
+            confermare (solo ripasso, nessun invio al docente).
+          </p>
+        </section>
+
+        <div style={{ display: 'grid', gap: '12px' }}>
+          {vociPre.map((voce) => (
+            <article
+              key={voce.domandaId}
+              className="card"
+              style={{
+                display: 'grid',
+                gap: '6px',
+                borderLeft: voce.compilata
+                  ? '4px solid var(--accent-primary)'
+                  : '4px solid var(--accent-warning-border)',
+              }}
+            >
+              <span className="value-pill" style={{ width: 'fit-content' }}>
+                Domanda {voce.numero}
+              </span>
+              <strong>{voce.testo}</strong>
+              <span style={{ fontSize: '0.95rem' }}>
+                La tua risposta:{' '}
+                <strong
+                  style={{
+                    color: voce.compilata
+                      ? 'var(--accent-primary-text)'
+                      : 'var(--accent-warning-text)',
+                  }}
+                >
+                  {voce.rispostaStudente}
+                </strong>
+              </span>
+            </article>
+          ))}
+        </div>
+
+        <section
+          className="card"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+          }}
+        >
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => setFase('svolgimento')}
+          >
+            ← Torna alle domande
+          </button>
+          <button type="button" className="btn btn-primary" onClick={completaRipasso}>
+            Conferma e verifica risposte (Solo Ripasso)
           </button>
         </section>
       </div>
@@ -1238,43 +1360,121 @@ export function ArchivioPubblicoView() {
                 </div>
               )}
 
-              {spiegazioneVisibile ? (
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    backgroundColor: 'var(--bg-primary)',
-                    border: '1px dashed var(--accent-primary)',
-                    display: 'grid',
-                    gap: '6px',
-                  }}
-                >
-                  <strong style={{ fontSize: '0.88rem', color: 'var(--accent-primary-text)' }}>
-                    Spiegazione del quesito
-                  </strong>
-                  <TtsTextReader
-                    idSorgente={`archivio-spieg-${voce.domandaId}`}
-                    testo={voce.spiegazione}
-                    mostraControllo={true}
-                    etichettaAscolta="Ascolta spiegazione"
-                  />
-                </div>
-              ) : (
-                <div>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline"
-                    onClick={() =>
-                      setSpiegazioniAperte((prev) => ({
+              {(() => {
+                const aiState = spiegazioniAi[voce.domandaId];
+                const richiediSpiegazioneAi = () => {
+                  setSpiegazioniAperte((prev) => ({
+                    ...prev,
+                    [voce.domandaId]: true,
+                  }));
+                  setSpiegazioniAi((prev) => ({
+                    ...prev,
+                    [voce.domandaId]: { testo: '', modalita: '', caricamento: true },
+                  }));
+                  const domIdNum = Number(voce.domandaId);
+                  void didatticaApi
+                    .spiegaRispostaAI({
+                      domanda_id:
+                        Number.isFinite(domIdNum) && domIdNum > 0
+                          ? domIdNum
+                          : undefined,
+                      domanda: voce.testo,
+                      risposta_studente: voce.rispostaStudente,
+                      soluzione_corretta: voce.soluzioneCorretta,
+                      esito: voce.esito,
+                      spiegazione_base: voce.spiegazione || undefined,
+                      materia: quizAperto.materia,
+                      is_materia_linguistica: Boolean(quizAperto.isMateriaLinguistica),
+                    })
+                    .then((res) => {
+                      setSpiegazioniAi((prev) => ({
                         ...prev,
-                        [voce.domandaId]: true,
-                      }))
-                    }
-                  >
-                    Mostra spiegazione
-                  </button>
-                </div>
-              )}
+                        [voce.domandaId]: {
+                          testo: res.spiegazione_ai,
+                          modalita: res.modalita_ai,
+                          caricamento: false,
+                        },
+                      }));
+                    })
+                    .catch(() => {
+                      setSpiegazioniAi((prev) => ({
+                        ...prev,
+                        [voce.domandaId]: {
+                          testo:
+                            voce.spiegazione ||
+                            `La soluzione corretta è «${voce.soluzioneCorretta}».`,
+                          modalita: 'locale_docente',
+                          caricamento: false,
+                        },
+                      }));
+                    });
+                };
+
+                if (spiegazioneVisibile || aiState) {
+                  return (
+                    <div
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 'var(--radius-md)',
+                        backgroundColor: 'var(--bg-primary)',
+                        border: '1px dashed var(--accent-primary)',
+                        display: 'grid',
+                        gap: '6px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '8px',
+                        }}
+                      >
+                        <strong
+                          style={{
+                            fontSize: '0.88rem',
+                            color: 'var(--accent-primary-text)',
+                          }}
+                        >
+                          Spiegazione AI del quesito
+                        </strong>
+                        {aiState && !aiState.caricamento && (
+                          <span className="value-pill" style={{ fontSize: '0.72rem' }}>
+                            {aiState.modalita === 'api_esterna'
+                              ? 'AI Esterna'
+                              : 'Assistente AI Inclusivo'}
+                          </span>
+                        )}
+                      </div>
+                      {aiState?.caricamento ? (
+                        <span className="card-meta" role="status">
+                          Generazione spiegazione AI in corso...
+                        </span>
+                      ) : (
+                        <TtsTextReader
+                          idSorgente={`archivio-spieg-${voce.domandaId}`}
+                          testo={aiState?.testo || voce.spiegazione}
+                          mostraControllo={true}
+                          etichettaAscolta="Ascolta spiegazione"
+                        />
+                      )}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={richiediSpiegazioneAi}
+                    >
+                      Mostra spiegazione AI
+                    </button>
+                  </div>
+                );
+              })()}
             </article>
           );
         })}

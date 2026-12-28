@@ -51,7 +51,13 @@ export function formattaNomeStudenteDaEmail(email: string): string {
   return parole.length > 0 ? parole.join(' ') : 'Studente';
 }
 
-export function trovaContattoStudentePerNome(_nome: string): undefined {
+export interface ContattoStudenteLocale {
+  id: string;
+  nome: string;
+  email: string;
+}
+
+export function trovaContattoStudentePerNome(_nome: string): ContattoStudenteLocale | undefined {
   return undefined;
 }
 

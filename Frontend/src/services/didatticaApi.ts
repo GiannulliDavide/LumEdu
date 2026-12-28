@@ -94,11 +94,31 @@ export interface QuizApi {
   salvato_da_me: boolean;
   gruppi_ids: number[];
   gruppi_nomi: string[];
+  is_consigliato?: boolean;
+  is_assegnato_classe?: boolean;
+  gruppi_assegnati_ids?: number[];
+  stato_studente?: string | null;
   num_domande: number;
   punteggio_massimo: number;
   creato_il: string;
   aggiornato_il: string;
   domande: DomandaApi[];
+}
+
+export interface DettaglioRispostaApi {
+  domanda_id: number;
+  ordine: number;
+  tipo: string;
+  domanda: string;
+  risposta_studente: string;
+  soluzione_corretta: string | null;
+  spiegazione: string | null;
+  esito: 'esatta' | 'esatta_con_avviso' | 'errata' | 'in_attesa_docente';
+  punteggio_auto: number | null;
+  punti_max: number;
+  avviso_ortografico: string | null;
+  grafia_corretta: string | null;
+  motivo_tolleranza: string | null;
 }
 
 export interface TentativoApi {
@@ -114,6 +134,7 @@ export interface TentativoApi {
   numero_tentativo: number;
   risposte: Record<string, unknown>;
   avvisi_ortografici: Array<Record<string, unknown>>;
+  dettaglio_risposte?: DettaglioRispostaApi[];
   punteggio_auto: number | null;
   punteggio_finale: number | null;
   punteggio_massimo: number;
@@ -331,6 +352,36 @@ export const didatticaApi = {
     return apiRequest(`/materiali/${materialeId}/salva`, { method: 'POST' });
   },
 
+  toggleConsigliatoMateriale(materialeId: number): Promise<{
+    materiale_id: number;
+    consigliato: boolean;
+  }> {
+    return apiRequest(`/materiali/${materialeId}/consigliato`, { method: 'POST' });
+  },
+
+  elencoStudentiMateria(params?: {
+    materia?: string;
+    classe?: string;
+    solo_miei_studenti?: boolean;
+  }): Promise<
+    Array<{
+      id: number;
+      nome: string;
+      email: string;
+      istituto_id: number;
+      classe: string;
+      profilo_dsa: boolean;
+      onboarding_completato: boolean;
+    }>
+  > {
+    const qs = new URLSearchParams();
+    if (params?.materia) qs.set('materia', params.materia);
+    if (params?.classe) qs.set('classe', params.classe);
+    if (params?.solo_miei_studenti) qs.set('solo_miei_studenti', 'true');
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest(`/istituti/studenti${suffix}`);
+  },
+
   elencoQuiz(params?: {
     gruppo_id?: number;
     solo_bozze?: boolean;
@@ -355,6 +406,7 @@ export const didatticaApi = {
     is_compito_in_classe?: boolean;
     is_pubblico?: boolean;
     is_bozza?: boolean;
+    is_consigliato?: boolean;
     accumulo_punti_ripetizione?: boolean;
     soglia_errori_allerta?: number;
     domande: Array<{
@@ -405,6 +457,14 @@ export const didatticaApi = {
     piaciuto_da_me: boolean;
   }> {
     return apiRequest(`/quiz/${quizId}/like`, { method: 'POST' });
+  },
+
+  toggleSalvaQuiz(quizId: number): Promise<{
+    tipo: string;
+    id_elemento: number;
+    salvato_da_me: boolean;
+  }> {
+    return apiRequest(`/quiz/${quizId}/salva`, { method: 'POST' });
   },
 
   consegnaQuiz(
@@ -473,6 +533,7 @@ export const didatticaApi = {
   inviaSuggerimentoRipasso(payload: {
     id_studente: number;
     id_materia?: number;
+    materia?: string;
     tipo?: 'comunicazione' | 'suggerimento_ripasso';
     titolo: string;
     testo: string;
@@ -482,6 +543,95 @@ export const didatticaApi = {
       method: 'POST',
       body: payload,
     });
+  },
+
+  elencoErroriConsecutivi(studenteId?: number): Promise<
+    Array<{
+      chiave: string;
+      id_studente: number;
+      studente_nome: string;
+      id_quiz: number;
+      quiz_titolo: string;
+      quiz_argomento: string | null;
+      id_domanda: number;
+      numero_domanda: number;
+      id_materia: number;
+      materia_nome: string;
+      id_docente: number;
+      errori_consecutivi: number;
+      soglia_allerta: number;
+      notifica_inviata: boolean;
+      ultimo_errore_at: string | null;
+    }>
+  > {
+    const qs = studenteId !== undefined ? `?studente_id=${studenteId}` : '';
+    return apiRequest(`/notifiche/errori-consecutivi${qs}`);
+  },
+
+  ottieniReportPeriodico(params?: {
+    cadenza?: 'settimanale' | 'bisettimanale' | 'mensile';
+    studente_id?: number;
+  }): Promise<{
+    id_studente: number;
+    studente_nome: string;
+    cadenza: 'settimanale' | 'bisettimanale' | 'mensile';
+    inizio_periodo_corrente: string;
+    fine_periodo_corrente: string;
+    inizio_periodo_precedente: string;
+    fine_periodo_precedente: string;
+    voci_per_materia: Array<{
+      id_materia: number;
+      materia_codice: string;
+      materia_nome: string;
+      punteggio_assoluto_totale: number;
+      punteggio_periodo_corrente: number;
+      punteggio_periodo_precedente: number;
+      incremento: number;
+      tentativi_nel_periodo: number;
+    }>;
+    materie_punteggio_piu_alto: Array<{
+      id_materia: number;
+      materia_codice: string;
+      materia_nome: string;
+      punteggio_assoluto_totale: number;
+      punteggio_periodo_corrente: number;
+      punteggio_periodo_precedente: number;
+      incremento: number;
+      tentativi_nel_periodo: number;
+    }>;
+    materie_incremento_maggiore: Array<{
+      id_materia: number;
+      materia_codice: string;
+      materia_nome: string;
+      punteggio_assoluto_totale: number;
+      punteggio_periodo_corrente: number;
+      punteggio_periodo_precedente: number;
+      incremento: number;
+      tentativi_nel_periodo: number;
+    }>;
+  }> {
+    const qs = new URLSearchParams();
+    if (params?.cadenza) qs.set('cadenza', params.cadenza);
+    if (params?.studente_id !== undefined) qs.set('studente_id', String(params.studente_id));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest(`/progressi/report-periodico${suffix}`);
+  },
+
+  spiegaRispostaAI(payload: {
+    domanda_id?: number;
+    domanda: string;
+    risposta_studente: string;
+    soluzione_corretta: string;
+    esito: string;
+    spiegazione_base?: string;
+    materia?: string;
+    is_materia_linguistica?: boolean;
+  }): Promise<{
+    spiegazione_ai: string;
+    modalita_ai: string;
+    tempo_elaborazione_ms: number;
+  }> {
+    return apiRequest('/ai/spiega-risposta', { method: 'POST', body: payload });
   },
 
   registraSessioneCompensativa(payload: {

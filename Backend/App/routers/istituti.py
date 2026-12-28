@@ -381,22 +381,79 @@ def elenco_studenti_istituto_attivo(
         default=None,
         description="Filtro facoltativo per classe (es. 2A)",
     ),
+    materia: str | None = Query(
+        default=None,
+        description="Filtra solo gli studenti a cui il docente insegna questa materia (nome o codice)",
+    ),
+    solo_miei_studenti: bool = Query(
+        default=False,
+        description="Se true, restituisce solo gli studenti delle classi assegnate al docente",
+    ),
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    if contesto.ruolo != "docente":
+    if contesto.ruolo != "docente" or contesto.docente is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Accesso riservato agli account docente.",
         )
 
-    righe = (
+    q = (
         db.query(models.Studente, models.Utente)
         .join(models.Utente, models.Utente.id == models.Studente.id)
         .filter(models.Studente.id_istituto == contesto.istituto_attivo_id)
-        .order_by(models.Utente.nome)
-        .all()
     )
+
+    materia_pulita = materia.strip() if materia and materia.strip() else None
+    if materia_pulita or solo_miei_studenti:
+        id_classi_q = (
+            db.query(models.DocenteClasse.id_classe)
+            .join(models.Classe, models.Classe.id == models.DocenteClasse.id_classe)
+            .filter(
+                models.DocenteClasse.id_docente == contesto.docente.id,
+                models.DocenteClasse.attivo.is_(True),
+                models.Classe.id_istituto == contesto.istituto_attivo_id,
+                models.Classe.attivo.is_(True),
+            )
+        )
+        if materia_pulita:
+            if materia_pulita.isdigit():
+                id_classi_q = id_classi_q.filter(
+                    models.DocenteClasse.id_materia == int(materia_pulita)
+                )
+            else:
+                mat_row = (
+                    db.query(models.Materia)
+                    .filter(
+                        (func.lower(models.Materia.nome) == materia_pulita.lower())
+                        | (func.lower(models.Materia.codice) == materia_pulita.lower())
+                    )
+                    .first()
+                )
+                if mat_row is None:
+                    return []
+                id_classi_q = id_classi_q.filter(
+                    models.DocenteClasse.id_materia == mat_row.id
+                )
+
+        classi_ids = [r[0] for r in id_classi_q.distinct().all()]
+        if not classi_ids:
+            return []
+
+        studenti_ids_q = (
+            db.query(models.StudenteClasse.id_studente)
+            .filter(
+                models.StudenteClasse.id_classe.in_(classi_ids),
+                models.StudenteClasse.attivo.is_(True),
+            )
+            .distinct()
+        )
+        studenti_ids = [r[0] for r in studenti_ids_q.all()]
+        if not studenti_ids:
+            return []
+        q = q.filter(models.Studente.id.in_(studenti_ids))
+
+    righe = q.order_by(models.Utente.nome).all()
 
     classe_norm = classe.strip().upper() if classe and classe.strip() else None
     risultati: list[schemas.StudenteClasseOut] = []
