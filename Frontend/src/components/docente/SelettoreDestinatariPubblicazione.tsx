@@ -73,9 +73,9 @@ export function SelettoreDestinatariPubblicazione({
   };
 
   const opzioniModalitaBase: { id: LivelloVisibilitaMateriale; label: string }[] = [
-    { id: 'singola_classe', label: 'Intera classe (DSA)' },
-    { id: 'piu_classi', label: 'Più classi di questa materia' },
-    { id: 'alunni_specifici', label: 'Alunni specifici (privato)' },
+    { id: 'singola_classe', label: 'Singolo gruppo (DSA)' },
+    { id: 'piu_classi', label: 'Più gruppi di questa materia' },
+    { id: 'alunni_specifici', label: 'Singolo studente / alunni specifici' },
     { id: 'solo_archivio_pubblico', label: 'Solo Archivio Pubblico' },
   ];
   const opzioniModalita = nascondiArchivioPubblicoSeCompito
@@ -139,11 +139,11 @@ export function SelettoreDestinatariPubblicazione({
       {valore.visibilita === 'singola_classe' && (
         <div style={{ display: 'grid', gap: '6px' }}>
           <label htmlFor={`${idPrefisso}-singola-classe`} className="card-meta" style={{ fontWeight: 700 }}>
-            Seleziona la classe ({materia})
+            Seleziona il gruppo ({materia})
           </label>
           {classiDisponibili.length === 0 ? (
             <span className="card-meta">
-              Nessuna classe creata per {materia}. Crea prima una classe in &ldquo;Le mie classi&rdquo;.
+              Nessun gruppo creato per {materia}. Crea prima un gruppo in &ldquo;I miei gruppi&rdquo;.
             </span>
           ) : (
             <select
@@ -161,7 +161,7 @@ export function SelettoreDestinatariPubblicazione({
             >
               {classiDisponibili.map((cl) => (
                 <option key={cl} value={cl}>
-                  Classe {cl} (tutti gli studenti DSA)
+                  Gruppo {cl} (tutti gli studenti DSA)
                 </option>
               ))}
             </select>
@@ -172,12 +172,12 @@ export function SelettoreDestinatariPubblicazione({
       {valore.visibilita === 'piu_classi' && (
         <div style={{ display: 'grid', gap: '8px' }}>
           <span className="card-meta" style={{ fontWeight: 700 }}>
-            Seleziona le classi di {materia} da raggiungere contemporaneamente (
-            {valore.classiMultiple.length} selezionate):
+            Seleziona i gruppi di {materia} da raggiungere contemporaneamente (
+            {valore.classiMultiple.length} selezionati):
           </span>
           {classiDisponibili.length === 0 ? (
             <span className="card-meta">
-              Nessuna classe disponibile per {materia}.
+              Nessun gruppo disponibile per {materia}.
             </span>
           ) : (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
@@ -208,7 +208,7 @@ export function SelettoreDestinatariPubblicazione({
                       checked={checked}
                       onChange={() => toggleClasseMultipla(cl)}
                     />
-                    <span>Classe {cl}</span>
+                    <span>Gruppo {cl}</span>
                   </label>
                 );
               })}

@@ -25,6 +25,7 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
   const {
     utente,
     istitutoAttivo,
+    materieAttive,
     ottieniFamiliariStudente,
   } = useAuth();
   const {
@@ -54,6 +55,16 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
   );
   const gruppoAttivo =
     classiDocente.find((g) => g.id === gruppoSelezionatoId) ?? classePredefinita ?? null;
+
+  const materieDisponibili = Array.from(
+    new Set([
+      ...(materieAttive.length > 0 ? materieAttive : [materia]),
+      ...classiDocente.map((g) => g.materia),
+    ])
+  );
+  const [materiaComunicazione, setMateriaComunicazione] = useState<string>(
+    gruppoAttivo?.materia ?? materia ?? materieDisponibili[0] ?? 'Scienze'
+  );
 
   const studentiClasse =
     gruppoAttivo?.partecipanti && gruppoAttivo.partecipanti.length > 0
@@ -150,6 +161,9 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
   const handleSelezionaClasse = (gruppoId: string) => {
     setGruppoSelezionatoId(gruppoId);
     const nuovoGruppo = classiDocente.find((g) => g.id === gruppoId);
+    if (nuovoGruppo?.materia) {
+      setMateriaComunicazione(nuovoGruppo.materia);
+    }
     const primoNome =
       nuovoGruppo?.partecipanti?.[0]?.nome ??
       nuovoGruppo?.studentiAbilitati[0] ??
@@ -161,7 +175,7 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
 
   const gestisciGeneraConAI = () => {
     if (!studenteAttivo || !gruppoAttivo) return;
-    const matClasse = gruppoAttivo.materia;
+    const matClasse = materiaComunicazione || gruppoAttivo.materia;
     const prog = ottieniProgressoIndividuale({
       studenteId: studenteIdEffettivo,
       materia: matClasse,
@@ -200,6 +214,14 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
 
     const titolo = titoloAvviso.trim();
     const testo = testoAvviso.trim();
+    const matInvio = materiaComunicazione.trim() || gruppoAttivo.materia;
+    if (!matInvio) {
+      setFeedbackInvio({
+        testo: 'Seleziona la materia della comunicazione prima di inviare.',
+        ok: false,
+      });
+      return;
+    }
     if (!titolo || !testo) {
       setFeedbackInvio({
         testo: 'Compila titolo e messaggio (oppure premi "Genera avviso con AI").',
@@ -226,8 +248,8 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
       studenteRiferimento: studenteAttivo.nome,
       destinatariFamiglia: destinatariEtichette,
       classeId: gruppoAttivo.nome,
-      materia: gruppoAttivo.materia,
-      materiaId: gruppoAttivo.materiaId ?? generaMateriaId(gruppoAttivo.materia),
+      materia: matInvio,
+      materiaId: generaMateriaId(matInvio),
     });
 
     setTitoloAvviso('');
@@ -235,8 +257,8 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
     setFeedbackInvio({
       testo:
         familiariRegistrati.length > 0
-          ? `Comunicazione inviata e inoltrata a tutti i componenti famiglia registrati di ${studenteAttivo.nome} (${familiariRegistrati.length}/2).`
-          : `Comunicazione registrata per la famiglia di ${studenteAttivo.nome} (sarà visibile non appena i familiari completeranno la registrazione).`,
+          ? `Comunicazione (${matInvio}) inviata e inoltrata a tutti i componenti famiglia registrati di ${studenteAttivo.nome} (${familiariRegistrati.length}/2).`
+          : `Comunicazione (${matInvio}) registrata per la famiglia di ${studenteAttivo.nome} (sarà visibile non appena i familiari completeranno la registrazione).`,
       ok: true,
     });
   };
@@ -343,11 +365,11 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
         </div>
 
         <div className="form-row-2" style={{ alignItems: 'start' }}>
-          {/* LISTA CLASSI DEL DOCENTE */}
+          {/* LISTA GRUPPI DEL DOCENTE */}
           <div style={{ display: 'grid', gap: '8px' }}>
-            <span className="dsa-label">1. Le tue classi ({classiDocente.length})</span>
+            <span className="dsa-label">1. I tuoi gruppi ({classiDocente.length})</span>
             {classiDocente.length === 0 ? (
-              <div className="empty-bento">Nessuna classe creata in questo istituto.</div>
+              <div className="empty-bento">Nessun gruppo creato in questo istituto.</div>
             ) : (
               <div style={{ display: 'grid', gap: '6px' }}>
                 {classiDocente.map((g) => {
@@ -367,7 +389,7 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
                       }}
                     >
                       <span>
-                        Classe <strong>{g.nome}</strong> · {g.materia}
+                        Gruppo <strong>{g.nome}</strong> · {g.materia}
                       </span>
                       <span className="mono-num">
                         {g.studentiAbilitati.length} alunni
@@ -379,10 +401,10 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
             )}
           </div>
 
-          {/* LISTA ALUNNI DELLA CLASSE SELEZIONATA */}
+          {/* LISTA ALUNNI DEL GRUPPO SELEZIONATO */}
           <div style={{ display: 'grid', gap: '8px' }}>
             <span className="dsa-label">
-              2. Alunni della classe {gruppoAttivo?.nome ?? '—'}
+              2. Alunni del gruppo {gruppoAttivo?.nome ?? '—'}
             </span>
             {studentiClasse.length === 0 ? (
               <div className="empty-bento">Nessun alunno iscritto in questa classe.</div>
@@ -490,6 +512,24 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
 
         {/* SCELTA AI VS MANUALE E FORM INVIO */}
         <form onSubmit={gestisciInviaComunicazione} style={{ display: 'grid', gap: '12px' }}>
+          <label style={{ display: 'grid', gap: '6px', maxWidth: '320px' }}>
+            <span className="card-meta" style={{ fontWeight: 700 }}>
+              Materia della comunicazione *
+            </span>
+            <select
+              className="form-select"
+              required
+              value={materiaComunicazione}
+              onChange={(e) => setMateriaComunicazione(e.target.value)}
+            >
+              {materieDisponibili.map((mat) => (
+                <option key={mat} value={mat}>
+                  {mat}
+                </option>
+              ))}
+            </select>
+          </label>
+
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
             <span className="dsa-label">4. Modalità avviso:</span>
             <button

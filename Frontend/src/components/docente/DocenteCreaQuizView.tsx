@@ -278,7 +278,7 @@ export function DocenteCreaQuizView({
 
       setFeedback({
         testo: comeBozza
-          ? `Bozza quiz "${titoloPulito}" aggiornata in Pubblica → Bozze quiz.`
+          ? `Bozza quiz "${titoloPulito}" aggiornata nell'Archivio privato.`
           : `Quiz "${titoloPulito}" aggiornato e pubblicato.`,
         isBozza: comeBozza,
       });
@@ -326,7 +326,7 @@ export function DocenteCreaQuizView({
     setDestinatari(creaDestinatariIniziali(gruppiMateria));
     setFeedback({
       testo: comeBozza
-        ? `Quiz "${titoloPulito}" salvato come bozza in Pubblica → Bozze quiz.`
+        ? `Quiz "${titoloPulito}" salvato nell'Archivio privato.`
         : `Quiz "${titoloPulito}" pubblicato con successo!`,
       isBozza: comeBozza,
     });

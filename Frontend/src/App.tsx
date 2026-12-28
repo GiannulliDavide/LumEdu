@@ -18,6 +18,7 @@ import { DocenteBozzeView } from './components/docente/DocenteBozzeView';
 import { DocenteCreaMaterialeView } from './components/docente/DocenteCreaMaterialeView';
 import { DocenteCreaQuizView } from './components/docente/DocenteCreaQuizView';
 import { DocenteArchivioPubblicoView } from './components/docente/DocenteArchivioPubblicoView';
+import { DocenteArchivioPrivatoView } from './components/docente/DocenteArchivioPrivatoView';
 import { DocenteComunicazioniView } from './components/docente/DocenteComunicazioniView';
 import { FamigliaDashboardView } from './components/famiglia/FamigliaDashboardView';
 import { FamigliaAndamentoView } from './components/famiglia/FamigliaAndamentoView';
@@ -27,6 +28,7 @@ import { LoginPage } from './pages/LoginPage';
 import { LezioniPage } from './pages/LezioniPage';
 import { QuizPage } from './pages/QuizPage';
 import { ChatPage } from './pages/ChatPage';
+import { ChatPrivatePage } from './pages/ChatPrivatePage';
 import { generaMateriaId } from './context/DidatticaContext';
 import type { NavigazioneDocente, NavigazioneFamiglia } from './types/models';
 import type {
@@ -72,6 +74,9 @@ function AreaAutenticata() {
   const [sezioneAttiva, setSezioneAttiva] = useState<SezioneAttiva>('lezioni');
   const [materiaSelezionata, setMateriaSelezionata] = useState<string>(
     listaMaterieStudente[0]
+  );
+  const [gruppoStudenteAttivo, setGruppoStudenteAttivo] = useState<string | null>(
+    () => vociMaterieStudente[0]?.gruppi?.[0]?.nome ?? null
   );
   const [badgeStudenteAttivi, setBadgeStudenteAttivi] = useState(false);
   const [archivioPubblicoAttivo, setArchivioPubblicoAttivo] = useState(false);
@@ -201,10 +206,40 @@ function AreaAutenticata() {
 
   const gestisciSelezionaMateria = (materia: string) => {
     setMateriaSelezionata(materia);
+    const voce = vociMaterieStudente.find((v) => v.materia === materia);
+    setGruppoStudenteAttivo(voce?.gruppi?.[0]?.nome ?? null);
     setBadgeStudenteAttivi(false);
     setArchivioPubblicoAttivo(false);
     setProfiloStudenteAttivo(false);
     setAvvisiDocenteAttivi(false);
+  };
+
+  const gestisciSelezionaGruppoStudente = (
+    materia: string,
+    gruppoNome: string,
+    sezione: SezioneAttiva
+  ) => {
+    chiudiSidebarSuMobile();
+    fermaLettura();
+    setMateriaSelezionata(materia);
+    setGruppoStudenteAttivo(gruppoNome);
+    setBadgeStudenteAttivi(false);
+    setArchivioPubblicoAttivo(false);
+    setProfiloStudenteAttivo(false);
+    setAvvisiDocenteAttivi(false);
+    setSezioneAttiva(sezione);
+    window.scrollTo({ top: 0 });
+  };
+
+  const gestisciApriChatPrivate = () => {
+    chiudiSidebarSuMobile();
+    fermaLettura();
+    setBadgeStudenteAttivi(false);
+    setArchivioPubblicoAttivo(false);
+    setProfiloStudenteAttivo(false);
+    setAvvisiDocenteAttivi(false);
+    setSezioneAttiva('chat_private');
+    window.scrollTo({ top: 0 });
   };
 
   const gestisciApriBadgeStudente = () => {
@@ -324,6 +359,31 @@ function AreaAutenticata() {
         );
       }
 
+      if (navigazioneDocente.vista === 'archivio_privato') {
+        const materieDoc = Array.from(
+          new Set([
+            ...(materieAttive.length > 0
+              ? materieAttive
+              : ['Scienze', 'Matematica']),
+            ...gruppiDocenteIstituto.map((g) => g.materia),
+          ])
+        );
+        return (
+          <DocenteArchivioPrivatoView
+            key={`arch-priv-${istitutoDocenteId}-${navigazioneDocente.tabArchivioPrivato ?? 'miei'}`}
+            materieDocente={materieDoc}
+            materiaIniziale={navigazioneDocente.materia}
+            tabIniziale={navigazioneDocente.tabArchivioPrivato ?? 'miei'}
+            materialeDaModificareId={navigazioneDocente.materialeDaModificareId}
+            quizDaModificareId={navigazioneDocente.quizDaModificareId}
+          />
+        );
+      }
+
+      if (navigazioneDocente.vista === 'chat_private') {
+        return <ChatPrivatePage />;
+      }
+
       if (navigazioneDocente.vista === 'archivio_pubblico') {
         return (
           <DocenteArchivioPubblicoView
@@ -394,14 +454,16 @@ function AreaAutenticata() {
             onModificaMateriale={(materialeId) =>
               gestisciCambiaNavigazioneDocente({
                 materia: navigazioneDocente.materia,
-                vista: 'crea_materiale',
+                vista: 'archivio_privato',
+                tabArchivioPrivato: 'crea_materiale',
                 materialeDaModificareId: materialeId,
               })
             }
             onApriCreaMateriale={() =>
               gestisciCambiaNavigazioneDocente({
                 materia: navigazioneDocente.materia,
-                vista: 'crea_materiale',
+                vista: 'archivio_privato',
+                tabArchivioPrivato: 'crea_materiale',
               })
             }
           />
@@ -417,13 +479,15 @@ function AreaAutenticata() {
             onApriCreaQuiz={() =>
               gestisciCambiaNavigazioneDocente({
                 materia: navigazioneDocente.materia,
-                vista: 'crea_quiz',
+                vista: 'archivio_privato',
+                tabArchivioPrivato: 'crea_quiz',
               })
             }
             onModificaQuiz={(quizId) =>
               gestisciCambiaNavigazioneDocente({
                 materia: navigazioneDocente.materia,
-                vista: 'crea_quiz',
+                vista: 'archivio_privato',
+                tabArchivioPrivato: 'crea_quiz',
                 quizDaModificareId: quizId,
               })
             }
@@ -561,10 +625,17 @@ function AreaAutenticata() {
       );
     }
 
+    if (sezioneAttiva === 'chat_private') {
+      return <ChatPrivatePage />;
+    }
+
     if (sezioneAttiva === 'quiz') {
       return (
         <QuizPage
           materiaAttiva={ruolo === 'studente' ? materiaAttiva : undefined}
+          gruppoStudenteAttivo={
+            ruolo === 'studente' ? (gruppoStudenteAttivo ?? undefined) : undefined
+          }
           tabDocenteIniziale={tabDocenteQuizRichiesto ?? undefined}
           onConsumaTabDocente={() => setTabDocenteQuizRichiesto(null)}
           onApriBadge={gestisciApriBadgeStudente}
@@ -581,6 +652,9 @@ function AreaAutenticata() {
       return (
         <ChatPage
           materiaAttiva={ruolo === 'studente' ? materiaAttiva : undefined}
+          gruppoStudenteAttivo={
+            ruolo === 'studente' ? (gruppoStudenteAttivo ?? undefined) : undefined
+          }
         />
       );
     }
@@ -588,6 +662,9 @@ function AreaAutenticata() {
     return (
       <LezioniPage
         materiaAttiva={ruolo === 'studente' ? materiaAttiva : undefined}
+        gruppoStudenteAttivo={
+          ruolo === 'studente' ? (gruppoStudenteAttivo ?? undefined) : undefined
+        }
       />
     );
   };
@@ -607,6 +684,9 @@ function AreaAutenticata() {
         focusProfiloTrigger={focusProfiloTrigger}
         materiaAttiva={ruolo === 'studente' ? materiaAttiva : null}
         onSelezionaMateria={gestisciSelezionaMateria}
+        gruppoStudenteAttivo={ruolo === 'studente' ? gruppoStudenteAttivo : null}
+        onSelezionaGruppoStudente={gestisciSelezionaGruppoStudente}
+        onApriChatPrivate={gestisciApriChatPrivate}
         badgeStudenteAttivi={badgeStudenteAttivi}
         onApriBadgeStudente={gestisciApriBadgeStudente}
         archivioPubblicoAttivo={archivioPubblicoAttivo}
@@ -635,6 +715,7 @@ function AreaAutenticata() {
           onToggleSidebar={() => setSidebarAperta((prev) => !prev)}
           onApriImpostazioni={gestisciApriImpostazioni}
           materiaAttiva={ruolo === 'studente' ? materiaAttiva : null}
+          gruppoStudenteAttivo={ruolo === 'studente' ? gruppoStudenteAttivo : null}
           badgeStudenteAttivi={badgeStudenteAttivi}
           archivioPubblicoAttivo={archivioPubblicoAttivo}
           profiloStudenteAttivo={profiloStudenteAttivo}

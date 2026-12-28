@@ -12,6 +12,7 @@ import type { RuoloUtente, TipoCanaleChat } from '../types/models';
 
 export interface ChatPageProps {
   materiaAttiva?: string;
+  gruppoStudenteAttivo?: string;
   classeDocenteAttiva?: string;
   studenteChatIniziale?: string;
 }
@@ -34,6 +35,7 @@ function ottieniIniziali(nome: string): string {
 
 export function ChatPage({
   materiaAttiva,
+  gruppoStudenteAttivo,
   classeDocenteAttiva,
   studenteChatIniziale,
 }: ChatPageProps = {}) {
@@ -85,28 +87,43 @@ export function ChatPage({
     istitutoAttivo?.nome ??
     'LumEdu';
 
-  const classeBase = (classeAttiva ?? figlioAttivo?.classe ?? '2A').trim().toUpperCase();
+  const classeBase = (
+    gruppoStudenteAttivo ??
+    classeAttiva ??
+    figlioAttivo?.classe ??
+    '2A'
+  )
+    .trim()
+    .toUpperCase();
   const materiaStudente = materiaAttiva ?? materieAttive[0] ?? 'Scienze';
 
   const gruppoStudenteIscritto =
     ruolo === 'studente'
-      ? gruppiClasse.find(
-          (g) =>
-            g.istitutoId === istitutoCorrenteId &&
-            (g.materiaId ?? generaMateriaId(g.materia)) ===
-              generaMateriaId(materiaStudente) &&
-            (g.nome.toUpperCase() === classeBase ||
-              g.partecipanti?.some(
-                (p) =>
-                  p.id === utenteId ||
-                  (utente?.email &&
-                    p.email.toLowerCase() === utente.email.toLowerCase()) ||
-                  normalizzaNome(p.nome) === normalizzaNome(nomeUtente)
-              ) ||
-              g.studentiAbilitati.some(
-                (n) => normalizzaNome(n) === normalizzaNome(nomeUtente)
-              ))
-        )
+      ? gruppoStudenteAttivo
+        ? gruppiClasse.find(
+            (g) =>
+              g.istitutoId === istitutoCorrenteId &&
+              g.nome.trim().toUpperCase() === classeBase &&
+              (g.materiaId ?? generaMateriaId(g.materia)) ===
+                generaMateriaId(materiaStudente)
+          )
+        : gruppiClasse.find(
+            (g) =>
+              g.istitutoId === istitutoCorrenteId &&
+              (g.materiaId ?? generaMateriaId(g.materia)) ===
+                generaMateriaId(materiaStudente) &&
+              (g.nome.toUpperCase() === classeBase ||
+                g.partecipanti?.some(
+                  (p) =>
+                    p.id === utenteId ||
+                    (utente?.email &&
+                      p.email.toLowerCase() === utente.email.toLowerCase()) ||
+                    normalizzaNome(p.nome) === normalizzaNome(nomeUtente)
+                ) ||
+                g.studentiAbilitati.some(
+                  (n) => normalizzaNome(n) === normalizzaNome(nomeUtente)
+                ))
+          )
       : undefined;
 
   const classeRiferimento =

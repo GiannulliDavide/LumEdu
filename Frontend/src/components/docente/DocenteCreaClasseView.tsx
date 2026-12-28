@@ -160,7 +160,7 @@ export function DocenteCreaClasseView({
           <span className="subject-tag">{materia}</span>
           <span className="value-pill">{istitutoAttivo?.nome ?? 'Istituto attivo'}</span>
         </div>
-        <h1 className="page-title">Crea una nuova classe di {materia}</h1>
+        <h1 className="page-title">Crea un nuovo gruppo di {materia}</h1>
         <p className="card-meta" style={{ margin: 0 }}>
           Compila il nome del gruppo classe e aggiungi i partecipanti tramite la loro
           e-mail istituzionale. Ogni studente aggiunto riceverà una notifica di inserimento
@@ -172,7 +172,7 @@ export function DocenteCreaClasseView({
         <form onSubmit={gestisciCreaClasse} style={{ display: 'grid', gap: '16px' }}>
           <div style={{ display: 'grid', gap: '6px', maxWidth: '380px' }}>
             <label htmlFor="doc-nome-gruppo-classe" className="dsa-label">
-              Nome gruppo classe *
+              Nome del gruppo *
             </label>
             <input
               id="doc-nome-gruppo-classe"
@@ -359,7 +359,7 @@ export function DocenteCreaClasseView({
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
             <button type="submit" className="btn btn-primary">
-              Crea gruppo classe
+              Crea gruppo
             </button>
           </div>
         </form>
@@ -389,7 +389,7 @@ export function DocenteCreaClasseView({
                   className="btn btn-sm btn-primary"
                   onClick={() => onClasseCreata(confermaCreazione.gruppo)}
                 >
-                  Apri classe {confermaCreazione.gruppo.nome} →
+                  Apri gruppo {confermaCreazione.gruppo.nome} →
                 </button>
               </div>
             )}

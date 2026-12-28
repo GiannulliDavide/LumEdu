@@ -23,6 +23,7 @@ import {
 
 export interface QuizPageProps {
   materiaAttiva?: string;
+  gruppoStudenteAttivo?: string;
   tabDocenteIniziale?: 'consegne' | 'quiz' | 'domande';
   onConsumaTabDocente?: () => void;
   onApriBadge?: () => void;
@@ -55,6 +56,7 @@ function formattaDataBreve(iso: string): string {
 
 export function QuizPage({
   materiaAttiva,
+  gruppoStudenteAttivo,
   tabDocenteIniziale,
   onConsumaTabDocente,
   onApriBadge,
@@ -115,6 +117,7 @@ export function QuizPage({
   const studenteId = utente?.id ?? 'stu-marco';
   const istitutoCorrenteId = istitutoAttivo?.id ?? 'ist-salvemini';
   const classeStudente = (
+    gruppoStudenteAttivo ??
     classeAttiva ??
     utente?.classe ??
     figlioAttivo?.classe ??
@@ -1378,6 +1381,7 @@ export function QuizPage({
     studenteId,
     studenteNome: nomeUtente,
     studenteEmail: utente?.email,
+    soloGruppo: Boolean(gruppoStudenteAttivo),
   });
 
   const progressoMateria = ottieniProgressoIndividuale({

@@ -102,9 +102,13 @@ function materialeVisibileAStudente(
 
 export interface LezioniPageProps {
   materiaAttiva?: string;
+  gruppoStudenteAttivo?: string;
 }
 
-export function LezioniPage({ materiaAttiva }: LezioniPageProps = {}) {
+export function LezioniPage({
+  materiaAttiva,
+  gruppoStudenteAttivo,
+}: LezioniPageProps = {}) {
   const {
     utente,
     ruolo,
@@ -2523,6 +2527,7 @@ export function LezioniPage({ materiaAttiva }: LezioniPageProps = {}) {
   // =========================================================================
   const idUtenteStudente = utente?.id;
   const classeStudente =
+    gruppoStudenteAttivo?.trim().toUpperCase() ||
     utente?.classe?.trim().toUpperCase() ||
     figlioAttivo?.classe?.trim().toUpperCase() ||
     '2A';
@@ -2546,6 +2551,7 @@ export function LezioniPage({ materiaAttiva }: LezioniPageProps = {}) {
     studenteNome: nomeUtente,
     studenteId: idUtenteStudente,
     studenteEmail: utente?.email,
+    soloGruppo: Boolean(gruppoStudenteAttivo),
   });
 
   const numeroDelDocente = materialiMateria.filter(
@@ -2579,7 +2585,7 @@ export function LezioniPage({ materiaAttiva }: LezioniPageProps = {}) {
           <div style={{ display: 'grid', gap: '6px', maxWidth: '680px' }}>
             <div>
               <span className="subject-tag">
-                {materiaCorrenteStudente} · Classe {classeStudente} · {istitutoAttivo?.nome}
+                {materiaCorrenteStudente} · Gruppo {classeStudente} · {istitutoAttivo?.nome}
               </span>
             </div>
             <h1 className="page-title">Lezioni di {materiaCorrenteStudente}</h1>

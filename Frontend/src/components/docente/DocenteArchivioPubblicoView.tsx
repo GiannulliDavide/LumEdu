@@ -197,7 +197,7 @@ export function DocenteArchivioPubblicoView({
       });
       if (copia) {
         setFeedbackBozza(
-          `Materiale "${item.titolo}" salvato nelle tue Bozze materiali.`
+          `Materiale "${item.titolo}" salvato in Archivio privato → Salvati dall'Archivio Pubblico.`
         );
       }
     } else {
@@ -208,7 +208,9 @@ export function DocenteArchivioPubblicoView({
         istitutoId: istitutoCorrenteId,
       });
       if (copia) {
-        setFeedbackBozza(`Quiz "${item.titolo}" salvato nelle tue Bozze quiz.`);
+        setFeedbackBozza(
+          `Quiz "${item.titolo}" salvato in Archivio privato → Salvati dall'Archivio Pubblico.`
+        );
       }
     }
   };
@@ -513,7 +515,7 @@ export function DocenteArchivioPubblicoView({
                       className="btn btn-sm btn-outline"
                       onClick={() => salvaInBozza(post)}
                     >
-                      Salva in bozze
+                      Salva in archivio privato
                     </button>
                   </>
                 ) : (
