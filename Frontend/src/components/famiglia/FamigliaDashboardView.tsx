@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ISTITUTI_REGISTRATI, useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
+import { ottieniIstitutoPerId } from '../../services/istitutiService';
 import { useDidattica } from '../../context/DidatticaContext';
 import { useDsa } from '../../context/DsaContext';
 import type { NotificaDidattica } from '../../types/models';
@@ -79,8 +80,7 @@ export function FamigliaDashboardView({
   }
 
   const istitutoStudente =
-    ISTITUTI_REGISTRATI.find((i) => i.id === figlioAttivo.istitutoId) ??
-    istitutoAttivo;
+    ottieniIstitutoPerId(figlioAttivo.istitutoId) ?? istitutoAttivo;
 
   const progresso = ottieniProgressoIndividuale({ studenteId: figlioAttivo.id });
   const badgeSbloccati = ottieniBadgeProfilo({

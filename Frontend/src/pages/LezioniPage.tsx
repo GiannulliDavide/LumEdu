@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ISTITUTI_REGISTRATI, useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext';
+import { ottieniIstitutoPerId } from '../services/istitutiService';
 import { useDidattica } from '../context/DidatticaContext';
 import type { TipoNotifica } from '../context/DidatticaContext';
 import { TtsTextReader } from '../components/dsa-tools/TtsTextReader';
@@ -243,7 +244,7 @@ export function LezioniPage({
   // VISTA FAMIGLIA: MONITORAGGIO PROGRESSI, PRESA VISIONE E PIANI
   // =========================================================================
   if (ruolo === 'famiglia') {
-    const gestisciAggiuntaFiglio = (evento: FormEvent) => {
+    const gestisciAggiuntaFiglio = async (evento: FormEvent) => {
       evento.preventDefault();
       setFeedbackFamiglia(null);
       const tokenPulito = nuovoTokenFiglio.trim();
@@ -254,7 +255,7 @@ export function LezioniPage({
         });
         return;
       }
-      const esito = collegaFiglioConToken(tokenPulito);
+      const esito = await collegaFiglioConToken(tokenPulito);
       if (!esito.ok && esito.errore) {
         setFeedbackFamiglia({ testo: esito.errore, tipo: 'wrong' });
         return;
@@ -324,7 +325,7 @@ export function LezioniPage({
     const nomeStudente = figlioAttivo.nome;
     const istitutoIdStudente = figlioAttivo.istitutoId;
     const classeStudente = figlioAttivo.classe;
-    const istitutoStudente = ISTITUTI_REGISTRATI.find((i) => i.id === istitutoIdStudente);
+    const istitutoStudente = ottieniIstitutoPerId(istitutoIdStudente);
 
     const xpFiglio = ottieniXpStudente(nomeStudente);
     const badgeFiglio = ottieniBadgeStudente(nomeStudente);
@@ -844,10 +845,10 @@ export function LezioniPage({
       setErroreFormMateriale('');
     };
 
-    const gestisciCollegaIstituto = (evento: FormEvent) => {
+    const gestisciCollegaIstituto = async (evento: FormEvent) => {
       evento.preventDefault();
       setMessaggioIstituto(null);
-      const esito = collegaNuovoIstituto(emailNuovoIstituto);
+      const esito = await collegaNuovoIstituto(emailNuovoIstituto);
       if (!esito.ok && esito.errore) {
         setMessaggioIstituto({ testo: esito.errore, tipo: 'wrong' });
         return;

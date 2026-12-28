@@ -40,12 +40,6 @@ interface SidebarProps {
   onRiapriOnboarding?: () => void;
 }
 
-const OPZIONI_RUOLO = [
-  { id: 'studente', etichetta: 'Studente' },
-  { id: 'docente', etichetta: 'Docente' },
-  { id: 'famiglia', etichetta: 'Famiglia' },
-] as const;
-
 const OPZIONI_TEMA = [
   {
     id: 'crema',
@@ -293,7 +287,6 @@ export function Sidebar({
     cambiaIstitutoAttivo,
     collegaNuovoIstituto,
     cambiaFiglioAttivo,
-    cambiaRuolo,
     esci,
   } = useAuth();
 
@@ -2355,25 +2348,6 @@ export function Sidebar({
                   </div>
                 )}
 
-                <div className="settings-group" role="group" aria-label="Cambio ruolo demo">
-                  <p className="settings-group-title">Cambio Ruolo Demo</p>
-                  <div className="segmented">
-                    {OPZIONI_RUOLO.map((opzione) => (
-                      <button
-                        key={opzione.id}
-                        type="button"
-                        className={`seg-btn ${ruolo === opzione.id ? 'active' : ''}`}
-                        aria-pressed={ruolo === opzione.id}
-                        onClick={() => {
-                          if (ruolo !== opzione.id) cambiaRuolo(opzione.id);
-                        }}
-                      >
-                        {opzione.etichetta}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
                 {utente && ruolo !== 'famiglia' && utente.istitutiCollegati.length > 1 && (
                   <div className="settings-group">
                     <label
@@ -2420,8 +2394,8 @@ export function Sidebar({
                     <button
                       type="button"
                       className="btn btn-sm btn-outline"
-                      onClick={() => {
-                        const res = collegaNuovoIstituto(emailNuovoIstitutoSidebar);
+                      onClick={async () => {
+                        const res = await collegaNuovoIstituto(emailNuovoIstitutoSidebar);
                         if (!res.ok) {
                           setFeedbackNuovoIstituto({
                             testo: res.errore ?? 'Errore collegamento istituto.',

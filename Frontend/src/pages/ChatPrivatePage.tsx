@@ -1,38 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { generaMateriaId, useDidattica } from '../context/DidatticaContext';
-import {
-  generaIdStudenteDaEmail,
-  trovaContattoStudentePerNome,
-} from '../services/istitutiService';
+import { didatticaApi } from '../services/didatticaApi';
+import type { ConversazioneApi, MessaggioApi } from '../services/didatticaApi';
 import { TtsTextReader } from '../components/dsa-tools/TtsTextReader';
 import { VoiceDictationButton } from '../components/dsa-tools/VoiceDictationButton';
-import type { RuoloUtente } from '../types/models';
-
-interface ContattoPrivato {
-  chiave: string;
-  interlocutoreId: string;
-  nome: string;
-  ruoloLabel: string;
-  email?: string;
-  gruppoNome: string;
-  materia: string;
-  materiaId: string;
-  stanzaId: string;
-  ultimoMessaggio?: string;
-  ultimoOrario?: string;
-  numeroMessaggi: number;
-}
-
-function normalizzaNome(valore: string): string {
-  return valore
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ');
-}
 
 function ottieniIniziali(nome: string): string {
   const parti = nome.trim().split(/\s+/).filter(Boolean);
@@ -41,265 +13,130 @@ function ottieniIniziali(nome: string): string {
   return `${parti[0][0]}${parti[parti.length - 1][0]}`.toUpperCase();
 }
 
+function formattaOrario(iso: string | null): string {
+  if (!iso) return '';
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return iso;
+  return data.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+}
+
 export function ChatPrivatePage() {
-  const { utente, ruolo, nomeUtente, istitutoAttivo, classeAttiva } = useAuth();
-  const {
-    gruppiClasse,
-    stanzeChat,
-    messaggiChat,
-    ottieniMaterieStudente,
-    inviaMessaggioFiltrato,
-    inviaNotifica,
-  } = useDidattica();
+  const { utente, ruolo } = useAuth();
+  const utenteIdNum = utente ? Number(utente.id) : null;
 
-  const utenteId = utente?.id ?? (ruolo === 'docente' ? 'doc-1' : 'stu-marco');
-  const istitutoId = istitutoAttivo?.id ?? 'ist-salvemini';
-
+  const [conversazioni, setConversazioni] = useState<ConversazioneApi[]>([]);
+  const [caricamento, setCaricamento] = useState(true);
+  const [errore, setErrore] = useState('');
   const [filtroRicerca, setFiltroRicerca] = useState('');
-  const [chiaveSelezionata, setChiaveSelezionata] = useState<string>('');
+  const [conversazioneSelezionataId, setConversazioneSelezionataId] = useState<number | null>(null);
+  const [messaggi, setMessaggi] = useState<MessaggioApi[]>([]);
   const [testoMessaggio, setTestoMessaggio] = useState('');
+  const [invioInCorso, setInvioInCorso] = useState(false);
   const [confermaInvio, setConfermaInvio] = useState('');
   const chatLogRef = useRef<HTMLDivElement>(null);
 
-  const contatti: ContattoPrivato[] = (() => {
-    const mappa = new Map<string, ContattoPrivato>();
+  useEffect(() => {
+    let annullato = false;
+    setCaricamento(true);
+    setErrore('');
 
-    const aggiungiContatto = (item: Omit<ContattoPrivato, 'ultimoMessaggio' | 'ultimoOrario' | 'numeroMessaggi'>) => {
-      if (mappa.has(item.chiave)) return;
-      mappa.set(item.chiave, { ...item, numeroMessaggi: 0 });
-    };
-
-    if (ruolo === 'studente') {
-      const voci = ottieniMaterieStudente({
-        istitutoId,
-        classe: classeAttiva ?? utente?.classe ?? '2A',
-        studenteId: utenteId,
-        studenteNome: nomeUtente,
-        studenteEmail: utente?.email,
+    didatticaApi
+      .elencoChatPrivate()
+      .then((lista) => {
+        if (annullato) return;
+        setConversazioni(lista);
+        if (lista.length > 0) {
+          setConversazioneSelezionataId((prev) =>
+            prev !== null && lista.some((c) => c.id === prev) ? prev : lista[0].id
+          );
+        } else {
+          setConversazioneSelezionataId(null);
+        }
+      })
+      .catch(() => {
+        if (!annullato) {
+          setErrore('Impossibile caricare le chat private dal server.');
+        }
+      })
+      .finally(() => {
+        if (!annullato) setCaricamento(false);
       });
 
-      for (const voce of voci) {
-        for (const g of voce.gruppi) {
-          const docId = g.docenteId ?? voce.docenteId;
-          const docNome = g.docenteNome ?? voce.docenteNome ?? 'Docente';
-          if (!docId) continue;
-          const matId = g.materiaId ?? generaMateriaId(g.materia);
-          const stanza = stanzeChat.find(
-            (s) =>
-              s.istitutoId === istitutoId &&
-              s.classe.toUpperCase() === g.nome.toUpperCase() &&
-              (s.materiaId ?? generaMateriaId(s.materia)) === matId
-          );
-          const chiave = `${docId}::${matId}`;
-          aggiungiContatto({
-            chiave,
-            interlocutoreId: docId,
-            nome: docNome,
-            ruoloLabel: `Docente · ${g.materia}`,
-            gruppoNome: g.nome,
-            materia: g.materia,
-            materiaId: matId,
-            stanzaId:
-              stanza?.id ?? `stanza-${matId}-${g.nome.trim().toLowerCase()}`,
-          });
-        }
-      }
-    } else if (ruolo === 'docente') {
-      const gruppiDocente = gruppiClasse.filter(
-        (g) =>
-          g.istitutoId === istitutoId &&
-          (!g.docenteId || g.docenteId === utenteId)
-      );
-
-      for (const g of gruppiDocente) {
-        const matId = g.materiaId ?? generaMateriaId(g.materia);
-        const stanza = stanzeChat.find(
-          (s) =>
-            s.istitutoId === istitutoId &&
-            s.classe.toUpperCase() === g.nome.toUpperCase() &&
-            (s.materiaId ?? generaMateriaId(s.materia)) === matId
-        );
-        const elenco =
-          g.partecipanti && g.partecipanti.length > 0
-            ? g.partecipanti
-            : g.studentiAbilitati.map((nome) => ({
-                id: trovaContattoStudentePerNome(nome)?.id,
-                nome,
-                email: trovaContattoStudentePerNome(nome)?.email ?? '',
-              }));
-
-        for (const stud of elenco) {
-          const idStud =
-            stud.id ??
-            (stud.email
-              ? generaIdStudenteDaEmail(stud.email)
-              : trovaContattoStudentePerNome(stud.nome)?.id ??
-                `stu-${normalizzaNome(stud.nome).replace(/\s+/g, '-')}`);
-          const chiave = `${idStud}::${matId}`;
-          aggiungiContatto({
-            chiave,
-            interlocutoreId: idStud,
-            nome: stud.nome,
-            ruoloLabel: `Studente · Gruppo ${g.nome} (${g.materia})`,
-            email: stud.email || undefined,
-            gruppoNome: g.nome,
-            materia: g.materia,
-            materiaId: matId,
-            stanzaId:
-              stanza?.id ?? `stanza-${matId}-${g.nome.trim().toLowerCase()}`,
-          });
-        }
-      }
-    }
-
-    // Include eventuali conversazioni private già esistenti
-    const istitutoPerStanza = new Map(stanzeChat.map((s) => [s.id, s.istitutoId]));
-    for (const msg of messaggiChat) {
-      if ((msg.tipoCanale ?? 'classe') !== 'privato') continue;
-      const istMsg = istitutoPerStanza.get(msg.stanzaId);
-      if (istMsg && istMsg !== istitutoId) continue;
-
-      const coinvolto =
-        msg.mittenteId === utenteId || msg.destinatarioId === utenteId;
-      if (!coinvolto) continue;
-
-      const altroId =
-        msg.mittenteId === utenteId ? msg.destinatarioId : msg.mittenteId;
-      const altroNome =
-        msg.mittenteId === utenteId
-          ? (msg.destinatarioNome ?? 'Utente')
-          : msg.autore;
-      if (!altroId) continue;
-
-      const matId = msg.materiaId
-        ? generaMateriaId(msg.materiaId)
-        : msg.materia
-          ? generaMateriaId(msg.materia)
-          : 'generale';
-      const chiave = `${altroId}::${matId}`;
-      const esistente = mappa.get(chiave);
-      if (esistente) {
-        esistente.numeroMessaggi += 1;
-        esistente.ultimoMessaggio = msg.testo;
-        esistente.ultimoOrario = msg.orario;
-      } else {
-        mappa.set(chiave, {
-          chiave,
-          interlocutoreId: altroId,
-          nome: altroNome,
-          ruoloLabel:
-            ruolo === 'docente'
-              ? `Studente · ${msg.materia ?? 'Privata'}`
-              : `Docente · ${msg.materia ?? 'Privata'}`,
-          gruppoNome: msg.classeId ?? '',
-          materia: msg.materia ?? 'Materia',
-          materiaId: matId,
-          stanzaId: msg.stanzaId,
-          numeroMessaggi: 1,
-          ultimoMessaggio: msg.testo,
-          ultimoOrario: msg.orario,
-        });
-      }
-    }
-
-    return Array.from(mappa.values()).sort((a, b) => {
-      if (a.numeroMessaggi > 0 && b.numeroMessaggi === 0) return -1;
-      if (a.numeroMessaggi === 0 && b.numeroMessaggi > 0) return 1;
-      return a.nome.localeCompare(b.nome, 'it');
-    });
-  })();
+    return () => {
+      annullato = true;
+    };
+  }, [utente?.id, utente?.istitutoAttivoId]);
 
   const queryNorm = filtroRicerca.trim().toLowerCase();
-  const contattiFiltrati = contatti.filter((c) => {
+  const conversazioniFiltrate = conversazioni.filter((c) => {
     if (!queryNorm) return true;
-    return `${c.nome} ${c.materia} ${c.gruppoNome} ${c.email ?? ''}`
+    const targetNome = ruolo === 'docente' ? (c.studente_nome ?? '') : c.docente_nome;
+    return `${targetNome} ${c.materia_nome} ${c.gruppo_nome}`
       .toLowerCase()
       .includes(queryNorm);
   });
 
-  const contattoAttivo =
-    contattiFiltrati.find((c) => c.chiave === chiaveSelezionata) ??
-    contatti.find((c) => c.chiave === chiaveSelezionata) ??
-    contattiFiltrati[0] ??
+  const convAttiva =
+    conversazioniFiltrate.find((c) => c.id === conversazioneSelezionataId) ??
+    conversazioniFiltrate[0] ??
     null;
 
-  const messaggiConversazione = contattoAttivo
-    ? messaggiChat.filter((msg) => {
-        if ((msg.tipoCanale ?? 'classe') !== 'privato') return false;
-        const msgMatId = msg.materiaId
-          ? generaMateriaId(msg.materiaId)
-          : msg.materia
-            ? generaMateriaId(msg.materia)
-            : 'generale';
-        if (msgMatId !== contattoAttivo.materiaId) return false;
-        const andata =
-          msg.mittenteId === utenteId &&
-          msg.destinatarioId === contattoAttivo.interlocutoreId;
-        const ritorno =
-          msg.mittenteId === contattoAttivo.interlocutoreId &&
-          msg.destinatarioId === utenteId;
-        return andata || ritorno;
+  useEffect(() => {
+    if (!convAttiva) {
+      setMessaggi([]);
+      return;
+    }
+    let annullato = false;
+    didatticaApi
+      .elencoMessaggi(convAttiva.id)
+      .then((lista) => {
+        if (!annullato) setMessaggi(lista);
       })
-    : [];
+      .catch(() => {
+        if (!annullato) setMessaggi([]);
+      });
+    return () => {
+      annullato = true;
+    };
+  }, [convAttiva?.id]);
 
   useEffect(() => {
     if (!chatLogRef.current) return;
     chatLogRef.current.scrollTop = chatLogRef.current.scrollHeight;
-  }, [contattoAttivo?.chiave, messaggiConversazione.length]);
+  }, [convAttiva?.id, messaggi.length]);
 
-  const gestisciInvio = (e: FormEvent) => {
+  const gestisciInvio = async (e: FormEvent) => {
     e.preventDefault();
-    if (!contattoAttivo) return;
+    if (!convAttiva) return;
     const testoPulito = testoMessaggio.trim();
     if (!testoPulito) return;
 
-    inviaMessaggioFiltrato({
-      stanzaId: contattoAttivo.stanzaId,
-      tipoCanale: 'privato',
-      classeId: contattoAttivo.gruppoNome || '2A',
-      materiaId: contattoAttivo.materiaId,
-      materia: contattoAttivo.materia,
-      mittenteId: utenteId,
-      autore: nomeUtente,
-      ruolo: ruolo as RuoloUtente,
-      testo: testoPulito,
-      destinatarioId: contattoAttivo.interlocutoreId,
-      destinatarioNome: contattoAttivo.nome,
-    });
-
-    if (ruolo === 'studente') {
-      inviaNotifica({
-        destinatarioRuolo: 'docente',
-        istitutoId,
-        docenteId: contattoAttivo.interlocutoreId,
-        studenteId: utenteId,
-        studenteRiferimento: nomeUtente,
-        classeId: contattoAttivo.gruppoNome || undefined,
-        materiaId: contattoAttivo.materiaId,
-        materia: contattoAttivo.materia,
-        tipo: 'comunicazione',
-        titolo: `Messaggio privato in ${contattoAttivo.materia}`,
-        messaggio: `${nomeUtente} ti ha scritto in privato.`,
-      });
-    } else if (ruolo === 'docente') {
-      inviaNotifica({
-        destinatarioRuolo: 'studente',
-        istitutoId,
-        docenteId: utenteId,
-        studenteId: contattoAttivo.interlocutoreId,
-        studenteEmail: contattoAttivo.email,
-        studenteRiferimento: contattoAttivo.nome,
-        classeId: contattoAttivo.gruppoNome || undefined,
-        materiaId: contattoAttivo.materiaId,
-        materia: contattoAttivo.materia,
-        tipo: 'comunicazione',
-        titolo: `Messaggio privato da ${nomeUtente}`,
-        messaggio: `${nomeUtente} ti ha scritto nella chat privata (${contattoAttivo.materia}).`,
-      });
+    setInvioInCorso(true);
+    setErrore('');
+    try {
+      const creato = await didatticaApi.inviaMessaggio(convAttiva.id, testoPulito);
+      setMessaggi((prev) => [...prev, creato]);
+      setConversazioni((prev) =>
+        prev.map((c) =>
+          c.id === convAttiva.id
+            ? {
+                ...c,
+                num_messaggi: c.num_messaggi + 1,
+                ultimo_messaggio: creato.testo,
+                ultimo_orario: creato.orario,
+              }
+            : c
+        )
+      );
+      setTestoMessaggio('');
+      const nomeDest =
+        ruolo === 'docente' ? (convAttiva.studente_nome ?? 'Studente') : convAttiva.docente_nome;
+      setConfermaInvio(`Messaggio privato inviato a ${nomeDest}.`);
+    } catch {
+      setErrore('Errore durante l\'invio del messaggio.');
+    } finally {
+      setInvioInCorso(false);
     }
-
-    setTestoMessaggio('');
-    setConfermaInvio(`Messaggio privato inviato a ${contattoAttivo.nome}.`);
   };
 
   return (
@@ -315,7 +152,7 @@ export function ChatPrivatePage() {
       >
         <div className="page-header" style={{ alignItems: 'flex-start' }}>
           <div style={{ display: 'grid', gap: '6px' }}>
-            <span className="subject-tag">Solo conversazioni individuali</span>
+            <span className="subject-tag">Gruppi privati mono-studente</span>
             <h1 className="page-title">Chat private</h1>
             <p
               style={{
@@ -325,15 +162,21 @@ export function ChatPrivatePage() {
               }}
             >
               {ruolo === 'studente'
-                ? 'Qui trovi esclusivamente le tue chat private con i docenti dei tuoi gruppi (nessuna chat di gruppo).'
-                : 'Qui trovi esclusivamente le chat individuali con i singoli studenti dei tuoi gruppi (nessuna chat di gruppo).'}
+                ? 'Ogni chat privata è collegata a un gruppo individuale creato automaticamente quando un docente viene associato alla tua classe.'
+                : 'Ogni chat privata è collegata a un gruppo individuale con un solo studente, creato automaticamente dal database.'}
             </p>
           </div>
           <span className="score-badge mono-num">
-            {contatti.length} {contatti.length === 1 ? 'contatto' : 'contatti'}
+            {conversazioni.length} {conversazioni.length === 1 ? 'gruppo privato' : 'gruppi privati'}
           </span>
         </div>
       </section>
+
+      {errore && (
+        <div role="alert" className="quiz-feedback wrong">
+          {errore}
+        </div>
+      )}
 
       <div
         style={{
@@ -343,7 +186,6 @@ export function ChatPrivatePage() {
           gap: '20px',
         }}
       >
-        {/* ELENCO CONVERSAZIONI 1-A-1 */}
         <aside
           className="card"
           aria-label="Elenco chat private"
@@ -360,28 +202,37 @@ export function ChatPrivatePage() {
             className="form-input"
             placeholder={
               ruolo === 'docente'
-                ? 'Cerca studente, gruppo o materia...'
+                ? 'Cerca studente o materia...'
                 : 'Cerca docente o materia...'
             }
             value={filtroRicerca}
             onChange={(e) => setFiltroRicerca(e.target.value)}
           />
 
-          {contattiFiltrati.length === 0 ? (
+          {caricamento ? (
+            <div className="empty-bento">Caricamento chat private...</div>
+          ) : conversazioniFiltrate.length === 0 ? (
             <div className="empty-bento">
-              Nessuna chat privata disponibile per questa ricerca.
+              Nessuna chat privata disponibile nel database.
             </div>
           ) : (
             <div style={{ display: 'grid', gap: '6px' }}>
-              {contattiFiltrati.map((c) => {
-                const attivo = contattoAttivo?.chiave === c.chiave;
+              {conversazioniFiltrate.map((c) => {
+                const attivo = convAttiva?.id === c.id;
+                const nomeInterlocutore =
+                  ruolo === 'docente' ? (c.studente_nome ?? 'Studente') : c.docente_nome;
+                const ruoloLabel =
+                  ruolo === 'docente'
+                    ? `Studente · ${c.materia_nome}`
+                    : `Docente · ${c.materia_nome}`;
+
                 return (
                   <button
-                    key={c.chiave}
+                    key={c.id}
                     type="button"
                     aria-pressed={attivo}
                     onClick={() => {
-                      setChiaveSelezionata(c.chiave);
+                      setConversazioneSelezionataId(c.id);
                       setConfermaInvio('');
                     }}
                     style={{
@@ -402,7 +253,7 @@ export function ChatPrivatePage() {
                     }}
                   >
                     <span className="avatar-circle sm" aria-hidden="true">
-                      {ottieniIniziali(c.nome)}
+                      {ottieniIniziali(nomeInterlocutore)}
                     </span>
                     <div style={{ display: 'grid', gap: '2px', minWidth: 0, flex: 1 }}>
                       <div
@@ -420,18 +271,18 @@ export function ChatPrivatePage() {
                             whiteSpace: 'nowrap',
                           }}
                         >
-                          {c.nome}
+                          {nomeInterlocutore}
                         </strong>
-                        {c.ultimoOrario && (
+                        {c.ultimo_orario && (
                           <span className="card-meta mono-code" style={{ fontSize: '0.72rem' }}>
-                            {c.ultimoOrario}
+                            {formattaOrario(c.ultimo_orario)}
                           </span>
                         )}
                       </div>
                       <span className="card-meta" style={{ fontSize: '0.78rem' }}>
-                        {c.ruoloLabel}
+                        {ruoloLabel}
                       </span>
-                      {c.ultimoMessaggio && (
+                      {c.ultimo_messaggio && (
                         <span
                           className="card-meta"
                           style={{
@@ -441,7 +292,7 @@ export function ChatPrivatePage() {
                             whiteSpace: 'nowrap',
                           }}
                         >
-                          {c.ultimoMessaggio}
+                          {c.ultimo_messaggio}
                         </span>
                       )}
                     </div>
@@ -452,7 +303,6 @@ export function ChatPrivatePage() {
           )}
         </aside>
 
-        {/* AREA CONVERSAZIONE SINGOLA */}
         <section
           className="card"
           style={{
@@ -462,175 +312,183 @@ export function ChatPrivatePage() {
             gap: '16px',
           }}
         >
-          {!contattoAttivo ? (
+          {!convAttiva ? (
             <div className="empty-bento">
-              Seleziona una persona a sinistra per aprire la chat privata.
+              Seleziona una conversazione a sinistra per aprire la chat privata.
             </div>
           ) : (
             <>
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '10px',
-                  paddingBottom: '12px',
-                  borderBottom: '1px solid var(--border-color)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span className="avatar-circle sm" aria-hidden="true">
-                    {ottieniIniziali(contattoAttivo.nome)}
-                  </span>
-                  <div>
-                    <h2 style={{ margin: 0, fontSize: '1.14rem' }}>
-                      {contattoAttivo.nome}
-                    </h2>
-                    <span className="card-meta">
-                      {contattoAttivo.ruoloLabel}
-                      {contattoAttivo.email ? ` · ${contattoAttivo.email}` : ''}
-                    </span>
-                  </div>
-                </div>
-                <span className="subject-tag">Privato 1-a-1</span>
-              </div>
-
-              <div
-                ref={chatLogRef}
-                className="chat-log"
-                role="log"
-                aria-live="polite"
-                style={{
-                  padding: '4px 4px 4px 0',
-                  border: 'none',
-                  boxShadow: 'none',
-                  backgroundColor: 'transparent',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
-                  maxHeight: '480px',
-                  overflowY: 'auto',
-                }}
-              >
-                {messaggiConversazione.length === 0 ? (
-                  <div
-                    style={{
-                      padding: '22px 16px',
-                      borderRadius: 'var(--radius-lg)',
-                      border: '1px dashed var(--border-strong)',
-                      backgroundColor: 'var(--bg-primary)',
-                      textAlign: 'center',
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    Nessun messaggio privato ancora con {contattoAttivo.nome}.
-                  </div>
-                ) : (
-                  messaggiConversazione.map((msg) => {
-                    const isMio =
-                      msg.mittenteId === utenteId || msg.autore === nomeUtente;
-                    return (
-                      <article
-                        key={msg.id}
-                        className={`chat-bubble ${
-                          msg.ruolo === 'docente' ? 'docente' : ''
-                        }`.trim()}
-                        style={{
-                          width: 'fit-content',
-                          maxWidth: 'min(92%, 620px)',
-                          alignSelf: isMio ? 'flex-end' : 'flex-start',
-                          borderRadius: '18px',
-                          borderBottomRightRadius: isMio ? '6px' : '18px',
-                          borderBottomLeftRadius: isMio ? '18px' : '6px',
-                          ...(isMio
-                            ? {
-                                backgroundColor: 'var(--accent-audio-soft)',
-                                borderColor: 'var(--accent-audio)',
-                              }
-                            : undefined),
-                        }}
-                      >
-                        <div
-                          className="chat-meta"
-                          style={{ gap: '10px', marginBottom: '6px' }}
-                        >
-                          <strong>{msg.autore}</strong>
-                          <span className="mono-code card-meta">
-                            {msg.orario}
+              {(() => {
+                const nomeInterlocutore =
+                  ruolo === 'docente'
+                    ? (convAttiva.studente_nome ?? 'Studente')
+                    : convAttiva.docente_nome;
+                return (
+                  <>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '10px',
+                        paddingBottom: '12px',
+                        borderBottom: '1px solid var(--border-color)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <span className="avatar-circle sm" aria-hidden="true">
+                          {ottieniIniziali(nomeInterlocutore)}
+                        </span>
+                        <div>
+                          <h2 style={{ margin: 0, fontSize: '1.14rem' }}>
+                            {nomeInterlocutore}
+                          </h2>
+                          <span className="card-meta">
+                            {convAttiva.materia_nome} · {convAttiva.gruppo_nome}
                           </span>
                         </div>
-                        <TtsTextReader
-                          idSorgente={`chat-priv-${msg.id}`}
-                          testo={msg.testo}
-                          mostraControllo={true}
-                          etichettaAscolta="Ascolta messaggio"
-                        />
-                      </article>
-                    );
-                  })
-                )}
-              </div>
+                      </div>
+                      <span className="subject-tag">Privato 1-a-1</span>
+                    </div>
 
-              <form
-                onSubmit={gestisciInvio}
-                style={{
-                  display: 'grid',
-                  gap: '12px',
-                  padding: '14px',
-                  borderRadius: 'var(--radius-lg)',
-                  border: '1px solid var(--border-color)',
-                  backgroundColor: 'var(--bg-primary)',
-                }}
-              >
-                <textarea
-                  rows={2}
-                  value={testoMessaggio}
-                  onChange={(e) => {
-                    setTestoMessaggio(e.target.value);
-                    if (confermaInvio) setConfermaInvio('');
-                  }}
-                  placeholder={`Scrivi un messaggio privato a ${contattoAttivo.nome}...`}
-                  className="form-textarea"
-                  style={{ minHeight: '78px', backgroundColor: 'var(--bg-card)' }}
-                />
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: '10px',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
-                >
-                  <VoiceDictationButton
-                    etichetta="Detta messaggio"
-                    onTrascrizione={(testoVocale) =>
-                      setTestoMessaggio((prev) =>
-                        prev.trim()
-                          ? `${prev.trim()} ${testoVocale}`
-                          : testoVocale
-                      )
-                    }
-                  />
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    disabled={!testoMessaggio.trim()}
-                  >
-                    Invia messaggio privato
-                  </button>
-                </div>
-                {confermaInvio && (
-                  <div
-                    role="status"
-                    className="quiz-feedback correct"
-                    style={{ marginTop: 0 }}
-                  >
-                    {confermaInvio}
-                  </div>
-                )}
-              </form>
+                    <div
+                      ref={chatLogRef}
+                      className="chat-log"
+                      role="log"
+                      aria-live="polite"
+                      style={{
+                        padding: '4px 4px 4px 0',
+                        border: 'none',
+                        boxShadow: 'none',
+                        backgroundColor: 'transparent',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px',
+                        maxHeight: '480px',
+                        overflowY: 'auto',
+                      }}
+                    >
+                      {messaggi.length === 0 ? (
+                        <div
+                          style={{
+                            padding: '22px 16px',
+                            borderRadius: 'var(--radius-lg)',
+                            border: '1px dashed var(--border-strong)',
+                            backgroundColor: 'var(--bg-primary)',
+                            textAlign: 'center',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          Nessun messaggio privato ancora con {nomeInterlocutore}.
+                        </div>
+                      ) : (
+                        messaggi.map((msg) => {
+                          const isMio = utenteIdNum !== null && msg.id_utente === utenteIdNum;
+                          return (
+                            <article
+                              key={msg.id}
+                              className={`chat-bubble ${
+                                msg.mittente_ruolo === 'docente' ? 'docente' : ''
+                              }`.trim()}
+                              style={{
+                                width: 'fit-content',
+                                maxWidth: 'min(92%, 620px)',
+                                alignSelf: isMio ? 'flex-end' : 'flex-start',
+                                borderRadius: '18px',
+                                borderBottomRightRadius: isMio ? '6px' : '18px',
+                                borderBottomLeftRadius: isMio ? '18px' : '6px',
+                                ...(isMio
+                                  ? {
+                                      backgroundColor: 'var(--accent-audio-soft)',
+                                      borderColor: 'var(--accent-audio)',
+                                    }
+                                  : undefined),
+                              }}
+                            >
+                              <div
+                                className="chat-meta"
+                                style={{ gap: '10px', marginBottom: '6px' }}
+                              >
+                                <strong>{msg.mittente_nome}</strong>
+                                <span className="mono-code card-meta">
+                                  {formattaOrario(msg.orario)}
+                                </span>
+                              </div>
+                              <TtsTextReader
+                                idSorgente={`chat-priv-${msg.id}`}
+                                testo={msg.testo}
+                                mostraControllo={true}
+                                etichettaAscolta="Ascolta messaggio"
+                              />
+                            </article>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <form
+                      onSubmit={gestisciInvio}
+                      style={{
+                        display: 'grid',
+                        gap: '12px',
+                        padding: '14px',
+                        borderRadius: 'var(--radius-lg)',
+                        border: '1px solid var(--border-color)',
+                        backgroundColor: 'var(--bg-primary)',
+                      }}
+                    >
+                      <textarea
+                        rows={2}
+                        value={testoMessaggio}
+                        onChange={(e) => {
+                          setTestoMessaggio(e.target.value);
+                          if (confermaInvio) setConfermaInvio('');
+                        }}
+                        placeholder={`Scrivi un messaggio privato a ${nomeInterlocutore}...`}
+                        className="form-textarea"
+                        style={{ minHeight: '78px', backgroundColor: 'var(--bg-card)' }}
+                      />
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: '10px',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <VoiceDictationButton
+                          etichetta="Detta messaggio"
+                          onTrascrizione={(testoVocale) =>
+                            setTestoMessaggio((prev) =>
+                              prev.trim()
+                                ? `${prev.trim()} ${testoVocale}`
+                                : testoVocale
+                            )
+                          }
+                        />
+                        <button
+                          type="submit"
+                          className="btn btn-primary"
+                          disabled={!testoMessaggio.trim() || invioInCorso}
+                        >
+                          {invioInCorso ? 'Invio...' : 'Invia messaggio privato'}
+                        </button>
+                      </div>
+                      {confermaInvio && (
+                        <div
+                          role="status"
+                          className="quiz-feedback correct"
+                          style={{ marginTop: 0 }}
+                        >
+                          {confermaInvio}
+                        </div>
+                      )}
+                    </form>
+                  </>
+                );
+              })()}
             </>
           )}
         </section>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { ISTITUTI_REGISTRATI, useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
+import { ottieniIstitutoPerId } from '../../services/istitutiService';
 
 export interface FamigliaAggiungiStudenteViewProps {
   onStudenteAggiunto: (figlioId: string) => void;
@@ -18,7 +19,7 @@ export function FamigliaAggiungiStudenteView({
 
   const figliAssociati = utente?.figliAssociati ?? [];
 
-  const gestisciSubmit = (e: FormEvent) => {
+  const gestisciSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFeedback(null);
 
@@ -31,7 +32,7 @@ export function FamigliaAggiungiStudenteView({
       return;
     }
 
-    const esito = collegaFiglioConToken(tokenPulito);
+    const esito = await collegaFiglioConToken(tokenPulito);
     if (!esito.ok) {
       setFeedback({
         testo: esito.errore ?? 'Impossibile collegare lo studente con questo token.',
@@ -97,10 +98,7 @@ export function FamigliaAggiungiStudenteView({
         </form>
 
         <div className="card-meta" style={{ fontSize: '0.84rem' }}>
-          Codici demo disponibili per testare l&apos;aggiunta di altri figli:{' '}
-          <code className="mono-code">LUM2026B</code> (Giulia Rossi, 1B),{' '}
-          <code className="mono-code">SAR2026A</code> (Sara Neri, 2A),{' '}
-          <code className="mono-code">LUC2026C</code> (Luca Verdi, 2A).
+          Inserisci il codice di attivazione univoco rilasciato dalla scuola dello studente.
         </div>
 
         {feedback && (
@@ -124,9 +122,7 @@ export function FamigliaAggiungiStudenteView({
         ) : (
           <div style={{ display: 'grid', gap: '8px' }}>
             {figliAssociati.map((figlio) => {
-              const ist = ISTITUTI_REGISTRATI.find(
-                (i) => i.id === figlio.istitutoId
-              );
+              const ist = ottieniIstitutoPerId(figlio.istitutoId);
               const attivo = utente?.figlioAttivoId === figlio.id;
               return (
                 <div

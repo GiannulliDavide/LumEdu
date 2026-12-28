@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ISTITUTI_REGISTRATI, useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext';
+import { ottieniIstitutoPerId } from '../services/istitutiService';
 import { generaMateriaId, useDidattica } from '../context/DidatticaContext';
 import {
   generaIdStudenteDaEmail,
@@ -83,7 +84,7 @@ export function ChatPage({
       : (istitutoAttivo?.id ?? 'ist-salvemini');
 
   const nomeIstitutoCorrente =
-    ISTITUTI_REGISTRATI.find((ist) => ist.id === istitutoCorrenteId)?.nome ??
+    ottieniIstitutoPerId(istitutoCorrenteId)?.nome ??
     istitutoAttivo?.nome ??
     'LumEdu';
 

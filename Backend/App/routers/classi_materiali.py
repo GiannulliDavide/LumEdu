@@ -8,24 +8,27 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..database import get_db
-from .auth import ContestoAutenticato, ottieni_contesto_corrente
+from .auth import (
+    ContestoAutenticato,
+    ottieni_classe_attiva_studente,
+    ottieni_contesto_corrente,
+)
 
 router = APIRouter(tags=["Materie, Classi e Materiali"])
 
 VisibilitaMateriale = Literal[
     "tutte_classi_materia",
     "singola_classe",
+    "piu_classi",
     "singolo_studente",
+    "alunni_specifici",
+    "solo_archivio_pubblico",
 ]
 
 
-# ---------------------------------------------------------------------------
-# Schemi di richiesta e risposta
-# ---------------------------------------------------------------------------
-
-
 class MateriaOut(BaseModel):
-    id: str
+    id: int
+    codice: str
     nome: str
     is_linguistica: bool
 
@@ -40,67 +43,75 @@ class StudenteMinOut(BaseModel):
 class GruppoClasseOut(BaseModel):
     id: int
     istituto_id: int
+    id_classe: int | None
     nome: str
-    materia_id: str
+    descrizione: str | None
+    materia_id: int
+    materia_codice: str
     materia_nome: str
-    docente_id: int | None
-    docente_nome: str | None
+    docente_id: int
+    docente_nome: str
     is_linguistica: bool
+    is_privato: bool
     soglia_punti_cooperativa: int
+    obbiettivo_nome: str | None = None
+    obbiettivo_raggiunto: bool = False
     num_studenti: int
     is_cooperativo_attivo: bool
+    conversazione_id: int | None = None
     studenti: list[StudenteMinOut] = []
 
 
 class CreaGruppoRequest(BaseModel):
-    nome: str = Field(min_length=1, max_length=20)
-    materia_id: str
-    is_linguistica: bool | None = None
-    soglia_punti_cooperativa: int = Field(default=300, ge=1)
+    nome: str = Field(min_length=1, max_length=100)
+    materia_id: int | str
+    descrizione: str | None = None
+    id_classe: int | None = None
+    soglia_punti_cooperativa: int = Field(default=200, ge=1)
     studenti_ids: list[int] = []
 
 
 class IscriviStudenteRequest(BaseModel):
-    studente_id: int
+    studente_id: int | None = None
+    email: str | None = None
 
 
 class MaterialeOut(BaseModel):
     id: int
-    istituto_id: int | None
-    autore_id: int | None
+    autore_id: int
     autore_nome: str
-    materia_id: str
-    classe_id: str | None
-    origine: str
+    materia_id: int
+    materia_codice: str
+    materia_nome: str
     titolo: str
     contenuto: str
     contenuto_semplificato: str | None
     parole_chiave: list[str]
-    visibilita: str
-    destinatario_classe: str | None
-    destinatario_studente_id: int | None
-    destinatario_studente_nome: str | None
-    pubblico: bool
+    is_pubblico: bool
     is_bozza: bool
-    likes_count: int
+    num_like: int
     piaciuto_da_me: bool
-    consigliato_da_me: bool
+    salvato_da_me: bool
+    consigliato: bool
+    gruppi_ids: list[int] = []
+    gruppi_nomi: list[str] = []
+    studenti_ids: list[int] = []
+    studenti_nomi: list[str] = []
     creato_il: datetime
     aggiornato_il: datetime
 
 
 class CreaMaterialeRequest(BaseModel):
-    materia_id: str
+    materia_id: int | str
     titolo: str = Field(min_length=1, max_length=200)
     contenuto: str = Field(min_length=1)
     contenuto_semplificato: str | None = None
     parole_chiave: list[str] = []
-    visibilita: VisibilitaMateriale = "tutte_classi_materia"
-    classe_id: str | None = None
-    destinatario_classe: str | None = None
-    destinatario_studente_id: int | None = None
-    pubblico: bool = False
+    is_pubblico: bool = False
     is_bozza: bool = False
+    gruppi_ids: list[int] = []
+    studenti_ids: list[int] = []
+    is_consigliato: bool = False
 
 
 class AggiornaMaterialeRequest(BaseModel):
@@ -108,32 +119,32 @@ class AggiornaMaterialeRequest(BaseModel):
     contenuto: str | None = Field(default=None, min_length=1)
     contenuto_semplificato: str | None = None
     parole_chiave: list[str] | None = None
-    visibilita: VisibilitaMateriale | None = None
-    classe_id: str | None = None
-    destinatario_classe: str | None = None
-    destinatario_studente_id: int | None = None
-    pubblico: bool | None = None
+    is_pubblico: bool | None = None
     is_bozza: bool | None = None
+    gruppi_ids: list[int] | None = None
+    studenti_ids: list[int] | None = None
+    is_consigliato: bool | None = None
 
 
 class LikeResponse(BaseModel):
     materiale_id: int
-    likes_count: int
+    num_like: int
     piaciuto_da_me: bool
 
 
-class ConsigliaResponse(BaseModel):
-    materiale_id: int
-    consigliato_da_me: bool
+class SalvatoResponse(BaseModel):
+    tipo: str
+    id_elemento: int
+    salvato_da_me: bool
 
 
-# ---------------------------------------------------------------------------
-# Helper interni
-# ---------------------------------------------------------------------------
+class ArchivioSalvatiOut(BaseModel):
+    quiz_ids: list[int]
+    dispense_ids: list[int]
 
 
 def _verifica_docente(contesto: ContestoAutenticato) -> models.Docente:
-    if not isinstance(contesto.utente, models.Docente):
+    if contesto.ruolo != "docente" or contesto.docente is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Funzione riservata agli account docente.",
@@ -143,445 +154,237 @@ def _verifica_docente(contesto: ContestoAutenticato) -> models.Docente:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Nessun istituto attivo selezionato.",
         )
-    return contesto.utente
+    return contesto.docente
 
 
-def _docente_insegna_materia(
-    db: Session,
-    docente_id: int,
-    istituto_id: int,
-    materia: models.Materia,
-) -> bool:
-    nomi_validi = {materia.id.strip().lower(), materia.nome.strip().lower()}
-    riga = (
-        db.query(models.DocenteMateria)
+def _risolvi_materia(db: Session, valore: int | str) -> models.Materia | None:
+    if isinstance(valore, int):
+        return db.query(models.Materia).filter_by(id=valore).first()
+    testo = str(valore).strip()
+    if testo.isdigit():
+        return db.query(models.Materia).filter_by(id=int(testo)).first()
+    return (
+        db.query(models.Materia)
         .filter(
-            models.DocenteMateria.docente_id == docente_id,
-            models.DocenteMateria.istituto_id == istituto_id,
-            func.lower(models.DocenteMateria.materia).in_(nomi_validi),
+            (func.lower(models.Materia.codice) == testo.lower())
+            | (func.lower(models.Materia.nome) == testo.lower())
         )
         .first()
     )
-    return riga is not None
 
 
-def _recupera_studente_per_famiglia(
-    famiglia: models.Famiglia,
-    studente_id: int | None,
+def _costruisci_gruppo_out(db: Session, gruppo: models.Gruppo) -> GruppoClasseOut:
+    materia = db.query(models.Materia).filter_by(id=gruppo.id_materia).first()
+    docente_u = db.query(models.Utente).filter_by(id=gruppo.id_docente).first()
+    obb = (
+        db.query(models.Obbiettivo)
+        .filter_by(id_gruppo=gruppo.id)
+        .order_by(models.Obbiettivo.id.asc())
+        .first()
+    )
+    conv = (
+        db.query(models.Conversazione)
+        .filter(
+            models.Conversazione.id_gruppo == gruppo.id,
+            models.Conversazione.tipo == ("privata" if gruppo.is_privato else "gruppo"),
+        )
+        .first()
+    )
+    righe_stu = (
+        db.query(models.Studente, models.Utente)
+        .join(models.Utente, models.Utente.id == models.Studente.id)
+        .join(
+            models.GruppoStudente,
+            models.GruppoStudente.id_studente == models.Studente.id,
+        )
+        .filter(models.GruppoStudente.id_gruppo == gruppo.id)
+        .order_by(models.Utente.nome)
+        .all()
+    )
+    studenti_out = [
+        StudenteMinOut(
+            id=s.id,
+            nome=u.nome,
+            email=u.email,
+            classe=ottieni_classe_attiva_studente(db, s.id) or "",
+        )
+        for s, u in righe_stu
+    ]
+    return GruppoClasseOut(
+        id=gruppo.id,
+        istituto_id=gruppo.id_istituto,
+        id_classe=gruppo.id_classe,
+        nome=gruppo.nome,
+        descrizione=gruppo.descrizione,
+        materia_id=gruppo.id_materia,
+        materia_codice=materia.codice if materia else "",
+        materia_nome=materia.nome if materia else "",
+        docente_id=gruppo.id_docente,
+        docente_nome=docente_u.nome if docente_u else "Docente",
+        is_linguistica=bool(materia.is_linguistica) if materia else False,
+        is_privato=bool(gruppo.is_privato),
+        soglia_punti_cooperativa=obb.soglia_punti if obb else 200,
+        obbiettivo_nome=obb.nome if obb else None,
+        obbiettivo_raggiunto=bool(obb.raggiunto) if obb else False,
+        num_studenti=len(studenti_out),
+        is_cooperativo_attivo=(not gruppo.is_privato) and len(studenti_out) >= 2,
+        conversazione_id=conv.id if conv else None,
+        studenti=studenti_out,
+    )
+
+
+def _costruisci_materiale_out(
     db: Session,
+    disp: models.Dispensa,
+    contesto: ContestoAutenticato,
+) -> MaterialeOut:
+    materia = db.query(models.Materia).filter_by(id=disp.id_materia).first()
+    autore = db.query(models.Utente).filter_by(id=disp.id_docente).first()
+
+    piaciuto = False
+    if contesto.utente is not None:
+        piaciuto = (
+            db.query(models.DispensaLike)
+            .filter_by(id_dispensa=disp.id, id_utente=contesto.utente.id)
+            .first()
+            is not None
+        )
+
+    salvato = False
+    if contesto.ruolo == "docente" and contesto.docente is not None:
+        salvato = (
+            db.query(models.ArchivioPrivatoSalvato)
+            .filter_by(
+                id_docente=contesto.docente.id,
+                tipo="dispensa",
+                id_dispensa=disp.id,
+            )
+            .first()
+            is not None
+        )
+
+    mg_righe = (
+        db.query(models.MaterialeGruppo, models.Gruppo)
+        .join(models.Gruppo, models.Gruppo.id == models.MaterialeGruppo.id_gruppo)
+        .filter(models.MaterialeGruppo.id_materiale == disp.id)
+        .all()
+    )
+    ms_righe = (
+        db.query(models.MaterialeStudente, models.Utente)
+        .join(models.Utente, models.Utente.id == models.MaterialeStudente.id_studente)
+        .filter(models.MaterialeStudente.id_materiale == disp.id)
+        .all()
+    )
+
+    consigliato = any(mg.is_consigliato for mg, _ in mg_righe) or any(
+        ms.is_consigliato for ms, _ in ms_righe
+    )
+
+    return MaterialeOut(
+        id=disp.id,
+        autore_id=disp.id_docente,
+        autore_nome=autore.nome if autore else "Docente",
+        materia_id=disp.id_materia,
+        materia_codice=materia.codice if materia else "",
+        materia_nome=materia.nome if materia else "",
+        titolo=disp.titolo,
+        contenuto=disp.contenuto,
+        contenuto_semplificato=disp.contenuto_semplificato,
+        parole_chiave=list(disp.parole_chiave) if isinstance(disp.parole_chiave, list) else [],
+        is_pubblico=bool(disp.is_pubblico),
+        is_bozza=bool(disp.is_bozza),
+        num_like=int(disp.num_like or 0),
+        piaciuto_da_me=piaciuto,
+        salvato_da_me=salvato,
+        consigliato=consigliato,
+        gruppi_ids=[g.id for _, g in mg_righe],
+        gruppi_nomi=[g.nome for _, g in mg_righe],
+        studenti_ids=[u.id for _, u in ms_righe],
+        studenti_nomi=[u.nome for _, u in ms_righe],
+        creato_il=disp.creato_il,
+        aggiornato_il=disp.aggiornato_il,
+    )
+
+
+def _studente_per_famiglia(
+    db: Session,
+    id_famiglia: int,
+    studente_id: int | None,
 ) -> models.Studente | None:
-    query = (
+    q = (
         db.query(models.Studente)
         .join(
-            models.FamigliaStudente,
-            models.FamigliaStudente.studente_id == models.Studente.id,
+            models.StudenteFamiglia,
+            models.StudenteFamiglia.id_studente == models.Studente.id,
         )
-        .filter(models.FamigliaStudente.famiglia_id == famiglia.id)
+        .filter(models.StudenteFamiglia.id_famiglia == id_famiglia)
     )
     if studente_id is not None:
-        studente = query.filter(models.Studente.id == studente_id).first()
-        if studente is None:
+        s = q.filter(models.Studente.id == studente_id).first()
+        if s is None:
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Questo studente non è collegato al tuo account famiglia.",
+                status_code=403,
+                detail="Studente non collegato al tuo account famiglia.",
             )
-        return studente
-    return query.order_by(models.Studente.nome).first()
-
-
-def _materiale_visibile_a_studente(
-    materiale: models.MaterialeDidattico,
-    studente: models.Studente,
-    gruppi_studente: list[models.GruppoClasse],
-    consigliati_per_docente: dict[int, set[int]],
-) -> bool:
-    """Applica esattamente le regole di visibilità dei materiali per uno studente."""
-    if materiale.is_bozza:
-        return False
-
-    gruppi_materia = [
-        g
-        for g in gruppi_studente
-        if g.materia_id == materiale.materia_id and g.docente_id is not None
-    ]
-    if not gruppi_materia:
-        return False
-
-    consigliato_da_mio_docente = any(
-        materiale.id in consigliati_per_docente.get(g.docente_id, set())
-        for g in gruppi_materia
-    )
-
-    if materiale.origine == "archivio_pubblico":
-        return bool(materiale.pubblico and consigliato_da_mio_docente)
-
-    # materiale.origine == "docente": se pubblico e consigliato dal docente della materia è visibile
-    if materiale.pubblico and consigliato_da_mio_docente:
-        return True
-
-    if materiale.istituto_id != studente.istituto_id:
-        return False
-
-    for g in gruppi_materia:
-        if materiale.autore_id != g.docente_id:
-            continue
-        if materiale.visibilita == "tutte_classi_materia":
-            return True
-        if (
-            materiale.visibilita == "singola_classe"
-            and materiale.destinatario_classe
-            and materiale.destinatario_classe.strip().upper() == g.nome.strip().upper()
-        ):
-            return True
-        if (
-            materiale.visibilita == "singolo_studente"
-            and materiale.destinatario_studente_id == studente.id
-        ):
-            return True
-
-    return False
-
-
-def _costruisci_mappa_consigliati(
-    db: Session,
-    docenti_ids: set[int],
-) -> dict[int, set[int]]:
-    if not docenti_ids:
-        return {}
-    righe = (
-        db.query(models.MaterialeConsigliato)
-        .filter(models.MaterialeConsigliato.docente_id.in_(docenti_ids))
-        .all()
-    )
-    mappa: dict[int, set[int]] = {}
-    for riga in righe:
-        mappa.setdefault(riga.docente_id, set()).add(riga.materiale_id)
-    return mappa
-
-
-def _serializza_materiali(
-    db: Session,
-    materiali: list[models.MaterialeDidattico],
-    utente_corrente: models.Utente,
-) -> list[MaterialeOut]:
-    if not materiali:
-        return []
-
-    ids = [m.id for m in materiali]
-    utenti_ids = {
-        uid
-        for m in materiali
-        for uid in (m.autore_id, m.destinatario_studente_id)
-        if uid is not None
-    }
-    nomi_utenti = {}
-    if utenti_ids:
-        righe_utenti = (
-            db.query(models.Utente.id, models.Utente.nome)
-            .filter(models.Utente.id.in_(utenti_ids))
-            .all()
-        )
-        nomi_utenti = {uid: nome for uid, nome in righe_utenti}
-
-    likes_rows = (
-        db.query(
-            models.MaterialeLike.materiale_id,
-            func.count(models.MaterialeLike.utente_id),
-        )
-        .filter(models.MaterialeLike.materiale_id.in_(ids))
-        .group_by(models.MaterialeLike.materiale_id)
-        .all()
-    )
-    likes_counts = {mid: cnt for mid, cnt in likes_rows}
-
-    miei_likes = {
-        r[0]
-        for r in db.query(models.MaterialeLike.materiale_id)
-        .filter(
-            models.MaterialeLike.materiale_id.in_(ids),
-            models.MaterialeLike.utente_id == utente_corrente.id,
-        )
-        .all()
-    }
-
-    miei_consigliati: set[int] = set()
-    if isinstance(utente_corrente, models.Docente):
-        miei_consigliati = {
-            r[0]
-            for r in db.query(models.MaterialeConsigliato.materiale_id)
-            .filter(
-                models.MaterialeConsigliato.materiale_id.in_(ids),
-                models.MaterialeConsigliato.docente_id == utente_corrente.id,
-            )
-            .all()
-        }
-
-    risultato: list[MaterialeOut] = []
-    for m in materiali:
-        autore_nome = (
-            nomi_utenti.get(m.autore_id, "Docente")
-            if m.autore_id is not None
-            else ("Archivio LumEdu" if m.origine == "archivio_pubblico" else "Docente")
-        )
-        risultato.append(
-            MaterialeOut(
-                id=m.id,
-                istituto_id=m.istituto_id,
-                autore_id=m.autore_id,
-                autore_nome=autore_nome,
-                materia_id=m.materia_id,
-                classe_id=m.classe_id,
-                origine=m.origine,
-                titolo=m.titolo,
-                contenuto=m.contenuto,
-                contenuto_semplificato=m.contenuto_semplificato,
-                parole_chiave=list(m.parole_chiave or []),
-                visibilita=m.visibilita,
-                destinatario_classe=m.destinatario_classe,
-                destinatario_studente_id=m.destinatario_studente_id,
-                destinatario_studente_nome=(
-                    nomi_utenti.get(m.destinatario_studente_id)
-                    if m.destinatario_studente_id is not None
-                    else None
-                ),
-                pubblico=m.pubblico,
-                is_bozza=m.is_bozza,
-                likes_count=likes_counts.get(m.id, 0),
-                piaciuto_da_me=m.id in miei_likes,
-                consigliato_da_me=m.id in miei_consigliati,
-                creato_il=m.creato_il,
-                aggiornato_il=m.aggiornato_il,
-            )
-        )
-    return risultato
-
-
-def _serializza_gruppi(
-    db: Session,
-    gruppi: list[models.GruppoClasse],
-) -> list[GruppoClasseOut]:
-    if not gruppi:
-        return []
-
-    gruppi_ids = [g.id for g in gruppi]
-    materie_map = {m.id: m for m in db.query(models.Materia).all()}
-    docenti_ids = {g.docente_id for g in gruppi if g.docente_id is not None}
-    docenti_map = {}
-    if docenti_ids:
-        docenti_map = {
-            uid: nome
-            for uid, nome in db.query(models.Utente.id, models.Utente.nome)
-            .filter(models.Utente.id.in_(docenti_ids))
-            .all()
-        }
-
-    righe_studenti = (
-        db.query(models.IscrizioneGruppo.gruppo_id, models.Studente)
-        .join(
-            models.Studente,
-            models.Studente.id == models.IscrizioneGruppo.studente_id,
-        )
-        .filter(models.IscrizioneGruppo.gruppo_id.in_(gruppi_ids))
-        .order_by(models.Studente.nome)
-        .all()
-    )
-    studenti_per_gruppo: dict[int, list[StudenteMinOut]] = {}
-    dsa_per_gruppo: dict[int, int] = {}
-    for gid, stu in righe_studenti:
-        studenti_per_gruppo.setdefault(gid, []).append(
-            StudenteMinOut(
-                id=stu.id,
-                nome=stu.nome,
-                email=stu.email,
-                classe=stu.classe,
-            )
-        )
-        if stu.profilo_dsa:
-            dsa_per_gruppo[gid] = dsa_per_gruppo.get(gid, 0) + 1
-
-    out: list[GruppoClasseOut] = []
-    for g in gruppi:
-        materia = materie_map.get(g.materia_id)
-        iscritti = studenti_per_gruppo.get(g.id, [])
-        is_ling = (
-            g.is_linguistica
-            if g.is_linguistica is not None
-            else (materia.is_linguistica if materia else False)
-        )
-        out.append(
-            GruppoClasseOut(
-                id=g.id,
-                istituto_id=g.istituto_id,
-                nome=g.nome,
-                materia_id=g.materia_id,
-                materia_nome=materia.nome if materia else g.materia_id,
-                docente_id=g.docente_id,
-                docente_nome=docenti_map.get(g.docente_id) if g.docente_id else None,
-                is_linguistica=is_ling,
-                soglia_punti_cooperativa=g.soglia_punti_cooperativa,
-                num_studenti=len(iscritti),
-                is_cooperativo_attivo=dsa_per_gruppo.get(g.id, 0) >= 2,
-                studenti=iscritti,
-            )
-        )
-    return out
-
-
-def _notifica_nuovo_materiale(
-    db: Session,
-    materiale: models.MaterialeDidattico,
-    docente: models.Docente,
-) -> None:
-    if materiale.is_bozza or materiale.origine != "docente":
-        return
-
-    destinatari_ids: set[int] = set()
-    if (
-        materiale.visibilita == "singolo_studente"
-        and materiale.destinatario_studente_id is not None
-    ):
-        destinatari_ids.add(materiale.destinatario_studente_id)
-    else:
-        query_gruppi = db.query(models.GruppoClasse).filter(
-            models.GruppoClasse.istituto_id == materiale.istituto_id,
-            models.GruppoClasse.docente_id == docente.id,
-            models.GruppoClasse.materia_id == materiale.materia_id,
-        )
-        if materiale.visibilita == "singola_classe" and materiale.destinatario_classe:
-            query_gruppi = query_gruppi.filter(
-                models.GruppoClasse.nome == materiale.destinatario_classe
-            )
-        gruppi_ids = [g.id for g in query_gruppi.all()]
-        if gruppi_ids:
-            righe = (
-                db.query(models.IscrizioneGruppo.studente_id)
-                .filter(models.IscrizioneGruppo.gruppo_id.in_(gruppi_ids))
-                .all()
-            )
-            destinatari_ids = {r[0] for r in righe}
-
-    for stu_id in destinatari_ids:
-        db.add(
-            models.NotificaDidattica(
-                tipo="nuovo_materiale",
-                destinatario_ruolo="studente",
-                istituto_id=materiale.istituto_id,
-                docente_id=docente.id,
-                studente_id=stu_id,
-                classe_id=materiale.destinatario_classe or materiale.classe_id,
-                materia_id=materiale.materia_id,
-                titolo="Nuovo materiale disponibile",
-                messaggio=f"{docente.nome} ha condiviso '{materiale.titolo}'.",
-                letta=False,
-            )
-        )
-
-
-def _valida_destinatario_materiale(
-    db: Session,
-    visibilita: str,
-    istituto_id: int,
-    destinatario_classe: str | None,
-    destinatario_studente_id: int | None,
-) -> tuple[str | None, int | None]:
-    if visibilita == "tutte_classi_materia":
-        return None, None
-    if visibilita == "singola_classe":
-        if not destinatario_classe or not destinatario_classe.strip():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Per visibilità 'singola_classe' devi indicare destinatario_classe.",
-            )
-        return destinatario_classe.strip().upper(), None
-
-    # singolo_studente
-    if destinatario_studente_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Per visibilità 'singolo_studente' devi indicare destinatario_studente_id.",
-        )
-    studente = (
-        db.query(models.Studente)
-        .filter(
-            models.Studente.id == destinatario_studente_id,
-            models.Studente.istituto_id == istituto_id,
-        )
-        .first()
-    )
-    if studente is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Studente destinatario non trovato nel tuo istituto attivo.",
-        )
-    return None, studente.id
-
-
-# ---------------------------------------------------------------------------
-# Endpoints — Materie e Gruppi Classe
-# ---------------------------------------------------------------------------
+        return s
+    return q.first()
 
 
 @router.get("/materie", response_model=list[MateriaOut])
-def elenco_materie(
-    _contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
-    db: Session = Depends(get_db),
-):
-    materie = db.query(models.Materia).order_by(models.Materia.nome).all()
+def elenco_materie(db: Session = Depends(get_db)):
+    righe = db.query(models.Materia).order_by(models.Materia.nome).all()
     return [
-        MateriaOut(id=m.id, nome=m.nome, is_linguistica=m.is_linguistica)
-        for m in materie
+        MateriaOut(
+            id=m.id,
+            codice=m.codice,
+            nome=m.nome,
+            is_linguistica=bool(m.is_linguistica),
+        )
+        for m in righe
     ]
 
 
 @router.get("/gruppi", response_model=list[GruppoClasseOut])
 def elenco_gruppi(
     materia_id: str | None = Query(default=None),
-    studente_id: int | None = Query(default=None, description="Usato dall'account famiglia"),
+    studente_id: int | None = Query(default=None),
+    includi_privati: bool = Query(default=False),
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    utente = contesto.utente
+    q = db.query(models.Gruppo)
+    if not includi_privati:
+        q = q.filter(models.Gruppo.is_privato.is_(False))
 
-    if isinstance(utente, models.Docente):
-        query = db.query(models.GruppoClasse).filter(
-            models.GruppoClasse.istituto_id == contesto.istituto_attivo_id,
-            models.GruppoClasse.docente_id == utente.id,
-        )
-    elif isinstance(utente, models.Studente):
-        query = (
-            db.query(models.GruppoClasse)
-            .join(
-                models.IscrizioneGruppo,
-                models.IscrizioneGruppo.gruppo_id == models.GruppoClasse.id,
-            )
-            .filter(
-                models.IscrizioneGruppo.studente_id == utente.id,
-                models.GruppoClasse.istituto_id == utente.istituto_id,
-            )
-        )
-    elif isinstance(utente, models.Famiglia):
-        figlio = _recupera_studente_per_famiglia(utente, studente_id, db)
-        if figlio is None:
+    if materia_id:
+        mat = _risolvi_materia(db, materia_id)
+        if mat is None:
             return []
-        query = (
-            db.query(models.GruppoClasse)
-            .join(
-                models.IscrizioneGruppo,
-                models.IscrizioneGruppo.gruppo_id == models.GruppoClasse.id,
-            )
-            .filter(
-                models.IscrizioneGruppo.studente_id == figlio.id,
-                models.GruppoClasse.istituto_id == figlio.istituto_id,
-            )
+        q = q.filter(models.Gruppo.id_materia == mat.id)
+
+    if contesto.ruolo == "docente" and contesto.docente is not None:
+        q = q.filter(
+            models.Gruppo.id_istituto == contesto.istituto_attivo_id,
+            models.Gruppo.id_docente == contesto.docente.id,
         )
+    elif contesto.ruolo == "studente" and contesto.studente is not None:
+        q = q.join(
+            models.GruppoStudente,
+            models.GruppoStudente.id_gruppo == models.Gruppo.id,
+        ).filter(models.GruppoStudente.id_studente == contesto.studente.id)
+    elif contesto.ruolo == "famiglia" and contesto.famiglia is not None:
+        stu = _studente_per_famiglia(db, contesto.famiglia.id, studente_id)
+        if stu is None:
+            return []
+        q = q.join(
+            models.GruppoStudente,
+            models.GruppoStudente.id_gruppo == models.Gruppo.id,
+        ).filter(models.GruppoStudente.id_studente == stu.id)
     else:
         return []
 
-    if materia_id:
-        query = query.filter(models.GruppoClasse.materia_id == materia_id)
-
-    gruppi = query.order_by(models.GruppoClasse.nome, models.GruppoClasse.materia_id).all()
-    return _serializza_gruppi(db, gruppi)
+    gruppi = q.order_by(models.Gruppo.nome).all()
+    return [_costruisci_gruppo_out(db, g) for g in gruppi]
 
 
 @router.post("/gruppi", response_model=GruppoClasseOut, status_code=status.HTTP_201_CREATED)
@@ -591,90 +394,72 @@ def crea_gruppo(
     db: Session = Depends(get_db),
 ):
     docente = _verifica_docente(contesto)
-    nome_pulito = dati.nome.strip().upper()
-
-    materia = db.query(models.Materia).filter(models.Materia.id == dati.materia_id).first()
+    materia = _risolvi_materia(db, dati.materia_id)
     if materia is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Materia non trovata.",
-        )
+        raise HTTPException(status_code=404, detail="Materia non trovata.")
 
-    if not _docente_insegna_materia(db, docente.id, contesto.istituto_attivo_id, materia):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                f"La materia '{materia.nome}' non risulta tra quelle attribuite "
-                "al tuo profilo nell'istituto attivo."
-            ),
-        )
-
-    duplicato = (
-        db.query(models.GruppoClasse)
-        .filter(
-            models.GruppoClasse.istituto_id == contesto.istituto_attivo_id,
-            models.GruppoClasse.nome == nome_pulito,
-            models.GruppoClasse.materia_id == materia.id,
+    nome_pulito = dati.nome.strip()
+    esistente = (
+        db.query(models.Gruppo)
+        .filter_by(
+            id_istituto=contesto.istituto_attivo_id,
+            id_docente=docente.id,
+            id_materia=materia.id,
+            nome=nome_pulito,
         )
         .first()
     )
-    if duplicato is not None:
+    if esistente is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Il gruppo '{nome_pulito}' per {materia.nome} esiste già in questo istituto.",
+            detail="Esiste già un gruppo con questo nome per questa materia.",
         )
 
-    gruppo = models.GruppoClasse(
-        istituto_id=contesto.istituto_attivo_id,
+    gruppo = models.Gruppo(
+        id_istituto=contesto.istituto_attivo_id,
+        id_classe=dati.id_classe,
+        id_docente=docente.id,
+        id_materia=materia.id,
         nome=nome_pulito,
-        materia_id=materia.id,
-        docente_id=docente.id,
-        is_linguistica=dati.is_linguistica,
-        soglia_punti_cooperativa=dati.soglia_punti_cooperativa,
+        descrizione=dati.descrizione,
+        is_privato=False,
     )
     db.add(gruppo)
     db.flush()
 
-    if dati.studenti_ids:
-        studenti_validi = (
-            db.query(models.Studente.id)
-            .filter(
-                models.Studente.id.in_(set(dati.studenti_ids)),
-                models.Studente.istituto_id == contesto.istituto_attivo_id,
-            )
-            .all()
+    db.add(
+        models.Conversazione(
+            id_gruppo=gruppo.id,
+            tipo="gruppo",
+            testo=f"Spazio domande e confronto del gruppo {nome_pulito}.",
+            id_docente=None,
+            id_studente=None,
         )
-        for (sid,) in studenti_validi:
-            db.add(models.IscrizioneGruppo(gruppo_id=gruppo.id, studente_id=sid))
-
-    # Crea automaticamente la stanza chat se non esiste già
-    stanza_esistente = (
-        db.query(models.StanzaChat)
-        .filter(
-            models.StanzaChat.istituto_id == contesto.istituto_attivo_id,
-            models.StanzaChat.classe_id == nome_pulito,
-            models.StanzaChat.materia_id == materia.id,
-        )
-        .first()
     )
-    if stanza_esistente is None:
-        db.add(
-            models.StanzaChat(
-                istituto_id=contesto.istituto_attivo_id,
-                gruppo_id=gruppo.id,
-                classe_id=nome_pulito,
-                materia_id=materia.id,
-                docente_id=docente.id,
-                nome_stanza=f"{nome_pulito} — {materia.nome}",
-            )
+    db.add(
+        models.Obbiettivo(
+            id_gruppo=gruppo.id,
+            nome=f"Traguardo cooperativo {nome_pulito}",
+            soglia_punti=dati.soglia_punti_cooperativa,
         )
+    )
+
+    for stu_id in dict.fromkeys(dati.studenti_ids):
+        stu = (
+            db.query(models.Studente)
+            .filter_by(id=stu_id, id_istituto=contesto.istituto_attivo_id)
+            .first()
+        )
+        if stu is not None:
+            db.add(models.GruppoStudente(id_gruppo=gruppo.id, id_studente=stu.id))
 
     db.commit()
-    return _serializza_gruppi(db, [gruppo])[0]
+    db.refresh(gruppo)
+    return _costruisci_gruppo_out(db, gruppo)
 
 
 @router.post("/gruppi/{gruppo_id}/studenti", response_model=GruppoClasseOut)
-def iscrivi_studente_a_gruppo(
+def iscrivi_studente_gruppo(
     gruppo_id: int,
     dati: IscriviStudenteRequest,
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
@@ -682,51 +467,47 @@ def iscrivi_studente_a_gruppo(
 ):
     docente = _verifica_docente(contesto)
     gruppo = (
-        db.query(models.GruppoClasse)
-        .filter(
-            models.GruppoClasse.id == gruppo_id,
-            models.GruppoClasse.istituto_id == contesto.istituto_attivo_id,
-            models.GruppoClasse.docente_id == docente.id,
-        )
+        db.query(models.Gruppo)
+        .filter_by(id=gruppo_id, id_docente=docente.id, id_istituto=contesto.istituto_attivo_id)
         .first()
     )
     if gruppo is None:
+        raise HTTPException(status_code=404, detail="Gruppo non trovato.")
+    if gruppo.is_privato:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Gruppo non trovato o non gestito da te.",
+            status_code=400,
+            detail="Non è possibile aggiungere altri studenti a un gruppo privato individuale.",
         )
 
-    studente = (
-        db.query(models.Studente)
-        .filter(
-            models.Studente.id == dati.studente_id,
-            models.Studente.istituto_id == contesto.istituto_attivo_id,
+    studente: models.Studente | None = None
+    if dati.studente_id is not None:
+        studente = db.query(models.Studente).filter_by(id=dati.studente_id).first()
+    elif dati.email:
+        u = (
+            db.query(models.Utente)
+            .filter(func.lower(models.Utente.email) == dati.email.strip().lower())
+            .first()
         )
-        .first()
-    )
+        if u is not None and u.ruolo == "studente":
+            studente = db.query(models.Studente).filter_by(id=u.id).first()
+
     if studente is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Studente non trovato nel tuo istituto attivo.",
-        )
+        raise HTTPException(status_code=404, detail="Studente non trovato nel database.")
 
-    esistente = (
-        db.query(models.IscrizioneGruppo)
-        .filter(
-            models.IscrizioneGruppo.gruppo_id == gruppo.id,
-            models.IscrizioneGruppo.studente_id == studente.id,
-        )
+    esiste = (
+        db.query(models.GruppoStudente)
+        .filter_by(id_gruppo=gruppo.id, id_studente=studente.id)
         .first()
     )
-    if esistente is None:
-        db.add(models.IscrizioneGruppo(gruppo_id=gruppo.id, studente_id=studente.id))
+    if esiste is None:
+        db.add(models.GruppoStudente(id_gruppo=gruppo.id, id_studente=studente.id))
         db.commit()
 
-    return _serializza_gruppi(db, [gruppo])[0]
+    return _costruisci_gruppo_out(db, gruppo)
 
 
 @router.delete("/gruppi/{gruppo_id}/studenti/{studente_id}", response_model=GruppoClasseOut)
-def rimuovi_studente_da_gruppo(
+def rimuovi_studente_gruppo(
     gruppo_id: int,
     studente_id: int,
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
@@ -734,146 +515,125 @@ def rimuovi_studente_da_gruppo(
 ):
     docente = _verifica_docente(contesto)
     gruppo = (
-        db.query(models.GruppoClasse)
-        .filter(
-            models.GruppoClasse.id == gruppo_id,
-            models.GruppoClasse.istituto_id == contesto.istituto_attivo_id,
-            models.GruppoClasse.docente_id == docente.id,
-        )
+        db.query(models.Gruppo)
+        .filter_by(id=gruppo_id, id_docente=docente.id, id_istituto=contesto.istituto_attivo_id)
         .first()
     )
     if gruppo is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Gruppo non trovato o non gestito da te.",
-        )
+        raise HTTPException(status_code=404, detail="Gruppo non trovato.")
 
-    iscrizione = (
-        db.query(models.IscrizioneGruppo)
-        .filter(
-            models.IscrizioneGruppo.gruppo_id == gruppo.id,
-            models.IscrizioneGruppo.studente_id == studente_id,
-        )
+    db.query(models.GruppoStudente).filter_by(
+        id_gruppo=gruppo.id, id_studente=studente_id
+    ).delete()
+    db.commit()
+    return _costruisci_gruppo_out(db, gruppo)
+
+
+@router.delete("/gruppi/{gruppo_id}", status_code=status.HTTP_204_NO_CONTENT)
+def elimina_gruppo(
+    gruppo_id: int,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    docente = _verifica_docente(contesto)
+    gruppo = (
+        db.query(models.Gruppo)
+        .filter_by(id=gruppo_id, id_docente=docente.id, id_istituto=contesto.istituto_attivo_id)
         .first()
     )
-    if iscrizione is not None:
-        db.delete(iscrizione)
-        db.commit()
-
-    return _serializza_gruppi(db, [gruppo])[0]
-
-
-# ---------------------------------------------------------------------------
-# Endpoints — Materiali Didattici, Like e Consigliati
-# ---------------------------------------------------------------------------
+    if gruppo is None:
+        raise HTTPException(status_code=404, detail="Gruppo non trovato.")
+    if gruppo.is_privato:
+        raise HTTPException(
+            status_code=400,
+            detail="I gruppi privati individuali sono gestiti automaticamente dal database.",
+        )
+    db.delete(gruppo)
+    db.commit()
 
 
 @router.get("/materiali", response_model=list[MaterialeOut])
 def elenco_materiali(
     materia_id: str | None = Query(default=None),
-    archivio: bool = Query(
-        default=False,
-        description="Solo docenti: se true mostra tutto l'archivio pubblico",
-    ),
-    includi_bozze: bool = Query(default=True, description="Solo docenti"),
-    studente_id: int | None = Query(default=None, description="Usato dall'account famiglia"),
+    solo_pubblici: bool = Query(default=False),
+    solo_bozze: bool = Query(default=False),
+    gruppo_id: int | None = Query(default=None),
+    studente_id: int | None = Query(default=None),
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    utente = contesto.utente
+    q = db.query(models.Dispensa)
+    if materia_id:
+        mat = _risolvi_materia(db, materia_id)
+        if mat is None:
+            return []
+        q = q.filter(models.Dispensa.id_materia == mat.id)
 
-    if isinstance(utente, models.Docente):
-        if archivio:
-            query = db.query(models.MaterialeDidattico).filter(
-                models.MaterialeDidattico.is_bozza.is_(False),
-                models.MaterialeDidattico.pubblico.is_(True),
-            )
-            if materia_id:
-                query = query.filter(models.MaterialeDidattico.materia_id == materia_id)
-            materiali = query.order_by(
-                models.MaterialeDidattico.aggiornato_il.desc(),
-                models.MaterialeDidattico.id.desc(),
-            ).all()
-            return _serializza_materiali(db, materiali, utente)
-
-        query_propri = db.query(models.MaterialeDidattico).filter(
-            models.MaterialeDidattico.origine == "docente",
-            models.MaterialeDidattico.istituto_id == contesto.istituto_attivo_id,
-            models.MaterialeDidattico.autore_id == utente.id,
+    if solo_pubblici:
+        dispense = (
+            q.filter(models.Dispensa.is_pubblico.is_(True), models.Dispensa.is_bozza.is_(False))
+            .order_by(models.Dispensa.aggiornato_il.desc())
+            .all()
         )
-        if not includi_bozze:
-            query_propri = query_propri.filter(models.MaterialeDidattico.is_bozza.is_(False))
-        if materia_id:
-            query_propri = query_propri.filter(models.MaterialeDidattico.materia_id == materia_id)
+        return [_costruisci_materiale_out(db, d, contesto) for d in dispense]
 
-        query_consigliati = (
-            db.query(models.MaterialeDidattico)
-            .join(
-                models.MaterialeConsigliato,
-                models.MaterialeConsigliato.materiale_id == models.MaterialeDidattico.id,
-            )
-            .filter(
-                models.MaterialeConsigliato.docente_id == utente.id,
-                models.MaterialeDidattico.is_bozza.is_(False),
-                models.MaterialeDidattico.pubblico.is_(True),
-            )
-        )
-        if materia_id:
-            query_consigliati = query_consigliati.filter(
-                models.MaterialeDidattico.materia_id == materia_id
-            )
+    if contesto.ruolo == "docente" and contesto.docente is not None:
+        q = q.filter(models.Dispensa.id_docente == contesto.docente.id)
+        if solo_bozze:
+            q = q.filter(models.Dispensa.is_bozza.is_(True))
+        if gruppo_id is not None:
+            q = q.join(
+                models.MaterialeGruppo,
+                models.MaterialeGruppo.id_materiale == models.Dispensa.id,
+            ).filter(models.MaterialeGruppo.id_gruppo == gruppo_id)
+        dispense = q.order_by(models.Dispensa.aggiornato_il.desc()).all()
+        return [_costruisci_materiale_out(db, d, contesto) for d in dispense]
 
-        combinati = {m.id: m for m in query_propri.all() + query_consigliati.all()}
-        ordinati = sorted(
-            combinati.values(),
-            key=lambda m: (m.aggiornato_il, m.id),
-            reverse=True,
-        )
-        return _serializza_materiali(db, ordinati, utente)
+    target_stu: models.Studente | None = None
+    if contesto.ruolo == "studente":
+        target_stu = contesto.studente
+    elif contesto.ruolo == "famiglia" and contesto.famiglia is not None:
+        target_stu = _studente_per_famiglia(db, contesto.famiglia.id, studente_id)
 
-    # Studente o Famiglia -> stesse regole di visibilità dello studente
-    target_studente: models.Studente | None
-    if isinstance(utente, models.Studente):
-        target_studente = utente
-    elif isinstance(utente, models.Famiglia):
-        target_studente = _recupera_studente_per_famiglia(utente, studente_id, db)
-    else:
+    if target_stu is None:
         return []
 
-    if target_studente is None:
+    gruppi_ids_stu = [
+        r[0]
+        for r in db.query(models.GruppoStudente.id_gruppo)
+        .filter(models.GruppoStudente.id_studente == target_stu.id)
+        .all()
+    ]
+    if gruppo_id is not None:
+        gruppi_ids_stu = [gid for gid in gruppi_ids_stu if gid == gruppo_id]
+
+    ids_da_gruppo = set()
+    if gruppi_ids_stu:
+        ids_da_gruppo = {
+            r[0]
+            for r in db.query(models.MaterialeGruppo.id_materiale)
+            .filter(models.MaterialeGruppo.id_gruppo.in_(gruppi_ids_stu))
+            .all()
+        }
+    ids_diretti = {
+        r[0]
+        for r in db.query(models.MaterialeStudente.id_materiale)
+        .filter(models.MaterialeStudente.id_studente == target_stu.id)
+        .all()
+    }
+    tutti_ids = ids_da_gruppo | ids_diretti
+    if not tutti_ids:
         return []
 
-    gruppi_studente = (
-        db.query(models.GruppoClasse)
-        .join(
-            models.IscrizioneGruppo,
-            models.IscrizioneGruppo.gruppo_id == models.GruppoClasse.id,
+    dispense = (
+        q.filter(
+            models.Dispensa.id.in_(tutti_ids),
+            models.Dispensa.is_bozza.is_(False),
         )
-        .filter(
-            models.IscrizioneGruppo.studente_id == target_studente.id,
-            models.GruppoClasse.istituto_id == target_studente.istituto_id,
-        )
+        .order_by(models.Dispensa.aggiornato_il.desc())
         .all()
     )
-    docenti_ids = {g.docente_id for g in gruppi_studente if g.docente_id is not None}
-    consigliati_mappa = _costruisci_mappa_consigliati(db, docenti_ids)
-
-    query = db.query(models.MaterialeDidattico).filter(
-        models.MaterialeDidattico.is_bozza.is_(False)
-    )
-    if materia_id:
-        query = query.filter(models.MaterialeDidattico.materia_id == materia_id)
-
-    candidati = query.order_by(
-        models.MaterialeDidattico.aggiornato_il.desc(),
-        models.MaterialeDidattico.id.desc(),
-    ).all()
-    visibili = [
-        m
-        for m in candidati
-        if _materiale_visibile_a_studente(m, target_studente, gruppi_studente, consigliati_mappa)
-    ]
-    return _serializza_materiali(db, visibili, utente)
+    return [_costruisci_materiale_out(db, d, contesto) for d in dispense]
 
 
 @router.post("/materiali", response_model=MaterialeOut, status_code=status.HTTP_201_CREATED)
@@ -883,56 +643,54 @@ def crea_materiale(
     db: Session = Depends(get_db),
 ):
     docente = _verifica_docente(contesto)
-
-    materia = db.query(models.Materia).filter(models.Materia.id == dati.materia_id).first()
+    materia = _risolvi_materia(db, dati.materia_id)
     if materia is None:
+        raise HTTPException(status_code=404, detail="Materia non trovata.")
+    if dati.is_bozza and dati.is_pubblico:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Materia non trovata.",
+            status_code=400,
+            detail="Una bozza non può essere pubblicata nell'archivio pubblico.",
         )
 
-    dest_classe, dest_studente_id = _valida_destinatario_materiale(
-        db=db,
-        visibilita=dati.visibilita,
-        istituto_id=contesto.istituto_attivo_id,
-        destinatario_classe=dati.destinatario_classe,
-        destinatario_studente_id=dati.destinatario_studente_id,
-    )
-
-    pubblico_finale = False if dati.is_bozza else dati.pubblico
-    classe_rif = (
-        dati.classe_id.strip().upper()
-        if dati.classe_id
-        else dest_classe
-    )
-
-    materiale = models.MaterialeDidattico(
-        istituto_id=contesto.istituto_attivo_id,
-        autore_id=docente.id,
-        materia_id=materia.id,
-        classe_id=classe_rif,
-        origine="docente",
+    disp = models.Dispensa(
+        id_docente=docente.id,
+        id_materia=materia.id,
         titolo=dati.titolo.strip(),
         contenuto=dati.contenuto.strip(),
-        contenuto_semplificato=(
-            dati.contenuto_semplificato.strip()
-            if dati.contenuto_semplificato
-            else None
-        ),
-        parole_chiave=dati.parole_chiave,
-        visibilita=dati.visibilita,
-        destinatario_classe=dest_classe,
-        destinatario_studente_id=dest_studente_id,
-        pubblico=pubblico_finale,
+        contenuto_semplificato=dati.contenuto_semplificato,
+        parole_chiave=dati.parole_chiave or [],
+        is_pubblico=dati.is_pubblico,
         is_bozza=dati.is_bozza,
     )
-    db.add(materiale)
+    db.add(disp)
     db.flush()
 
-    _notifica_nuovo_materiale(db, materiale, docente)
+    if not dati.is_bozza:
+        for gid in dict.fromkeys(dati.gruppi_ids):
+            g = db.query(models.Gruppo).filter_by(id=gid, id_docente=docente.id).first()
+            if g is not None:
+                db.add(
+                    models.MaterialeGruppo(
+                        id_gruppo=g.id,
+                        id_materiale=disp.id,
+                        is_consigliato=dati.is_consigliato,
+                    )
+                )
+        for sid in dict.fromkeys(dati.studenti_ids):
+            s = db.query(models.Studente).filter_by(id=sid).first()
+            if s is not None:
+                db.add(
+                    models.MaterialeStudente(
+                        id_studente=s.id,
+                        id_materiale=disp.id,
+                        id_docente=docente.id,
+                        is_consigliato=dati.is_consigliato,
+                    )
+                )
+
     db.commit()
-    db.refresh(materiale)
-    return _serializza_materiali(db, [materiale], docente)[0]
+    db.refresh(disp)
+    return _costruisci_materiale_out(db, disp, contesto)
 
 
 @router.patch("/materiali/{materiale_id}", response_model=MaterialeOut)
@@ -943,97 +701,81 @@ def aggiorna_materiale(
     db: Session = Depends(get_db),
 ):
     docente = _verifica_docente(contesto)
-    materiale = (
-        db.query(models.MaterialeDidattico)
-        .filter(
-            models.MaterialeDidattico.id == materiale_id,
-            models.MaterialeDidattico.origine == "docente",
-            models.MaterialeDidattico.istituto_id == contesto.istituto_attivo_id,
-            models.MaterialeDidattico.autore_id == docente.id,
-        )
+    disp = (
+        db.query(models.Dispensa)
+        .filter_by(id=materiale_id, id_docente=docente.id)
         .first()
     )
-    if materiale is None:
+    if disp is None:
+        raise HTTPException(status_code=404, detail="Materiale non trovato.")
+
+    nuova_bozza = disp.is_bozza if dati.is_bozza is None else dati.is_bozza
+    nuovo_pubblico = disp.is_pubblico if dati.is_pubblico is None else dati.is_pubblico
+    if nuova_bozza and nuovo_pubblico:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Materiale non trovato o non modificabile.",
+            status_code=400,
+            detail="Una bozza non può essere pubblica.",
         )
 
-    era_bozza = materiale.is_bozza
-    campi = dati.model_dump(exclude_unset=True)
+    if dati.titolo is not None:
+        disp.titolo = dati.titolo.strip()
+    if dati.contenuto is not None:
+        disp.contenuto = dati.contenuto.strip()
+    if dati.contenuto_semplificato is not None:
+        disp.contenuto_semplificato = dati.contenuto_semplificato
+    if dati.parole_chiave is not None:
+        disp.parole_chiave = dati.parole_chiave
+    disp.is_bozza = nuova_bozza
+    disp.is_pubblico = nuovo_pubblico
 
-    nuova_visibilita = campi.get("visibilita", materiale.visibilita)
-    nuova_dest_classe = campi.get("destinatario_classe", materiale.destinatario_classe)
-    nuovo_dest_stu = campi.get(
-        "destinatario_studente_id",
-        materiale.destinatario_studente_id,
-    )
-    dest_classe, dest_studente_id = _valida_destinatario_materiale(
-        db=db,
-        visibilita=nuova_visibilita,
-        istituto_id=contesto.istituto_attivo_id,
-        destinatario_classe=nuova_dest_classe,
-        destinatario_studente_id=nuovo_dest_stu,
-    )
+    if dati.gruppi_ids is not None:
+        db.query(models.MaterialeGruppo).filter_by(id_materiale=disp.id).delete()
+        for gid in dict.fromkeys(dati.gruppi_ids):
+            g = db.query(models.Gruppo).filter_by(id=gid, id_docente=docente.id).first()
+            if g is not None:
+                db.add(
+                    models.MaterialeGruppo(
+                        id_gruppo=g.id,
+                        id_materiale=disp.id,
+                        is_consigliato=bool(dati.is_consigliato),
+                    )
+                )
 
-    if "titolo" in campi and campi["titolo"] is not None:
-        materiale.titolo = campi["titolo"].strip()
-    if "contenuto" in campi and campi["contenuto"] is not None:
-        materiale.contenuto = campi["contenuto"].strip()
-    if "contenuto_semplificato" in campi:
-        val = campi["contenuto_semplificato"]
-        materiale.contenuto_semplificato = val.strip() if isinstance(val, str) and val.strip() else None
-    if "parole_chiave" in campi and campi["parole_chiave"] is not None:
-        materiale.parole_chiave = campi["parole_chiave"]
-    if "classe_id" in campi:
-        val = campi["classe_id"]
-        materiale.classe_id = val.strip().upper() if isinstance(val, str) and val.strip() else None
-    if "is_bozza" in campi and campi["is_bozza"] is not None:
-        materiale.is_bozza = campi["is_bozza"]
-    if "pubblico" in campi and campi["pubblico"] is not None:
-        materiale.pubblico = campi["pubblico"]
-
-    materiale.visibilita = nuova_visibilita
-    materiale.destinatario_classe = dest_classe
-    materiale.destinatario_studente_id = dest_studente_id
-
-    if materiale.is_bozza:
-        materiale.pubblico = False
-
-    if era_bozza and not materiale.is_bozza:
-        _notifica_nuovo_materiale(db, materiale, docente)
+    if dati.studenti_ids is not None:
+        db.query(models.MaterialeStudente).filter_by(id_materiale=disp.id).delete()
+        for sid in dict.fromkeys(dati.studenti_ids):
+            s = db.query(models.Studente).filter_by(id=sid).first()
+            if s is not None:
+                db.add(
+                    models.MaterialeStudente(
+                        id_studente=s.id,
+                        id_materiale=disp.id,
+                        id_docente=docente.id,
+                        is_consigliato=bool(dati.is_consigliato),
+                    )
+                )
 
     db.commit()
-    db.refresh(materiale)
-    return _serializza_materiali(db, [materiale], docente)[0]
+    db.refresh(disp)
+    return _costruisci_materiale_out(db, disp, contesto)
 
 
-@router.delete("/materiali/{materiale_id}")
+@router.delete("/materiali/{materiale_id}", status_code=status.HTTP_204_NO_CONTENT)
 def elimina_materiale(
     materiale_id: int,
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
     docente = _verifica_docente(contesto)
-    materiale = (
-        db.query(models.MaterialeDidattico)
-        .filter(
-            models.MaterialeDidattico.id == materiale_id,
-            models.MaterialeDidattico.origine == "docente",
-            models.MaterialeDidattico.istituto_id == contesto.istituto_attivo_id,
-            models.MaterialeDidattico.autore_id == docente.id,
-        )
+    disp = (
+        db.query(models.Dispensa)
+        .filter_by(id=materiale_id, id_docente=docente.id)
         .first()
     )
-    if materiale is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Materiale non trovato o non eliminabile.",
-        )
-
-    db.delete(materiale)
+    if disp is None:
+        raise HTTPException(status_code=404, detail="Materiale non trovato.")
+    db.delete(disp)
     db.commit()
-    return {"messaggio": "Materiale eliminato correttamente.", "materiale_id": materiale_id}
 
 
 @router.post("/materiali/{materiale_id}/like", response_model=LikeResponse)
@@ -1042,169 +784,84 @@ def toggle_like_materiale(
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    materiale = (
-        db.query(models.MaterialeDidattico)
-        .filter(models.MaterialeDidattico.id == materiale_id)
+    if contesto.utente is None:
+        raise HTTPException(status_code=403, detail="Funzione riservata agli account scolastici.")
+    disp = db.query(models.Dispensa).filter_by(id=materiale_id).first()
+    if disp is None:
+        raise HTTPException(status_code=404, detail="Materiale non trovato.")
+
+    esiste = (
+        db.query(models.DispensaLike)
+        .filter_by(id_dispensa=disp.id, id_utente=contesto.utente.id)
         .first()
     )
-    if materiale is None or materiale.is_bozza:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Materiale non trovato.",
-        )
-
-    utente = contesto.utente
-    if isinstance(utente, models.Docente):
-        e_proprietario = (
-            materiale.origine == "docente"
-            and materiale.autore_id == utente.id
-            and materiale.istituto_id == contesto.istituto_attivo_id
-        )
-        if not e_proprietario and not materiale.pubblico:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Non hai accesso a questo materiale.",
-            )
-    elif isinstance(utente, models.Studente):
-        gruppi = (
-            db.query(models.GruppoClasse)
-            .join(
-                models.IscrizioneGruppo,
-                models.IscrizioneGruppo.gruppo_id == models.GruppoClasse.id,
-            )
-            .filter(
-                models.IscrizioneGruppo.studente_id == utente.id,
-                models.GruppoClasse.istituto_id == utente.istituto_id,
-            )
-            .all()
-        )
-        consigliati = _costruisci_mappa_consigliati(
-            db,
-            {g.docente_id for g in gruppi if g.docente_id is not None},
-        )
-        if not _materiale_visibile_a_studente(materiale, utente, gruppi, consigliati):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Non hai accesso a questo materiale.",
-            )
-    elif isinstance(utente, models.Famiglia):
-        figli = (
-            db.query(models.Studente)
-            .join(
-                models.FamigliaStudente,
-                models.FamigliaStudente.studente_id == models.Studente.id,
-            )
-            .filter(
-                models.FamigliaStudente.famiglia_id == utente.id,
-                models.Studente.istituto_id == models.FamigliaStudente.istituto_id,
-            )
-            .all()
-        )
-        visibile = False
-        for figlio in figli:
-            gruppi = (
-                db.query(models.GruppoClasse)
-                .join(
-                    models.IscrizioneGruppo,
-                    models.IscrizioneGruppo.gruppo_id == models.GruppoClasse.id,
-                )
-                .filter(
-                    models.IscrizioneGruppo.studente_id == figlio.id,
-                    models.GruppoClasse.istituto_id == figlio.istituto_id,
-                )
-                .all()
-            )
-            consigliati = _costruisci_mappa_consigliati(
-                db,
-                {g.docente_id for g in gruppi if g.docente_id is not None},
-            )
-            if _materiale_visibile_a_studente(materiale, figlio, gruppi, consigliati):
-                visibile = True
-                break
-        if not visibile:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Non hai accesso a questo materiale.",
-            )
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Accesso non consentito.",
-        )
-
-    esistente = (
-        db.query(models.MaterialeLike)
-        .filter(
-            models.MaterialeLike.materiale_id == materiale_id,
-            models.MaterialeLike.utente_id == utente.id,
-        )
-        .first()
-    )
-    if esistente is not None:
-        db.delete(esistente)
+    if esiste is not None:
+        db.delete(esiste)
         piaciuto = False
     else:
-        db.add(models.MaterialeLike(materiale_id=materiale_id, utente_id=utente.id))
+        db.add(models.DispensaLike(id_dispensa=disp.id, id_utente=contesto.utente.id))
         piaciuto = True
 
-    db.commit()
-    likes_count = (
-        db.query(func.count(models.MaterialeLike.utente_id))
-        .filter(models.MaterialeLike.materiale_id == materiale_id)
+    db.flush()
+    conteggio = (
+        db.query(func.count(models.DispensaLike.id_utente))
+        .filter(models.DispensaLike.id_dispensa == disp.id)
         .scalar()
         or 0
     )
-    return LikeResponse(
-        materiale_id=materiale_id,
-        likes_count=likes_count,
-        piaciuto_da_me=piaciuto,
-    )
+    disp.num_like = int(conteggio)
+    db.commit()
+    return LikeResponse(materiale_id=disp.id, num_like=disp.num_like, piaciuto_da_me=piaciuto)
 
 
-@router.post("/materiali/{materiale_id}/consiglia", response_model=ConsigliaResponse)
-def toggle_consiglia_materiale(
+@router.post("/materiali/{materiale_id}/salva", response_model=SalvatoResponse)
+def toggle_salva_materiale(
     materiale_id: int,
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
     docente = _verifica_docente(contesto)
-    materiale = (
-        db.query(models.MaterialeDidattico)
-        .filter(
-            models.MaterialeDidattico.id == materiale_id,
-            models.MaterialeDidattico.is_bozza.is_(False),
-            models.MaterialeDidattico.pubblico.is_(True),
-        )
-        .first()
-    )
-    if materiale is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Risorsa dell'archivio pubblico non trovata.",
-        )
+    disp = db.query(models.Dispensa).filter_by(id=materiale_id).first()
+    if disp is None:
+        raise HTTPException(status_code=404, detail="Materiale non trovato.")
 
-    esistente = (
-        db.query(models.MaterialeConsigliato)
-        .filter(
-            models.MaterialeConsigliato.materiale_id == materiale_id,
-            models.MaterialeConsigliato.docente_id == docente.id,
-        )
+    esiste = (
+        db.query(models.ArchivioPrivatoSalvato)
+        .filter_by(id_docente=docente.id, tipo="dispensa", id_dispensa=disp.id)
         .first()
     )
-    if esistente is not None:
-        db.delete(esistente)
-        consigliato = False
+    if esiste is not None:
+        db.delete(esiste)
+        salvato = False
     else:
         db.add(
-            models.MaterialeConsigliato(
-                materiale_id=materiale_id,
-                docente_id=docente.id,
+            models.ArchivioPrivatoSalvato(
+                id_docente=docente.id,
+                tipo="dispensa",
+                id_dispensa=disp.id,
             )
         )
-        consigliato = True
-
+        salvato = True
     db.commit()
-    return ConsigliaResponse(
-        materiale_id=materiale_id,
-        consigliato_da_me=consigliato,
+    return SalvatoResponse(tipo="dispensa", id_elemento=disp.id, salvato_da_me=salvato)
+
+
+@router.get("/archivio-privato/salvati", response_model=ArchivioSalvatiOut)
+def elenco_archivio_salvati(
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    docente = _verifica_docente(contesto)
+    righe = (
+        db.query(models.ArchivioPrivatoSalvato)
+        .filter_by(id_docente=docente.id)
+        .all()
+    )
+    return ArchivioSalvatiOut(
+        quiz_ids=[r.id_quiz for r in righe if r.tipo == "quiz" and r.id_quiz is not None],
+        dispense_ids=[
+            r.id_dispensa
+            for r in righe
+            if r.tipo == "dispensa" and r.id_dispensa is not None
+        ],
     )

@@ -13,6 +13,13 @@ class IstitutoOut(BaseModel):
     dominio_email: str
 
 
+class ContattoSuggeritoOut(BaseModel):
+    email: str
+    nome: str
+    ruolo: Literal["studente", "docente"]
+    istituto: IstitutoOut
+
+
 class FiglioAssociatoOut(BaseModel):
     id: int
     nome: str
@@ -73,6 +80,12 @@ class TokenFamigliaOut(BaseModel):
     attivo: bool
 
 
+class FamiliareAssociatoOut(BaseModel):
+    id: int
+    nome: str
+    email: str
+
+
 class AttivaTokenRequest(BaseModel):
     codice_token: str
     nome: str
@@ -120,9 +133,26 @@ class CambiaIstitutoRequest(BaseModel):
     istituto_id: int
 
 
-class StudenteClasseOut(BaseModel):
+class IndirizzoOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    id: int
+    nome: str
+    anno: int
+
+
+class ClasseOut(BaseModel):
+    id: int
+    id_istituto: int
+    id_indirizzo: int
+    indirizzo_nome: str
+    nome: str
+    anno: int
+    anno_scolastico: str
+    attivo: bool
+
+
+class StudenteClasseOut(BaseModel):
     id: int
     nome: str
     email: str
@@ -147,8 +177,6 @@ class AggiornaCadenzaRequest(BaseModel):
 
 
 class PreferenzeDsaOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: int
     nome: str
     classe: str

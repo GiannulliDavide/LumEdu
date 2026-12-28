@@ -1,18 +1,21 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
     Column,
+    Date,
     DateTime,
-    Float,
     ForeignKey,
     Integer,
+    Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 
 from .database import Base
 
@@ -21,46 +24,101 @@ def _adesso_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+JSONType = JSON().with_variant(JSONB(), "postgresql")
+
+
 # ===========================================================================
-# TABELLE GIÀ ESISTENTI (9) — Istituti, Utenti e Famiglie
+# 1. STRUTTURA SCOLASTICA: Istituti, Indirizzi, Materie
 # ===========================================================================
 
 
 class Istituto(Base):
-    __tablename__ = "istituti"
+    __tablename__ = "istituto"
 
     id = Column(Integer, primary_key=True, index=True)
     nome = Column(String(200), nullable=False)
     citta = Column(String(100), nullable=False)
-    dominio_email = Column(String(150), unique=True, index=True, nullable=False)
+    dominio_email = Column(String(150), unique=True, nullable=False)
+    creato_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+class Indirizzo(Base):
+    __tablename__ = "indirizzi"
+    __table_args__ = (
+        CheckConstraint("anno BETWEEN 1 AND 5", name="ck_indirizzi_anno"),
+        UniqueConstraint("nome", "anno", name="uq_indirizzi_nome_anno"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    nome = Column(String(150), nullable=False)
+    anno = Column(SmallInteger, nullable=False)
+
+
+class IstitutoIndirizzo(Base):
+    __tablename__ = "istituti_indirizzi"
+
+    id_istituto = Column(
+        Integer,
+        ForeignKey("istituto.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    id_indirizzo = Column(
+        Integer,
+        ForeignKey("indirizzi.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+
+class Materia(Base):
+    __tablename__ = "materie"
+
+    id = Column(Integer, primary_key=True, index=True)
+    codice = Column(String(60), unique=True, nullable=False)
+    nome = Column(String(120), nullable=False)
+    is_linguistica = Column(Boolean, nullable=False, default=False)
+
+
+class MateriaIndirizzo(Base):
+    __tablename__ = "materie_indirizzi"
+
+    id_materia = Column(
+        Integer,
+        ForeignKey("materie.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    id_indirizzo = Column(
+        Integer,
+        ForeignKey("indirizzi.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+
+# ===========================================================================
+# 2. UTENTI, STUDENTI, DOCENTI, CLASSI E STORICO
+# ===========================================================================
 
 
 class Utente(Base):
     __tablename__ = "utenti"
     __table_args__ = (
-        CheckConstraint(
-            "ruolo IN ('studente', 'docente', 'famiglia')",
-            name="ck_utenti_ruolo",
-        ),
+        CheckConstraint("ruolo IN ('studente', 'docente')", name="ck_utenti_ruolo"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     nome = Column(String(150), nullable=False)
-    email = Column(String(255), unique=True, index=True, nullable=False)
+    email = Column(String(255), unique=True, nullable=False)
     password_hash = Column(String(255), nullable=False)
     ruolo = Column(String(20), nullable=False)
-    creato_il = Column(
-        DateTime(timezone=True),
+    id_istituto = Column(
+        Integer,
+        ForeignKey("istituto.id", ondelete="RESTRICT"),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        index=True,
     )
-
-    __mapper_args__ = {
-        "polymorphic_on": ruolo,
-    }
+    creato_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
 
 
-class Studente(Utente):
+class Studente(Base):
     __tablename__ = "studenti"
     __table_args__ = (
         CheckConstraint(
@@ -74,30 +132,21 @@ class Studente(Utente):
         ForeignKey("utenti.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    istituto_id = Column(
+    id_istituto = Column(
         Integer,
-        ForeignKey("istituti.id", ondelete="RESTRICT"),
+        ForeignKey("istituto.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
-    classe = Column(String(20), nullable=False)
     profilo_dsa = Column(Boolean, nullable=False, default=True)
     onboarding_completato = Column(Boolean, nullable=False, default=False)
-    cadenza_riepilogo = Column(
-        String(20),
-        nullable=False,
-        default="settimanale",
-    )
-    risultato_onboarding = Column(JSON, nullable=True)
-    configurazione_dsa = Column(JSON, nullable=True)
-    configurazione_strumenti = Column(JSON, nullable=True)
-
-    __mapper_args__ = {
-        "polymorphic_identity": "studente",
-    }
+    cadenza_riepilogo = Column(String(20), nullable=False, default="settimanale")
+    risultato_onboarding = Column(JSONType, nullable=True)
+    configurazione_dsa = Column(JSONType, nullable=True)
+    configurazione_strumenti = Column(JSONType, nullable=True)
 
 
-class Docente(Utente):
+class Docente(Base):
     __tablename__ = "docenti"
 
     id = Column(
@@ -105,282 +154,262 @@ class Docente(Utente):
         ForeignKey("utenti.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    istituto_principale_id = Column(
+    id_istituto = Column(
         Integer,
-        ForeignKey("istituti.id", ondelete="RESTRICT"),
+        ForeignKey("istituto.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
-
-    __mapper_args__ = {
-        "polymorphic_identity": "docente",
-    }
-
-
-class Famiglia(Utente):
-    __tablename__ = "famiglie"
-
-    id = Column(
-        Integer,
-        ForeignKey("utenti.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-
-    __mapper_args__ = {
-        "polymorphic_identity": "famiglia",
-    }
 
 
 class DocenteIstituto(Base):
     __tablename__ = "docenti_istituti"
     __table_args__ = (
-        UniqueConstraint(
-            "docente_id",
-            "istituto_id",
-            name="uq_docente_istituto",
-        ),
+        UniqueConstraint("id_docente", "id_istituto", name="uq_docente_istituto"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
-    docente_id = Column(
+    id_docente = Column(
         Integer,
         ForeignKey("docenti.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    istituto_id = Column(
+    id_istituto = Column(
         Integer,
-        ForeignKey("istituti.id", ondelete="RESTRICT"),
+        ForeignKey("istituto.id", ondelete="RESTRICT"),
         nullable=False,
-        index=True,
     )
-    email_istituzionale = Column(String(255), unique=True, index=True, nullable=False)
+    email_istituzionale = Column(String(255), unique=True, nullable=False)
 
 
 class DocenteMateria(Base):
-    __tablename__ = "docenti_materie"
+    __tablename__ = "docente_materia"
     __table_args__ = (
         UniqueConstraint(
-            "docente_id",
-            "istituto_id",
-            "materia",
-            name="uq_docente_istituto_materia",
+            "id_docente",
+            "id_materia",
+            "id_istituto",
+            name="uq_docente_materia_istituto",
         ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
-    docente_id = Column(
+    id_docente = Column(
         Integer,
         ForeignKey("docenti.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
-    istituto_id = Column(
+    id_materia = Column(
         Integer,
-        ForeignKey("istituti.id", ondelete="RESTRICT"),
+        ForeignKey("materie.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
-    materia = Column(String(100), nullable=False)
+    id_istituto = Column(
+        Integer,
+        ForeignKey("istituto.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
 
 
-class TokenFamiglia(Base):
-    __tablename__ = "token_famiglia"
+class Classe(Base):
+    __tablename__ = "classe"
     __table_args__ = (
-        CheckConstraint("max_utilizzi >= 1", name="ck_token_max_utilizzi"),
-        CheckConstraint("utilizzi_attuali >= 0", name="ck_token_utilizzi_attuali"),
-    )
-
-    id = Column(Integer, primary_key=True, index=True)
-    codice = Column(String(32), unique=True, index=True, nullable=False)
-    studente_id = Column(
-        Integer,
-        ForeignKey("studenti.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    istituto_id = Column(
-        Integer,
-        ForeignKey("istituti.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    max_utilizzi = Column(Integer, nullable=False, default=2)
-    utilizzi_attuali = Column(Integer, nullable=False, default=0)
-    scadenza = Column(DateTime(timezone=True), nullable=False)
-    attivo = Column(Boolean, nullable=False, default=True)
-    creato_il = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=lambda: datetime.now(timezone.utc),
-    )
-
-
-class FamigliaStudente(Base):
-    __tablename__ = "famiglie_studenti"
-    __table_args__ = (
+        CheckConstraint("anno BETWEEN 1 AND 5", name="ck_classe_anno"),
         UniqueConstraint(
-            "famiglia_id",
-            "studente_id",
-            name="uq_famiglia_studente",
-        ),
-    )
-
-    id = Column(Integer, primary_key=True, index=True)
-    famiglia_id = Column(
-        Integer,
-        ForeignKey("famiglie.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    studente_id = Column(
-        Integer,
-        ForeignKey("studenti.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    istituto_id = Column(
-        Integer,
-        ForeignKey("istituti.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    collegato_il = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=lambda: datetime.now(timezone.utc),
-    )
-
-
-# ===========================================================================
-# NUOVE TABELLE (18) — Didattica, Quiz, Chat, Notifiche e Badge
-# ===========================================================================
-
-
-class Materia(Base):
-    __tablename__ = "materie"
-
-    id = Column(String(60), primary_key=True, index=True)
-    nome = Column(String(100), nullable=False)
-    is_linguistica = Column(Boolean, nullable=False, default=False)
-
-
-class GruppoClasse(Base):
-    __tablename__ = "gruppi_classe"
-    __table_args__ = (
-        UniqueConstraint(
-            "istituto_id",
+            "id_istituto",
+            "id_indirizzo",
             "nome",
-            "materia_id",
-            name="uq_gruppo_istituto_nome_materia",
-        ),
-        CheckConstraint(
-            "soglia_punti_cooperativa >= 1",
-            name="ck_gruppo_soglia_cooperativa",
+            "anno",
+            "anno_scolastico",
+            name="uq_classe_istituto_indirizzo_nome_anno",
         ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
-    istituto_id = Column(
+    id_istituto = Column(
         Integer,
-        ForeignKey("istituti.id", ondelete="RESTRICT"),
+        ForeignKey("istituto.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    id_indirizzo = Column(
+        Integer,
+        ForeignKey("indirizzi.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
     nome = Column(String(20), nullable=False)
-    materia_id = Column(
-        String(60),
-        ForeignKey("materie.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    docente_id = Column(
-        Integer,
-        ForeignKey("docenti.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
-    is_linguistica = Column(Boolean, nullable=True)
-    soglia_punti_cooperativa = Column(Integer, nullable=False, default=300)
+    anno = Column(SmallInteger, nullable=False)
+    anno_scolastico = Column(String(9), nullable=False, default="2026/2027")
+    attivo = Column(Boolean, nullable=False, default=True)
 
 
-class IscrizioneGruppo(Base):
-    __tablename__ = "iscrizioni_gruppo"
-
-    gruppo_id = Column(
-        Integer,
-        ForeignKey("gruppi_classe.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    studente_id = Column(
-        Integer,
-        ForeignKey("studenti.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    iscritto_il = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=_adesso_utc,
-    )
-
-
-class MaterialeDidattico(Base):
-    __tablename__ = "materiali_didattici"
+class StudenteClasse(Base):
+    __tablename__ = "studente_classe"
     __table_args__ = (
-        CheckConstraint(
-            "origine IN ('docente', 'archivio_pubblico')",
-            name="ck_materiale_origine",
-        ),
-        CheckConstraint(
-            "visibilita IN ('tutte_classi_materia', 'singola_classe', 'singolo_studente')",
-            name="ck_materiale_visibilita",
-        ),
-        CheckConstraint(
-            "NOT (is_bozza AND pubblico)",
-            name="ck_materiale_bozza_non_pubblica",
+        UniqueConstraint(
+            "id_studente",
+            "id_classe",
+            "anno_scolastico",
+            name="uq_studente_classe_storico",
         ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
-    istituto_id = Column(
+    id_studente = Column(
         Integer,
-        ForeignKey("istituti.id", ondelete="RESTRICT"),
-        nullable=True,
-        index=True,
-    )
-    autore_id = Column(
-        Integer,
-        ForeignKey("utenti.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
-    materia_id = Column(
-        String(60),
-        ForeignKey("materie.id", ondelete="RESTRICT"),
+        ForeignKey("studenti.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
-    classe_id = Column(String(20), nullable=True)
-    origine = Column(String(30), nullable=False, default="docente")
-    titolo = Column(String(200), nullable=False)
-    contenuto = Column(Text, nullable=False)
-    contenuto_semplificato = Column(Text, nullable=True)
-    parole_chiave = Column(JSON, nullable=True)
-    visibilita = Column(String(30), nullable=False, default="tutte_classi_materia")
-    destinatario_classe = Column(String(20), nullable=True)
-    destinatario_studente_id = Column(
+    id_classe = Column(
         Integer,
-        ForeignKey("studenti.id", ondelete="SET NULL"),
-        nullable=True,
+        ForeignKey("classe.id", ondelete="CASCADE"),
+        nullable=False,
         index=True,
     )
-    pubblico = Column(Boolean, nullable=False, default=False)
-    is_bozza = Column(Boolean, nullable=False, default=False)
-    creato_il = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=_adesso_utc,
+    anno_scolastico = Column(String(9), nullable=False, default="2026/2027")
+    attivo = Column(Boolean, nullable=False, default=True)
+    data_inizio = Column(Date, nullable=False, default=date.today)
+    data_fine = Column(Date, nullable=True)
+
+
+class DocenteClasse(Base):
+    __tablename__ = "docente_classe"
+    __table_args__ = (
+        UniqueConstraint(
+            "id_docente",
+            "id_classe",
+            "id_materia",
+            "anno_scolastico",
+            name="uq_docente_classe_materia",
+        ),
     )
+
+    id = Column(Integer, primary_key=True, index=True)
+    id_docente = Column(
+        Integer,
+        ForeignKey("docenti.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    id_classe = Column(
+        Integer,
+        ForeignKey("classe.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    id_materia = Column(
+        Integer,
+        ForeignKey("materie.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    anno_scolastico = Column(String(9), nullable=False, default="2026/2027")
+    attivo = Column(Boolean, nullable=False, default=True)
+
+
+# ===========================================================================
+# 3. TOKEN ATTIVAZIONE E ACCOUNT FAMIGLIA
+# ===========================================================================
+
+
+class Token(Base):
+    __tablename__ = "token"
+    __table_args__ = (
+        CheckConstraint("char_length(codice) >= 8", name="ck_token_codice_len"),
+        CheckConstraint("numero_utilizzi >= 1", name="ck_token_num_utilizzi"),
+        CheckConstraint("utilizzi_effettuati >= 0", name="ck_token_utilizzi_eff"),
+        CheckConstraint(
+            "utilizzi_effettuati <= numero_utilizzi",
+            name="ck_token_utilizzi_limite",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    codice = Column(String(32), unique=True, nullable=False)
+    id_studente = Column(
+        Integer,
+        ForeignKey("studenti.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    numero_utilizzi = Column(Integer, nullable=False, default=2)
+    utilizzi_effettuati = Column(Integer, nullable=False, default=0)
+    scadenza = Column(DateTime(timezone=True), nullable=False)
+    attivo = Column(Boolean, nullable=False, default=True)
+    creato_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+class Famiglia(Base):
+    __tablename__ = "famiglia"
+
+    id = Column(Integer, primary_key=True, index=True)
+    nome = Column(String(150), nullable=False)
+    email = Column(String(255), unique=True, nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    id_token = Column(
+        Integer,
+        ForeignKey("token.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    creato_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+class StudenteFamiglia(Base):
+    __tablename__ = "studente_famiglia"
+
+    id_studente = Column(
+        Integer,
+        ForeignKey("studenti.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    id_famiglia = Column(
+        Integer,
+        ForeignKey("famiglia.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    id_token = Column(
+        Integer,
+        ForeignKey("token.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    collegato_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+# ===========================================================================
+# 4. PREFERENZE STRUMENTI COMPENSATIVI E SESSIONI
+# ===========================================================================
+
+
+class PreferenzeStrumentiStudente(Base):
+    __tablename__ = "preferenze_strumenti_studente"
+
+    id_studente = Column(
+        Integer,
+        ForeignKey("studenti.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    tema = Column(String(20), nullable=False, default="crema")
+    tipo_font = Column(String(15), nullable=False, default="sans")
+    dimensione_testo = Column(Numeric(4, 1), nullable=False, default=18.0)
+    spaziatura_lettere = Column(Numeric(4, 2), nullable=False, default=0.05)
+    spaziatura_parole = Column(Numeric(4, 2), nullable=False, default=0.12)
+    interlinea = Column(Numeric(3, 2), nullable=False, default=1.60)
+    bordi_alto_contrasto = Column(Boolean, nullable=False, default=False)
+    font_alta_leggibilita = Column(Boolean, nullable=False, default=True)
+    spaziatura_aumentata = Column(Boolean, nullable=False, default=False)
+    sintesi_vocale_attiva = Column(Boolean, nullable=False, default=False)
+    dettatura_vocale_attiva = Column(Boolean, nullable=False, default=False)
+    evidenziazione_riga_attiva = Column(Boolean, nullable=False, default=False)
+    mappa_concettuale_rapida = Column(Boolean, nullable=False, default=False)
+    linea_dei_numeri_attiva = Column(Boolean, nullable=False, default=False)
+    calcolatrice_supporto = Column(Boolean, nullable=False, default=False)
+    tolleranza_ortografica_attiva = Column(Boolean, nullable=False, default=True)
+    modalita_testo_semplificato = Column(Boolean, nullable=False, default=False)
+    sessioni_consecutive_strumenti = Column(Integer, nullable=False, default=0)
+    soglia_notifica_k = Column(Integer, nullable=False, default=3)
+    ultima_notifica_k_inviata = Column(Integer, nullable=False, default=0)
     aggiornato_il = Column(
         DateTime(timezone=True),
         nullable=False,
@@ -389,537 +418,602 @@ class MaterialeDidattico(Base):
     )
 
 
-class MaterialeLike(Base):
-    __tablename__ = "materiali_likes"
-
-    materiale_id = Column(
-        Integer,
-        ForeignKey("materiali_didattici.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    utente_id = Column(
-        Integer,
-        ForeignKey("utenti.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    creato_il = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=_adesso_utc,
-    )
-
-
-class MaterialeConsigliato(Base):
-    __tablename__ = "materiali_consigliati"
-
-    materiale_id = Column(
-        Integer,
-        ForeignKey("materiali_didattici.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    docente_id = Column(
-        Integer,
-        ForeignKey("docenti.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    consigliato_il = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=_adesso_utc,
-    )
-
-
-class DomandaQuiz(Base):
-    __tablename__ = "domande_quiz"
-    __table_args__ = (
-        CheckConstraint(
-            "tipo IN ('chiusa', 'aperta', 'numerica')",
-            name="ck_domanda_tipo",
-        ),
-        CheckConstraint(
-            "sottotipo_chiusa IS NULL OR sottotipo_chiusa IN ('scelta_multipla', 'risposta_breve')",
-            name="ck_domanda_sottotipo_chiusa",
-        ),
-        CheckConstraint(
-            "punti_max >= 1",
-            name="ck_domanda_punti_max",
-        ),
-    )
+class SessioneStrumentiCompensativi(Base):
+    __tablename__ = "sessioni_strumenti_compensativi"
 
     id = Column(Integer, primary_key=True, index=True)
-    materia_id = Column(
-        String(60),
-        ForeignKey("materie.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    autore_id = Column(
-        Integer,
-        ForeignKey("docenti.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
-    tipo = Column(String(20), nullable=False)
-    sottotipo_chiusa = Column(String(25), nullable=True)
-    testo = Column(Text, nullable=False)
-    opzioni = Column(JSON, nullable=True)
-    indice_corretto = Column(Integer, nullable=True)
-    risposta_attesa = Column(Text, nullable=True)
-    valore_numerico = Column(Float, nullable=True)
-    sinonimi_accettati = Column(JSON, nullable=True)
-    punti_max = Column(Integer, nullable=False, default=10)
-    spiegazione = Column(Text, nullable=True)
-    tolleranza_ortografica = Column(Boolean, nullable=False, default=False)
-    materiale_riferimento_id = Column(
-        Integer,
-        ForeignKey("materiali_didattici.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    creata_il = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=_adesso_utc,
-    )
-
-
-class QuizDidattico(Base):
-    __tablename__ = "quiz_didattici"
-    __table_args__ = (
-        CheckConstraint(
-            "soglia_errori_allerta >= 1",
-            name="ck_quiz_soglia_errori",
-        ),
-    )
-
-    id = Column(Integer, primary_key=True, index=True)
-    istituto_id = Column(
-        Integer,
-        ForeignKey("istituti.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    classe_id = Column(String(20), nullable=False, index=True)
-    materia_id = Column(
-        String(60),
-        ForeignKey("materie.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    docente_id = Column(
-        Integer,
-        ForeignKey("docenti.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    is_materia_linguistica = Column(Boolean, nullable=False, default=False)
-    titolo = Column(String(200), nullable=False)
-    argomento = Column(String(200), nullable=True)
-    pubblico = Column(Boolean, nullable=False, default=False)
-    pubblicato = Column(Boolean, nullable=False, default=False)
-    is_compito_in_classe = Column(Boolean, nullable=False, default=False)
-    accumulo_punti_ripetizione = Column(Boolean, nullable=False, default=False)
-    soglia_errori_allerta = Column(Integer, nullable=False, default=3)
-    data_pubblicazione = Column(DateTime(timezone=True), nullable=True)
-    creato_il = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=_adesso_utc,
-    )
-
-
-class QuizDomanda(Base):
-    __tablename__ = "quiz_domande"
-    __table_args__ = (
-        UniqueConstraint("quiz_id", "ordine", name="uq_quiz_domande_ordine"),
-        CheckConstraint("ordine >= 1", name="ck_quiz_domande_ordine"),
-    )
-
-    quiz_id = Column(
-        Integer,
-        ForeignKey("quiz_didattici.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    domanda_id = Column(
-        Integer,
-        ForeignKey("domande_quiz.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    ordine = Column(Integer, nullable=False)
-
-
-class OverrideDsaQuiz(Base):
-    __tablename__ = "override_dsa_quiz"
-
-    studente_id = Column(
-        Integer,
-        ForeignKey("studenti.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    quiz_id = Column(
-        Integer,
-        ForeignKey("quiz_didattici.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    override_json = Column(JSON, nullable=False)
-    aggiornato_il = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=_adesso_utc,
-        onupdate=_adesso_utc,
-    )
-
-
-class TentativoQuiz(Base):
-    __tablename__ = "tentativi_quiz"
-    __table_args__ = (
-        UniqueConstraint(
-            "quiz_id",
-            "studente_id",
-            "numero_tentativo",
-            name="uq_tentativo_quiz_studente_numero",
-        ),
-        CheckConstraint(
-            "numero_tentativo >= 1",
-            name="ck_tentativo_numero",
-        ),
-        CheckConstraint(
-            "stato IN ('inviato_in_attesa', 'revisionato_docente')",
-            name="ck_tentativo_stato",
-        ),
-    )
-
-    id = Column(Integer, primary_key=True, index=True)
-    quiz_id = Column(
-        Integer,
-        ForeignKey("quiz_didattici.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    studente_id = Column(
+    id_studente = Column(
         Integer,
         ForeignKey("studenti.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
-    classe_id = Column(String(20), nullable=False)
-    materia_id = Column(
-        String(60),
-        ForeignKey("materie.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    numero_tentativo = Column(Integer, nullable=False)
-    is_ripasso = Column(Boolean, nullable=False, default=False)
-    conteggia_nel_percorso = Column(Boolean, nullable=False, default=True)
-    inviato_al_docente = Column(Boolean, nullable=False, default=True)
-    stato = Column(String(30), nullable=False, default="inviato_in_attesa")
-    punteggio_auto_chiuse = Column(Float, nullable=False, default=0.0)
-    punteggio_docente_totale = Column(Float, nullable=True)
-    punteggio_massimo_totale = Column(Float, nullable=False)
-    punti_assegnati = Column(Float, nullable=False, default=0.0)
-    override_dsa_usati = Column(JSON, nullable=True)
-    data_invio = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=_adesso_utc,
-    )
-    data_revisione_docente = Column(DateTime(timezone=True), nullable=True)
-    docente_revisore_id = Column(
+    id_materia = Column(
         Integer,
-        ForeignKey("docenti.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-
-
-class RispostaQuiz(Base):
-    __tablename__ = "risposte_quiz"
-    __table_args__ = (
-        UniqueConstraint(
-            "tentativo_id",
-            "domanda_id",
-            name="uq_risposta_tentativo_domanda",
-        ),
-        CheckConstraint(
-            "tipo IN ('chiusa', 'aperta', 'numerica')",
-            name="ck_risposta_tipo",
-        ),
-        CheckConstraint(
-            "esito_automatico IN ('esatta', 'esatta_con_avviso', 'errata', 'in_attesa_docente')",
-            name="ck_risposta_esito_auto",
-        ),
-        CheckConstraint(
-            "stato_valutazione IN ('provvisoria_automatica', 'in_attesa_docente', 'confermata_docente', 'revisionata_docente')",
-            name="ck_risposta_stato_valutazione",
-        ),
-        CheckConstraint(
-            "tipo_errore_ortografico IS NULL OR tipo_errore_ortografico IN ('omissione_doppia', 'inversione_adiacente', 'grafema_omofono', 'combinazione_minore')",
-            name="ck_risposta_tipo_errore_ortografico",
-        ),
-    )
-
-    id = Column(Integer, primary_key=True, index=True)
-    tentativo_id = Column(
-        Integer,
-        ForeignKey("tentativi_quiz.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    domanda_id = Column(
-        Integer,
-        ForeignKey("domande_quiz.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    tipo = Column(String(20), nullable=False)
-    indice_selezionato = Column(Integer, nullable=True)
-    testo_risposta = Column(Text, nullable=True)
-    usata_dettatura = Column(Boolean, nullable=False, default=False)
-    esito_automatico = Column(String(30), nullable=False)
-    stato_valutazione = Column(String(30), nullable=False)
-    punteggio_max = Column(Float, nullable=False)
-    punteggio_automatico = Column(Float, nullable=True)
-    punteggio_finale = Column(Float, nullable=True)
-    tipo_errore_ortografico = Column(String(30), nullable=True)
-    avviso_ortografico = Column(Text, nullable=True)
-    grafia_corretta_suggerita = Column(Text, nullable=True)
-    feedback_docente = Column(Text, nullable=True)
-    spiegazione_sbloccata = Column(Boolean, nullable=False, default=False)
-
-
-class TracciamentoErroriEsercizio(Base):
-    __tablename__ = "tracciamento_errori_esercizio"
-    __table_args__ = (
-        CheckConstraint(
-            "errori_consecutivi >= 0",
-            name="ck_errori_consecutivi_non_neg",
-        ),
-    )
-
-    studente_id = Column(
-        Integer,
-        ForeignKey("studenti.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    quiz_id = Column(
-        Integer,
-        ForeignKey("quiz_didattici.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    domanda_id = Column(
-        Integer,
-        ForeignKey("domande_quiz.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    errori_consecutivi = Column(Integer, nullable=False, default=0)
-    notifica_inviata_per_serie = Column(Boolean, nullable=False, default=False)
-    ultimo_errore_at = Column(DateTime(timezone=True), nullable=True)
-
-
-class StanzaChat(Base):
-    __tablename__ = "stanze_chat"
-    __table_args__ = (
-        UniqueConstraint(
-            "istituto_id",
-            "classe_id",
-            "materia_id",
-            name="uq_stanza_istituto_classe_materia",
-        ),
-    )
-
-    id = Column(Integer, primary_key=True, index=True)
-    istituto_id = Column(
-        Integer,
-        ForeignKey("istituti.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    gruppo_id = Column(
-        Integer,
-        ForeignKey("gruppi_classe.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
-    classe_id = Column(String(20), nullable=False)
-    materia_id = Column(
-        String(60),
-        ForeignKey("materie.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    docente_id = Column(
-        Integer,
-        ForeignKey("docenti.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
-    nome_stanza = Column(String(150), nullable=False)
-    creata_il = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=_adesso_utc,
-    )
-
-
-class MessaggioChat(Base):
-    __tablename__ = "messaggi_chat"
-    __table_args__ = (
-        CheckConstraint(
-            "tipo_canale IN ('classe', 'privato')",
-            name="ck_messaggio_tipo_canale",
-        ),
-        CheckConstraint(
-            "(tipo_canale = 'classe' AND destinatario_id IS NULL) OR "
-            "(tipo_canale = 'privato' AND destinatario_id IS NOT NULL)",
-            name="ck_messaggio_destinatario_coerente",
-        ),
-    )
-
-    id = Column(Integer, primary_key=True, index=True)
-    stanza_id = Column(
-        Integer,
-        ForeignKey("stanze_chat.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    tipo_canale = Column(String(15), nullable=False)
-    mittente_id = Column(
-        Integer,
-        ForeignKey("utenti.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    destinatario_id = Column(
-        Integer,
-        ForeignKey("utenti.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
-    testo = Column(Text, nullable=False)
-    creato_il = Column(
-        DateTime(timezone=True),
-        nullable=False,
-        default=_adesso_utc,
-    )
-
-
-class NotificaDidattica(Base):
-    __tablename__ = "notifiche_didattiche"
-    __table_args__ = (
-        CheckConstraint(
-            "tipo IN ('allerta_errori', 'consegna_quiz', 'revisione_quiz', 'nuovo_materiale', 'traguardo_raggiunto', 'suggerimento_ripasso', 'comunicazione')",
-            name="ck_notifica_tipo",
-        ),
-        CheckConstraint(
-            "destinatario_ruolo IN ('docente', 'studente', 'famiglia', 'tutti')",
-            name="ck_notifica_destinatario_ruolo",
-        ),
-    )
-
-    id = Column(Integer, primary_key=True, index=True)
-    tipo = Column(String(30), nullable=False)
-    destinatario_ruolo = Column(String(20), nullable=False)
-    istituto_id = Column(
-        Integer,
-        ForeignKey("istituti.id", ondelete="RESTRICT"),
-        nullable=True,
-        index=True,
-    )
-    docente_id = Column(
-        Integer,
-        ForeignKey("docenti.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
-    studente_id = Column(
-        Integer,
-        ForeignKey("studenti.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
-    classe_id = Column(String(20), nullable=True)
-    materia_id = Column(
-        String(60),
         ForeignKey("materie.id", ondelete="SET NULL"),
         nullable=True,
     )
-    quiz_id = Column(
+    strumenti_usati = Column(JSONType, nullable=False, default=list)
+    sessione_consecutiva_num = Column(Integer, nullable=False)
+    creata_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+# ===========================================================================
+# 5. COMUNICAZIONI SCUOLA-FAMIGLIA E NOTIFICHE
+# ===========================================================================
+
+
+class Comunicazione(Base):
+    __tablename__ = "comunicazione"
+
+    id = Column(Integer, primary_key=True, index=True)
+    id_docente = Column(
         Integer,
-        ForeignKey("quiz_didattici.id", ondelete="SET NULL"),
+        ForeignKey("docenti.id", ondelete="SET NULL"),
         nullable=True,
+        index=True,
     )
-    domanda_id = Column(
+    id_materia = Column(
         Integer,
-        ForeignKey("domande_quiz.id", ondelete="SET NULL"),
+        ForeignKey("materie.id", ondelete="SET NULL"),
         nullable=True,
+        index=True,
     )
-    numero_domanda = Column(Integer, nullable=True)
-    titolo = Column(String(200), nullable=False)
-    messaggio = Column(Text, nullable=False)
+    id_studente = Column(
+        Integer,
+        ForeignKey("studenti.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    id_famiglia = Column(
+        Integer,
+        ForeignKey("famiglia.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    tipo = Column(String(40), nullable=False, default="comunicazione")
+    titolo = Column(String(200), nullable=True)
+    testo = Column(Text, nullable=False)
+    orario = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
     letta = Column(Boolean, nullable=False, default=False)
     presa_visione_at = Column(DateTime(timezone=True), nullable=True)
-    creata_il = Column(
+
+
+# ===========================================================================
+# 6. GRUPPI DIDATTICI, OBIETTIVI, CONVERSAZIONI E MESSAGGI
+# ===========================================================================
+
+
+class Gruppo(Base):
+    __tablename__ = "gruppo"
+
+    id = Column(Integer, primary_key=True, index=True)
+    id_istituto = Column(
+        Integer,
+        ForeignKey("istituto.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    id_classe = Column(
+        Integer,
+        ForeignKey("classe.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    id_docente = Column(
+        Integer,
+        ForeignKey("docenti.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    id_materia = Column(
+        Integer,
+        ForeignKey("materie.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    nome = Column(String(100), nullable=False)
+    descrizione = Column(Text, nullable=True)
+    is_privato = Column(Boolean, nullable=False, default=False, index=True)
+    creato_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+class Obbiettivo(Base):
+    __tablename__ = "obbiettivo"
+
+    id = Column(Integer, primary_key=True, index=True)
+    id_gruppo = Column(
+        Integer,
+        ForeignKey("gruppo.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    nome = Column(String(200), nullable=False)
+    soglia_punti = Column(Integer, nullable=False, default=200)
+    raggiunto = Column(Boolean, nullable=False, default=False)
+    raggiunto_at = Column(DateTime(timezone=True), nullable=True)
+    creato_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+class GruppoStudente(Base):
+    __tablename__ = "gruppo_studente"
+
+    id_gruppo = Column(
+        Integer,
+        ForeignKey("gruppo.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    id_studente = Column(
+        Integer,
+        ForeignKey("studenti.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    iscritto_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+class Conversazione(Base):
+    __tablename__ = "conversazione"
+
+    id = Column(Integer, primary_key=True, index=True)
+    id_gruppo = Column(
+        Integer,
+        ForeignKey("gruppo.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    tipo = Column(String(15), nullable=False, default="gruppo")
+    testo = Column(Text, nullable=True)
+    id_docente = Column(
+        Integer,
+        ForeignKey("docenti.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    id_studente = Column(
+        Integer,
+        ForeignKey("studenti.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    creata_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+class Messaggio(Base):
+    __tablename__ = "messaggio"
+
+    id = Column(Integer, primary_key=True, index=True)
+    testo = Column(Text, nullable=False)
+    id_utente = Column(
+        Integer,
+        ForeignKey("utenti.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    id_conversazione = Column(
+        Integer,
+        ForeignKey("conversazione.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    orario = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+# ===========================================================================
+# 7. QUIZ, DOMANDE, DISPENSE, LIKE E ARCHIVIO PRIVATO
+# ===========================================================================
+
+
+class Quiz(Base):
+    __tablename__ = "quiz"
+
+    id = Column(Integer, primary_key=True, index=True)
+    id_docente = Column(
+        Integer,
+        ForeignKey("docenti.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    id_materia = Column(
+        Integer,
+        ForeignKey("materie.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    titolo = Column(String(200), nullable=False)
+    argomento = Column(String(200), nullable=True)
+    is_compito_in_classe = Column(Boolean, nullable=False, default=False)
+    is_pubblico = Column(Boolean, nullable=False, default=False)
+    is_bozza = Column(Boolean, nullable=False, default=True)
+    accumulo_punti_ripetizione = Column(Boolean, nullable=False, default=False)
+    soglia_errori_allerta = Column(Integer, nullable=False, default=3)
+    num_like = Column(Integer, nullable=False, default=0)
+    creato_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+    aggiornato_il = Column(
         DateTime(timezone=True),
         nullable=False,
         default=_adesso_utc,
+        onupdate=_adesso_utc,
     )
 
 
-class BadgeTraguardo(Base):
-    __tablename__ = "badge_traguardo"
+class Domanda(Base):
+    __tablename__ = "domande"
+
+    id = Column(Integer, primary_key=True, index=True)
+    tipo = Column(String(25), nullable=False)
+    id_quiz = Column(
+        Integer,
+        ForeignKey("quiz.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    ordine = Column(Integer, nullable=False, default=1)
+    domanda = Column(Text, nullable=False)
+    soluzione = Column(Text, nullable=True)
+    opzioni = Column(JSONType, nullable=True)
+    punti_max = Column(Numeric(6, 2), nullable=False, default=10.00)
+    spiegazione = Column(Text, nullable=True)
+    tolleranza_ortografica = Column(Boolean, nullable=False, default=False)
+
+
+class Dispensa(Base):
+    __tablename__ = "dispense"
+
+    id = Column(Integer, primary_key=True, index=True)
+    id_docente = Column(
+        Integer,
+        ForeignKey("docenti.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    id_materia = Column(
+        Integer,
+        ForeignKey("materie.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    titolo = Column(String(200), nullable=False)
+    contenuto = Column(Text, nullable=False)
+    contenuto_semplificato = Column(Text, nullable=True)
+    parole_chiave = Column(JSONType, nullable=False, default=list)
+    is_pubblico = Column(Boolean, nullable=False, default=False)
+    is_bozza = Column(Boolean, nullable=False, default=True)
+    num_like = Column(Integer, nullable=False, default=0)
+    creato_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+    aggiornato_il = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_adesso_utc,
+        onupdate=_adesso_utc,
+    )
+
+
+class QuizLike(Base):
+    __tablename__ = "quiz_like"
+
+    id_quiz = Column(
+        Integer,
+        ForeignKey("quiz.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    id_utente = Column(
+        Integer,
+        ForeignKey("utenti.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    creato_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+class DispensaLike(Base):
+    __tablename__ = "dispensa_like"
+
+    id_dispensa = Column(
+        Integer,
+        ForeignKey("dispense.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    id_utente = Column(
+        Integer,
+        ForeignKey("utenti.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    creato_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+class ArchivioPrivatoSalvato(Base):
+    __tablename__ = "archivio_privato_salvati"
+
+    id = Column(Integer, primary_key=True, index=True)
+    id_docente = Column(
+        Integer,
+        ForeignKey("docenti.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    tipo = Column(String(15), nullable=False)
+    id_quiz = Column(
+        Integer,
+        ForeignKey("quiz.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    id_dispensa = Column(
+        Integer,
+        ForeignKey("dispense.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    salvato_il = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+# ===========================================================================
+# 8. INVIO QUIZ, MATERIALI, TENTATIVI, OVERRIDE E ERRORI
+# ===========================================================================
+
+
+class InvioQuiz(Base):
+    __tablename__ = "invio_quiz"
     __table_args__ = (
-        CheckConstraint(
-            "ambito IN ('individuale', 'cooperativo')",
-            name="ck_badge_ambito",
-        ),
-        CheckConstraint(
-            "regola_tipo IN ('punti_totali', 'punti_materia', 'quiz_completati')",
-            name="ck_badge_regola_tipo",
-        ),
-        CheckConstraint(
-            "soglia_punti >= 1",
-            name="ck_badge_soglia_punti",
+        UniqueConstraint("id_quiz", "id_gruppo", name="uq_invio_quiz_gruppo"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    id_quiz = Column(
+        Integer,
+        ForeignKey("quiz.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    id_gruppo = Column(
+        Integer,
+        ForeignKey("gruppo.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    orario_invio = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+class QuizGruppoStudente(Base):
+    __tablename__ = "quiz_gruppo_studente"
+
+    id = Column(Integer, primary_key=True, index=True)
+    id_studente = Column(
+        Integer,
+        ForeignKey("studenti.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    id_gruppo = Column(
+        Integer,
+        ForeignKey("gruppo.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    id_quiz = Column(
+        Integer,
+        ForeignKey("quiz.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    orario_invio = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+    risposte = Column(JSONType, nullable=False, default=dict)
+    punteggio = Column(Numeric(7, 2), nullable=True)
+    punteggio_provvisorio = Column(Numeric(7, 2), nullable=True)
+    punteggio_massimo = Column(Numeric(7, 2), nullable=True)
+    punti_xp_assegnati = Column(Numeric(7, 2), nullable=False, default=0)
+    num_tentativi = Column(Integer, nullable=False, default=0)
+    stato = Column(String(25), nullable=False, default="assegnato")
+    is_consigliato = Column(Boolean, nullable=False, default=False)
+    ultimo_tentativo_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class TentativoQuizStudente(Base):
+    __tablename__ = "tentativi_quiz_studente"
+    __table_args__ = (
+        UniqueConstraint(
+            "id_quiz_gruppo_studente",
+            "numero_tentativo",
+            name="uq_tentativo_qgs_numero",
         ),
     )
 
-    id = Column(String(60), primary_key=True, index=True)
+    id = Column(Integer, primary_key=True, index=True)
+    id_quiz_gruppo_studente = Column(
+        Integer,
+        ForeignKey("quiz_gruppo_studente.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    id_studente = Column(
+        Integer,
+        ForeignKey("studenti.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    id_quiz = Column(
+        Integer,
+        ForeignKey("quiz.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    numero_tentativo = Column(Integer, nullable=False)
+    risposte = Column(JSONType, nullable=False, default=dict)
+    avvisi_ortografici = Column(JSONType, nullable=False, default=list)
+    punteggio_auto = Column(Numeric(7, 2), nullable=True)
+    punteggio_finale = Column(Numeric(7, 2), nullable=True)
+    punteggio_massimo = Column(Numeric(7, 2), nullable=False, default=0)
+    punti_xp = Column(Numeric(7, 2), nullable=False, default=0)
+    conteggia_nel_percorso = Column(Boolean, nullable=False, default=True)
+    stato = Column(String(25), nullable=False, default="in_attesa_docente")
+    data_invio = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+    data_revisione_docente = Column(DateTime(timezone=True), nullable=True)
+    id_docente_revisore = Column(
+        Integer,
+        ForeignKey("docenti.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+
+class OverrideStrumentiQuiz(Base):
+    __tablename__ = "override_strumenti_quiz"
+
+    id_studente = Column(
+        Integer,
+        ForeignKey("studenti.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    id_quiz = Column(
+        Integer,
+        ForeignKey("quiz.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    override_json = Column(JSONType, nullable=False, default=dict)
+    aggiornato_il = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_adesso_utc,
+        onupdate=_adesso_utc,
+    )
+
+
+class MaterialeGruppo(Base):
+    __tablename__ = "materiale_gruppo"
+    __table_args__ = (
+        UniqueConstraint("id_gruppo", "id_materiale", name="uq_materiale_gruppo"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    id_gruppo = Column(
+        Integer,
+        ForeignKey("gruppo.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    id_materiale = Column(
+        Integer,
+        ForeignKey("dispense.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    is_consigliato = Column(Boolean, nullable=False, default=False)
+    orario_invio = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+class MaterialeStudente(Base):
+    __tablename__ = "materiale_studente"
+    __table_args__ = (
+        UniqueConstraint(
+            "id_studente",
+            "id_materiale",
+            name="uq_materiale_studente",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    id_studente = Column(
+        Integer,
+        ForeignKey("studenti.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    id_materiale = Column(
+        Integer,
+        ForeignKey("dispense.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    id_docente = Column(
+        Integer,
+        ForeignKey("docenti.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    is_consigliato = Column(Boolean, nullable=False, default=False)
+    orario_invio = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)
+
+
+class TracciamentoErroriDomanda(Base):
+    __tablename__ = "tracciamento_errori_domanda"
+
+    id_studente = Column(
+        Integer,
+        ForeignKey("studenti.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    id_quiz = Column(
+        Integer,
+        ForeignKey("quiz.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    id_domanda = Column(
+        Integer,
+        ForeignKey("domande.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    errori_consecutivi = Column(Integer, nullable=False, default=0)
+    notifica_inviata = Column(Boolean, nullable=False, default=False)
+    ultimo_errore_at = Column(DateTime(timezone=True), nullable=True)
+
+
+# ===========================================================================
+# 9. PUNTEGGI PER MATERIA E BADGE
+# ===========================================================================
+
+
+class PunteggioStudenteMateria(Base):
+    __tablename__ = "punteggio_studente_materia"
+
+    id_studente = Column(
+        Integer,
+        ForeignKey("studenti.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    id_materia = Column(
+        Integer,
+        ForeignKey("materie.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    punteggio_totale = Column(Numeric(9, 2), nullable=False, default=0)
+    quiz_completati = Column(Integer, nullable=False, default=0)
+    punteggio_periodo_corrente = Column(Numeric(9, 2), nullable=False, default=0)
+    punteggio_periodo_precedente = Column(Numeric(9, 2), nullable=False, default=0)
+    aggiornato_il = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_adesso_utc,
+        onupdate=_adesso_utc,
+    )
+
+
+class Badge(Base):
+    __tablename__ = "badge"
+
+    id = Column(Integer, primary_key=True, index=True)
+    codice = Column(String(60), unique=True, nullable=False)
     titolo = Column(String(120), nullable=False)
     descrizione = Column(Text, nullable=False)
     icona = Column(String(50), nullable=False)
     ambito = Column(String(20), nullable=False)
     regola_tipo = Column(String(30), nullable=False)
     soglia_punti = Column(Integer, nullable=False)
-    materia_id = Column(
-        String(60),
+    id_materia = Column(
+        Integer,
         ForeignKey("materie.id", ondelete="SET NULL"),
         nullable=True,
     )
 
 
-class BadgeSbloccato(Base):
-    __tablename__ = "badge_sbloccati"
+class BadgeStudente(Base):
+    __tablename__ = "badge_studente"
 
     id = Column(Integer, primary_key=True, index=True)
-    badge_id = Column(
-        String(60),
-        ForeignKey("badge_traguardo.id", ondelete="CASCADE"),
+    id_badge = Column(
+        Integer,
+        ForeignKey("badge.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    studente_id = Column(
+    id_studente = Column(
         Integer,
         ForeignKey("studenti.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
-    istituto_id = Column(
-        Integer,
-        ForeignKey("istituti.id", ondelete="RESTRICT"),
-        nullable=True,
-        index=True,
-    )
-    classe_id = Column(String(20), nullable=True)
-    sbloccato_at = Column(
-        DateTime(timezone=True),
         nullable=False,
-        default=_adesso_utc,
+        index=True,
     )
+    id_gruppo = Column(
+        Integer,
+        ForeignKey("gruppo.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    id_obbiettivo = Column(
+        Integer,
+        ForeignKey("obbiettivo.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    sbloccato_at = Column(DateTime(timezone=True), nullable=False, default=_adesso_utc)

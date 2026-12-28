@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -12,11 +13,6 @@ from ..services.ai_service import (
 from .auth import ContestoAutenticato, ottieni_contesto_corrente
 
 router = APIRouter(prefix="/ai", tags=["Supporto AI (Semplificazione e Bozze Quiz)"])
-
-
-# ---------------------------------------------------------------------------
-# Schemi di richiesta e risposta
-# ---------------------------------------------------------------------------
 
 
 class SemplificaTestoRequest(BaseModel):
@@ -35,11 +31,10 @@ class SemplificaTestoResponse(BaseModel):
 
 class GeneraQuizAIRequest(BaseModel):
     materiale_id: int | None = None
-    materia_id: str | None = None
+    materia_id: str | int | None = None
     titolo: str | None = Field(default=None, max_length=200)
     contenuto: str | None = None
     num_domande: int = Field(default=3, ge=1, le=10)
-    salva_in_banca: bool = False
 
 
 class BozzaDomandaAIOut(BaseModel):
@@ -56,44 +51,30 @@ class BozzaDomandaAIOut(BaseModel):
 
 
 class GeneraQuizAIResponse(BaseModel):
-    materia_id: str
+    materia_id: int
     materiale_id: int | None
     num_parole: int
     modalita_ai: str
     tempo_elaborazione_ms: int
     bozze_domande: list[BozzaDomandaAIOut]
-    domande_salvate_ids: list[int] = []
-
-
-# ---------------------------------------------------------------------------
-# Helper interni
-# ---------------------------------------------------------------------------
 
 
 def _verifica_docente(contesto: ContestoAutenticato) -> models.Docente:
-    if not isinstance(contesto.utente, models.Docente):
+    if contesto.ruolo != "docente" or contesto.docente is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Funzione riservata agli account docente.",
         )
-    if contesto.istituto_attivo_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Nessun istituto attivo selezionato.",
-        )
-    return contesto.utente
+    return contesto.docente
 
 
 def _valida_limite_parole(testo: str) -> None:
     parole = len(testo.strip().split())
     if parole == 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Il testo fornito è vuoto.",
-        )
+        raise HTTPException(status_code=400, detail="Il testo fornito è vuoto.")
     if parole > MAX_PAROLE_AI:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=400,
             detail=(
                 f"Il testo contiene {parole} parole e supera il limite di "
                 f"{MAX_PAROLE_AI} parole previsto per l'elaborazione automatica."
@@ -101,45 +82,46 @@ def _valida_limite_parole(testo: str) -> None:
         )
 
 
-def _carica_materiale_accessibile(
+def _carica_dispensa_accessibile(
     db: Session,
     materiale_id: int,
     docente: models.Docente,
-    istituto_attivo_id: int,
     richiedi_proprieta: bool = False,
-) -> models.MaterialeDidattico:
-    materiale = (
-        db.query(models.MaterialeDidattico)
-        .filter(models.MaterialeDidattico.id == materiale_id)
-        .first()
-    )
-    if materiale is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Materiale non trovato.",
-        )
+) -> models.Dispensa:
+    disp = db.query(models.Dispensa).filter_by(id=materiale_id).first()
+    if disp is None:
+        raise HTTPException(status_code=404, detail="Materiale non trovato.")
 
-    e_proprietario = (
-        materiale.origine == "docente"
-        and materiale.autore_id == docente.id
-        and materiale.istituto_id == istituto_attivo_id
-    )
+    e_proprietario = disp.id_docente == docente.id
     if richiedi_proprieta and not e_proprietario:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
+            status_code=403,
             detail="Puoi salvare la versione semplificata solo nei tuoi materiali.",
         )
-    if not e_proprietario and not (materiale.pubblico and not materiale.is_bozza):
+    if not e_proprietario and not (disp.is_pubblico and not disp.is_bozza):
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
+            status_code=403,
             detail="Non hai accesso a questo materiale.",
         )
-    return materiale
+    return disp
 
 
-# ---------------------------------------------------------------------------
-# Endpoints
-# ---------------------------------------------------------------------------
+def _risolvi_materia(db: Session, valore: str | int | None) -> models.Materia | None:
+    if valore is None:
+        return None
+    if isinstance(valore, int):
+        return db.query(models.Materia).filter_by(id=valore).first()
+    testo = str(valore).strip()
+    if testo.isdigit():
+        return db.query(models.Materia).filter_by(id=int(testo)).first()
+    return (
+        db.query(models.Materia)
+        .filter(
+            (func.lower(models.Materia.codice) == testo.lower())
+            | (func.lower(models.Materia.nome) == testo.lower())
+        )
+        .first()
+    )
 
 
 @router.post("/semplifica-testo", response_model=SemplificaTestoResponse)
@@ -168,27 +150,23 @@ def semplifica_testo_libero(
 )
 def semplifica_materiale(
     materiale_id: int,
-    salva: bool = Query(
-        default=True,
-        description="Se true salva contenuto_semplificato e parole_chiave nel materiale",
-    ),
+    salva: bool = Query(default=True),
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
     docente = _verifica_docente(contesto)
-    materiale = _carica_materiale_accessibile(
+    disp = _carica_dispensa_accessibile(
         db=db,
         materiale_id=materiale_id,
         docente=docente,
-        istituto_attivo_id=contesto.istituto_attivo_id,
         richiedi_proprieta=salva,
     )
-    _valida_limite_parole(materiale.contenuto)
+    _valida_limite_parole(disp.contenuto)
 
-    ris = semplifica_testo(materiale.contenuto)
+    ris = semplifica_testo(disp.contenuto)
     if salva:
-        materiale.contenuto_semplificato = ris.contenuto_semplificato
-        materiale.parole_chiave = ris.parole_chiave
+        disp.contenuto_semplificato = ris.contenuto_semplificato
+        disp.parole_chiave = ris.parole_chiave
         db.commit()
 
     return SemplificaTestoResponse(
@@ -197,7 +175,7 @@ def semplifica_materiale(
         num_parole=ris.num_parole,
         modalita_ai=ris.modalita_ai,
         tempo_elaborazione_ms=ris.tempo_elaborazione_ms,
-        materiale_id=materiale.id,
+        materiale_id=disp.id,
         salvato_nel_materiale=salva,
     )
 
@@ -209,80 +187,51 @@ def genera_quiz_assistito(
     db: Session = Depends(get_db),
 ):
     docente = _verifica_docente(contesto)
-    materiale: models.MaterialeDidattico | None = None
+    disp: models.Dispensa | None = None
 
     if dati.materiale_id is not None:
-        materiale = _carica_materiale_accessibile(
+        disp = _carica_dispensa_accessibile(
             db=db,
             materiale_id=dati.materiale_id,
             docente=docente,
-            istituto_attivo_id=contesto.istituto_attivo_id,
             richiedi_proprieta=False,
         )
 
-    materia_id = dati.materia_id or (materiale.materia_id if materiale else None)
+    materia = _risolvi_materia(db, dati.materia_id) if dati.materia_id is not None else None
+    if materia is None and disp is not None:
+        materia = db.query(models.Materia).filter_by(id=disp.id_materia).first()
+
     titolo = (
         dati.titolo.strip()
         if dati.titolo and dati.titolo.strip()
-        else (materiale.titolo if materiale else "Materiale didattico")
+        else (disp.titolo if disp else "Materiale didattico")
     )
     contenuto = (
         dati.contenuto.strip()
         if dati.contenuto and dati.contenuto.strip()
-        else (materiale.contenuto if materiale else "")
+        else (disp.contenuto if disp else "")
     )
 
-    if not materia_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Indica materiale_id oppure materia_id.",
-        )
+    if materia is None:
+        raise HTTPException(status_code=400, detail="Indica materiale_id oppure materia_id valida.")
     if not contenuto:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=400,
             detail="Indica materiale_id oppure un contenuto testuale da elaborare.",
         )
-
-    materia = db.query(models.Materia).filter_by(id=materia_id).first()
-    if materia is None:
-        raise HTTPException(status_code=404, detail="Materia non trovata.")
 
     _valida_limite_parole(contenuto)
 
     ris = genera_bozze_quiz(
         titolo=titolo,
         contenuto=contenuto,
-        is_materia_linguistica=materia.is_linguistica,
+        is_materia_linguistica=bool(materia.is_linguistica),
         num_domande=dati.num_domande,
     )
 
-    salvate_ids: list[int] = []
-    if dati.salva_in_banca:
-        for b in ris.bozze_domande:
-            domanda = models.DomandaQuiz(
-                materia_id=materia.id,
-                autore_id=docente.id,
-                tipo=b.tipo,
-                sottotipo_chiusa=b.sottotipo_chiusa,
-                testo=b.testo,
-                opzioni=b.opzioni,
-                indice_corretto=b.indice_corretto,
-                risposta_attesa=b.risposta_attesa,
-                valore_numerico=b.valore_numerico,
-                sinonimi_accettati=[],
-                punti_max=b.punti_max,
-                spiegazione=b.spiegazione,
-                tolleranza_ortografica=b.tolleranza_ortografica,
-                materiale_riferimento_id=materiale.id if materiale else None,
-            )
-            db.add(domanda)
-            db.flush()
-            salvate_ids.append(domanda.id)
-        db.commit()
-
     return GeneraQuizAIResponse(
         materia_id=materia.id,
-        materiale_id=materiale.id if materiale else None,
+        materiale_id=disp.id if disp else None,
         num_parole=ris.num_parole,
         modalita_ai=ris.modalita_ai,
         tempo_elaborazione_ms=ris.tempo_elaborazione_ms,
@@ -301,5 +250,4 @@ def genera_quiz_assistito(
             )
             for b in ris.bozze_domande
         ],
-        domande_salvate_ids=salvate_ids,
     )

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ISTITUTI_REGISTRATI, useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
+import { ottieniIstitutoPerId } from '../../services/istitutiService';
 import { generaMateriaId, useDidattica } from '../../context/DidatticaContext';
 import type { CadenzaRiepilogo } from '../../types/models';
 
@@ -41,7 +42,7 @@ export function FamigliaAndamentoView() {
 
   const istitutoId = figlioAttivo.istitutoId;
   const istitutoStudente =
-    ISTITUTI_REGISTRATI.find((i) => i.id === istitutoId) ?? istitutoAttivo;
+    ottieniIstitutoPerId(istitutoId) ?? istitutoAttivo;
 
   const vociMaterie = ottieniMaterieStudente({
     istitutoId,

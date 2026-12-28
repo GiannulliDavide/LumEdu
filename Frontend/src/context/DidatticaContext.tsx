@@ -31,6 +31,18 @@ import {
   generaIdStudenteDaEmail,
   trovaContattoStudentePerNome,
 } from '../services/istitutiService';
+import { useAuth } from './AuthContext';
+import { didatticaApi } from '../services/didatticaApi';
+import type { ConversazioneApi } from '../services/didatticaApi';
+import {
+  mapConversazioneToStanza,
+  mapGruppoApi,
+  mapMaterialeApi,
+  mapMessaggioApi,
+  mapNotificaApi,
+  mapQuizApi,
+  mapTentativoApi,
+} from '../services/didatticaMappers';
 import { valutaRispostaTestuale } from '../utils/ortografia';
 import {
   CONFIGURAZIONE_STRUMENTI_DEFAULT,
@@ -733,10 +745,9 @@ interface DidatticaContextType {
   ) => void;
 }
 
-const CHIAVE_STORAGE_DIDATTICA = 'lumedu_didattica_v2';
 const SOGLIA_ERRORI_CONSECUTIVI_DEFAULT = 3;
-const STUDENTE_RIFERIMENTO_DEFAULT = 'Marco Rossi';
-const ID_STUDENTE_DEFAULT = 'stu-marco';
+const STUDENTE_RIFERIMENTO_DEFAULT = '';
+const ID_STUDENTE_DEFAULT = '';
 const PUNTI_MAX_DOMANDA_DEFAULT = 10;
 
 const MATERIE_LINGUISTICHE = new Set([
@@ -794,22 +805,10 @@ const STOPWORDS_IT = new Set([
   'proprio',
 ]);
 
-const ANAGRAFICA_ID_STUDENTI: Record<string, string> = {
-  'marco rossi': 'stu-marco',
-  'sara neri': 'stu-sara',
-  'luca verdi': 'stu-luca',
-  'giulia rossi': 'stu-giulia',
-  'davide blu': 'stu-davide',
-};
-
-const MIGRAZIONE_NOMI_DOCENTI: Record<string, string> = {
-  'Prof. Marco Ferri': 'Prof. Lorenzo Conti',
-  'Prof.ssa Anna Conti': 'Prof.ssa Giulia Ferri',
-};
+const ANAGRAFICA_ID_STUDENTI: Record<string, string> = {};
 
 function normalizzaNomeDocenteDemo(nome?: string): string | undefined {
-  if (!nome) return nome;
-  return MIGRAZIONE_NOMI_DOCENTI[nome] ?? nome;
+  return nome;
 }
 
 function normalizzaTesto(valore: string): string {
@@ -940,1543 +939,12 @@ function costruisciPartecipantiDaNomi(nomi: string[]): PartecipanteClasse[] {
   });
 }
 
-// LumEdu è riservata esclusivamente agli studenti con DSA
-const GRUPPI_INIZIALI: GruppoClasse[] = [
-  {
-    id: 'grp-2a-scienze',
-    istitutoId: 'ist-salvemini',
-    nome: '2A',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    isLinguistica: false,
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi',
-    studentiAbilitati: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
-    partecipanti: costruisciPartecipantiDaNomi(['Marco Rossi', 'Sara Neri', 'Luca Verdi']),
-    studentiDsa: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
-  },
-  {
-    id: 'grp-2a-mate',
-    istitutoId: 'ist-salvemini',
-    nome: '2A',
-    materia: 'Matematica',
-    materiaId: 'matematica',
-    isLinguistica: false,
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi',
-    studentiAbilitati: ['Marco Rossi', 'Sara Neri'],
-    partecipanti: costruisciPartecipantiDaNomi(['Marco Rossi', 'Sara Neri']),
-    studentiDsa: ['Marco Rossi', 'Sara Neri'],
-  },
-  {
-    id: 'grp-2a-italiano',
-    istitutoId: 'ist-salvemini',
-    nome: '2A',
-    materia: 'Italiano',
-    materiaId: 'italiano',
-    isLinguistica: true,
-    docenteId: 'doc-2',
-    docenteNome: 'Prof. Lorenzo Conti',
-    studentiAbilitati: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
-    partecipanti: costruisciPartecipantiDaNomi(['Marco Rossi', 'Sara Neri', 'Luca Verdi']),
-    studentiDsa: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
-  },
-  {
-    id: 'grp-2a-inglese',
-    istitutoId: 'ist-salvemini',
-    nome: '2A',
-    materia: 'Inglese',
-    materiaId: 'inglese',
-    isLinguistica: true,
-    docenteId: 'doc-3',
-    docenteNome: 'Prof.ssa Giulia Ferri',
-    studentiAbilitati: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
-    partecipanti: costruisciPartecipantiDaNomi(['Marco Rossi', 'Sara Neri', 'Luca Verdi']),
-    studentiDsa: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
-  },
-  {
-    id: 'grp-1b-info',
-    istitutoId: 'ist-panetti',
-    nome: '1B',
-    materia: 'Informatica',
-    materiaId: 'informatica',
-    isLinguistica: false,
-    docenteId: 'doc-4',
-    docenteNome: 'Prof. Paolo Nardi',
-    studentiAbilitati: ['Giulia Rossi', 'Davide Blu'],
-    partecipanti: costruisciPartecipantiDaNomi(['Giulia Rossi', 'Davide Blu']),
-    studentiDsa: ['Giulia Rossi', 'Davide Blu'],
-  },
-];
-
-const MATERIALI_INIZIALI: MaterialeDidattico[] = [
-  {
-    id: 'mat-fotosintesi-1',
-    istitutoId: 'ist-salvemini',
-    autoreId: 'doc-1',
-    autoreNome: 'Prof.ssa Elena Bianchi',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    origine: 'docente',
-    titolo: 'La Fotosintesi Clorofilliana — Scheda Guidata',
-    contenuto:
-      'La fotosintesi clorofilliana è il processo biochimico mediante il quale gli organismi autotrofi convertono l’energia luminosa in energia chimica, sintetizzando glucosio a partire da anidride carbonica e acqua con liberazione di ossigeno.',
-    contenutoSemplificato:
-      'La fotosintesi è il modo in cui le piante preparano il proprio cibo usando la luce del sole. Le foglie prendono anidride carbonica dall’aria e acqua dalle radici, e producono zucchero (glucosio) e ossigeno.',
-    paroleChiave: ['Clorofilla', 'Energia solare', 'Glucosio', 'Ossigeno'],
-    visibilita: 'tutte_classi_materia',
-    pubblico: true,
-    isBozza: false,
-    consigliatoDalDocente: true,
-    consigliatoDaDocenteId: 'doc-1',
-    consigliatoDaDocenteNome: 'Prof.ssa Elena Bianchi',
-    likes: 18,
-    piaciutoDaMe: false,
-    piaciutiDaUtenti: [],
-  },
-  {
-    id: 'mat-ecosistemi-archivio-consigliato',
-    istitutoId: 'ist-salvemini',
-    autoreId: 'doc-ext-1',
-    autoreNome: 'Prof. Carlo Rinaldi (Archivio Pubblico)',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    origine: 'archivio_pubblico',
-    titolo: 'Catena Alimentare ed Ecosistemi — Mappa Visiva',
-    contenuto:
-      'In un ecosistema i produttori trasformano la luce solare in nutrimento, i consumatori primari si nutrono dei produttori e i decompositori restituiscono sali minerali al suolo.',
-    contenutoSemplificato:
-      'Le piante producono energia. Gli erbivori mangiano le piante. I carnivori mangiano gli erbivori. I decompositori riciclano tutto nel terreno.',
-    paroleChiave: ['Ecosistema', 'Produttori', 'Consumatori', 'Decompositori'],
-    visibilita: 'tutte_classi_materia',
-    pubblico: true,
-    isBozza: false,
-    consigliatoDalDocente: true,
-    consigliatoDaDocenteId: 'doc-1',
-    consigliatoDaDocenteNome: 'Prof.ssa Elena Bianchi',
-    likes: 31,
-    piaciutoDaMe: false,
-    piaciutiDaUtenti: [],
-  },
-  {
-    id: 'mat-vulcani-archivio-non-consigliato',
-    istitutoId: 'ist-salvemini',
-    autoreId: 'doc-ext-2',
-    autoreNome: 'Archivio Pubblico',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    origine: 'archivio_pubblico',
-    titolo: 'Vulcani e Tettonica (non consigliato dal docente)',
-    contenuto:
-      'Questo materiale pubblico non è stato consigliato dal docente della classe e non deve comparire nella vista Lezioni dello studente.',
-    paroleChiave: ['Vulcani', 'Magma'],
-    visibilita: 'tutte_classi_materia',
-    pubblico: true,
-    isBozza: false,
-    consigliatoDalDocente: false,
-    likes: 5,
-    piaciutoDaMe: false,
-    piaciutiDaUtenti: [],
-  },
-  {
-    id: 'mat-frazioni-2',
-    istitutoId: 'ist-salvemini',
-    autoreId: 'doc-1',
-    autoreNome: 'Prof.ssa Elena Bianchi',
-    materia: 'Matematica',
-    materiaId: 'matematica',
-    classeId: '2A',
-    origine: 'docente',
-    titolo: 'Frazioni Equivalenti e Semplificazione',
-    contenuto:
-      'Due frazioni si dicono equivalenti quando rappresentano la stessa quantità rispetto all’intero. Moltiplicando o dividendo numeratore e denominatore per uno stesso numero diverso da zero si ottiene una frazione equivalente.',
-    contenutoSemplificato:
-      'Due frazioni sono equivalenti se indicano la stessa parte dell’intero, anche con numeri diversi (per esempio 1/2 e 2/4). Puoi ottenerle moltiplicando o dividendo sopra e sotto per lo stesso numero.',
-    paroleChiave: ['Numeratore', 'Denominatore', 'Equivalenza', 'Intero'],
-    visibilita: 'singola_classe',
-    destinatarioSpecifica: '2A',
-    pubblico: true,
-    isBozza: false,
-    consigliatoDalDocente: true,
-    consigliatoDaDocenteId: 'doc-1',
-    consigliatoDaDocenteNome: 'Prof.ssa Elena Bianchi',
-    likes: 14,
-    piaciutoDaMe: true,
-    piaciutiDaUtenti: [ID_STUDENTE_DEFAULT],
-  },
-  {
-    id: 'mat-piano-marco-3',
-    istitutoId: 'ist-salvemini',
-    autoreId: 'doc-1',
-    autoreNome: 'Prof.ssa Elena Bianchi',
-    materia: 'Matematica',
-    materiaId: 'matematica',
-    origine: 'docente',
-    titolo: 'Schema Passo-Passo: Equivalenze con i Multipli del Metro',
-    contenuto:
-      'Per passare da un’unità di misura più grande a una più piccola si moltiplica per 10 ad ogni gradino della scala (km, hm, dam, m, dm, cm, mm).',
-    contenutoSemplificato:
-      'Usa la scala delle misure: ogni passo verso destra moltiplica per 10, ogni passo verso sinistra divide per 10.',
-    paroleChiave: ['Scala misure', 'Multipli', 'Sottomultipli'],
-    visibilita: 'singolo_studente',
-    destinatarioSpecifica: 'Marco Rossi',
-    pubblico: false,
-    isBozza: false,
-    consigliatoDalDocente: false,
-    likes: 0,
-    piaciutoDaMe: false,
-    piaciutiDaUtenti: [],
-  },
-  {
-    id: 'mat-italiano-analisi-1',
-    istitutoId: 'ist-salvemini',
-    autoreId: 'doc-2',
-    autoreNome: 'Prof. Lorenzo Conti',
-    materia: 'Italiano',
-    materiaId: 'italiano',
-    classeId: '2A',
-    origine: 'docente',
-    titolo: 'Analisi Logica — Soggetto e Predicato',
-    contenuto:
-      'Nella frase semplice il soggetto indica chi compie o subisce l’azione descritta dal predicato. Il predicato verbale esprime un’azione, mentre il predicato nominale unisce il soggetto a un nome o aggettivo tramite il verbo essere.',
-    contenutoSemplificato:
-      'Chiediti prima qual è il verbo (predicato), poi chiedi "chi fa questa azione?" per trovare subito il soggetto.',
-    paroleChiave: ['Soggetto', 'Predicato verbale', 'Predicato nominale'],
-    visibilita: 'singola_classe',
-    destinatarioSpecifica: '2A',
-    pubblico: false,
-    isBozza: false,
-    consigliatoDalDocente: true,
-    consigliatoDaDocenteId: 'doc-2',
-    consigliatoDaDocenteNome: 'Prof. Lorenzo Conti',
-    likes: 9,
-    piaciutoDaMe: false,
-    piaciutiDaUtenti: [],
-  },
-  {
-    id: 'mat-inglese-present-1',
-    istitutoId: 'ist-salvemini',
-    autoreId: 'doc-3',
-    autoreNome: 'Prof.ssa Giulia Ferri',
-    materia: 'Inglese',
-    materiaId: 'inglese',
-    classeId: '2A',
-    origine: 'docente',
-    titolo: 'Present Simple — Tabella Rapida',
-    contenuto:
-      'Il Present Simple descrive azioni abituali e fatti sempre veri. Alla terza persona singolare (he, she, it) si aggiunge -s oppure -es alla forma base del verbo.',
-    contenutoSemplificato:
-      'Usa il Present Simple per le abitudini. Ricorda solo la -s finale con he, she, it.',
-    paroleChiave: ['Present Simple', 'Abitudini', 'Terza persona'],
-    visibilita: 'singola_classe',
-    destinatarioSpecifica: '2A',
-    pubblico: true,
-    isBozza: false,
-    consigliatoDalDocente: true,
-    consigliatoDaDocenteId: 'doc-3',
-    consigliatoDaDocenteNome: 'Prof.ssa Giulia Ferri',
-    likes: 12,
-    piaciutoDaMe: false,
-    piaciutiDaUtenti: [],
-  },
-  {
-    id: 'mat-bozza-respirazione-4',
-    istitutoId: 'ist-salvemini',
-    autoreId: 'doc-1',
-    autoreNome: 'Prof.ssa Elena Bianchi',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    origine: 'docente',
-    titolo: 'Respirazione Cellulare — Bozza Personale',
-    contenuto:
-      'La respirazione cellulare permette alle cellule di ricavare energia utilizzabile dalla scomposizione controllata del glucosio in presenza di ossigeno.',
-    paroleChiave: ['Glucosio', 'Ossigeno', 'Energia', 'Cellule'],
-    visibilita: 'singola_classe',
-    destinatarioSpecifica: '2A',
-    pubblico: false,
-    isBozza: true,
-    dataAggiornamento: 'Ieri, 18:10',
-    consigliatoDalDocente: false,
-    likes: 0,
-    piaciutoDaMe: false,
-    piaciutiDaUtenti: [],
-  },
-  {
-    id: 'mat-bozza-archivio-vulcani',
-    istitutoId: 'ist-salvemini',
-    autoreId: 'doc-1',
-    autoreNome: 'Prof.ssa Elena Bianchi (da Archivio Pubblico)',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    origine: 'archivio_pubblico',
-    titolo: 'Vulcani e Tettonica — Scheda da Archivio Pubblico',
-    contenuto:
-      'I vulcani si formano lungo i margini delle placche tettoniche dove il magma risale dalla crosta terrestre fino alla superficie.',
-    contenutoSemplificato:
-      '1. La Terra è divisa in placche.\n2. Il magma risale dalle spaccature.\n3. Quando esce forma la lava.',
-    paroleChiave: ['Vulcani', 'Magma', 'Placche'],
-    visibilita: 'tutte_classi_materia',
-    pubblico: false,
-    isBozza: true,
-    dataAggiornamento: 'Ieri, 19:00',
-    consigliatoDalDocente: false,
-    likes: 0,
-    piaciutoDaMe: false,
-    piaciutiDaUtenti: [],
-  },
-  {
-    id: 'mat-pub-panetti-info',
-    istitutoId: 'ist-panetti',
-    autoreId: 'doc-4',
-    autoreNome: 'Prof. Paolo Nardi',
-    materia: 'Informatica',
-    materiaId: 'informatica',
-    classeId: '1B',
-    origine: 'docente',
-    titolo: 'Architettura del Computer: CPU, RAM e Bus — Schema DSA',
-    contenuto:
-      'La CPU esegue le istruzioni dei programmi, la memoria RAM conserva temporaneamente i dati attivi mentre i bus trasferiscono segnali tra i componenti.',
-    contenutoSemplificato:
-      '1. CPU: elabora i comandi.\n2. RAM: memoria veloce temporanea.\n3. Memoria di massa: salva i file nel tempo.',
-    paroleChiave: ['CPU', 'RAM', 'Bus', 'Hardware'],
-    visibilita: 'solo_archivio_pubblico',
-    pubblico: true,
-    isBozza: false,
-    consigliatoDalDocente: false,
-    likes: 11,
-    piaciutoDaMe: false,
-    piaciutiDaUtenti: [],
-  },
-  {
-    id: 'mat-pub-duni-ita',
-    istitutoId: 'ist-duni',
-    autoreId: 'doc-duni-1',
-    autoreNome: 'Prof.ssa Chiara Greco',
-    materia: 'Italiano',
-    materiaId: 'italiano',
-    classeId: '3A',
-    origine: 'docente',
-    titolo: 'Guida Visiva alle Figure Retoriche nella Poesia',
-    contenuto:
-      'La similitudine paragona due concetti usando connettivi come "come" o "sembra"; la metafora sostituisce direttamente un concetto con un’immagine evocativa.',
-    contenutoSemplificato:
-      '• Similitudine = usa "come" (es. veloce come il vento).\n• Metafora = senza "come" (es. sei un fulmine).',
-    paroleChiave: ['Similitudine', 'Metafora', 'Poesia'],
-    visibilita: 'solo_archivio_pubblico',
-    pubblico: true,
-    isBozza: false,
-    consigliatoDalDocente: false,
-    likes: 19,
-    piaciutoDaMe: false,
-    piaciutiDaUtenti: [],
-  },
-  {
-    id: 'mat-pub-fermi-sci',
-    istitutoId: 'ist-fermi',
-    autoreId: 'doc-fermi-1',
-    autoreNome: 'Prof.ssa Laura Santoro',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    classeId: '2A',
-    origine: 'docente',
-    titolo: 'I Pianeti del Sistema Solare — Scheda Adattata',
-    contenuto:
-      'I quattro pianeti interni (Mercurio, Venere, Terra, Marte) hanno struttura rocciosa; i quattro pianeti esterni sono giganti gassosi o ghiacciati.',
-    contenutoSemplificato:
-      'Pianeti rocciosi (vicini al Sole): Mercurio, Venere, Terra, Marte.\nPianeti giganti (lontani): Giove, Saturno, Urano, Nettuno.',
-    paroleChiave: ['Sistema Solare', 'Pianeti rocciosi', 'Orbite'],
-    visibilita: 'solo_archivio_pubblico',
-    pubblico: true,
-    isBozza: false,
-    consigliatoDalDocente: false,
-    likes: 23,
-    piaciutoDaMe: false,
-    piaciutiDaUtenti: [],
-  },
-];
-
-const DOMANDE_QUIZ_INIZIALI: DomandaQuiz[] = [
-  {
-    id: 'quiz-scienze-1',
-    materia: 'Scienze',
-    tipo: 'chiusa',
-    testo: 'Quale sostanza cattura l’energia della luce solare nelle foglie?',
-    opzioni: ['La clorofilla', 'L’ossigeno', 'L’azoto'],
-    indiceCorretto: 0,
-    puntiMax: 10,
-    spiegazione: 'La clorofilla è il pigmento verde che assorbe l’energia luminosa del sole.',
-    tolleranzaOrtografica: false,
-  },
-  {
-    id: 'quiz-scienze-2',
-    materia: 'Scienze',
-    tipo: 'aperta',
-    testo: 'Quale gas viene liberato dalle piante nell’aria durante la fotosintesi?',
-    rispostaAttesa: 'Ossigeno',
-    puntiMax: 10,
-    spiegazione: 'Durante la fotosintesi la pianta produce glucosio e libera ossigeno nell’aria.',
-    tolleranzaOrtografica: true,
-  },
-  {
-    id: 'quiz-scienze-3',
-    materia: 'Scienze',
-    tipo: 'chiusa',
-    testo: 'In una catena alimentare, quale ruolo svolgono le piante verdi?',
-    opzioni: ['Produttori', 'Consumatori primari', 'Decompositori'],
-    indiceCorretto: 0,
-    puntiMax: 10,
-    spiegazione: 'Le piante sono organismi produttori perché producono nutrimento dalla luce solare.',
-    tolleranzaOrtografica: false,
-  },
-  {
-    id: 'quiz-scienze-4',
-    materia: 'Scienze',
-    tipo: 'aperta',
-    testo: 'Spiega con una breve frase perché i decompositori sono utili all’ecosistema.',
-    rispostaAttesa: 'restituiscono sali minerali al suolo',
-    puntiMax: 10,
-    spiegazione: 'I decompositori trasformano i resti organici in sostanze nutritive utili al terreno.',
-    tolleranzaOrtografica: true,
-  },
-  {
-    id: 'quiz-mate-1',
-    materia: 'Matematica',
-    tipo: 'numerica',
-    testo: 'Quanti centimetri (cm) corrispondono a 3 metri (m)? Scrivi il numero.',
-    valoreNumerico: 300,
-    puntiMax: 10,
-    spiegazione: 'Per passare da metri a centimetri si scendono due gradini: 3 × 10 × 10 = 300 cm.',
-    tolleranzaOrtografica: false,
-  },
-  {
-    id: 'quiz-mate-2',
-    materia: 'Matematica',
-    tipo: 'chiusa',
-    testo: 'Quale tra queste frazioni è equivalente a 1/2?',
-    opzioni: ['2/4', '1/3', '3/4'],
-    indiceCorretto: 0,
-    puntiMax: 10,
-    spiegazione: 'Moltiplicando numeratore e denominatore di 1/2 per 2 si ottiene 2/4.',
-    tolleranzaOrtografica: false,
-  },
-  {
-    id: 'quiz-mate-3',
-    materia: 'Matematica',
-    tipo: 'chiusa',
-    testo: 'Quale operazione serve per passare da chilometri (km) a metri (m)?',
-    opzioni: ['Moltiplicare per 1000', 'Dividere per 100', 'Moltiplicare per 10'],
-    indiceCorretto: 0,
-    puntiMax: 10,
-    spiegazione: 'Tra chilometri e metri ci sono tre gradini (hm, dam, m): si moltiplica per 10 × 10 × 10 = 1000.',
-    tolleranzaOrtografica: false,
-  },
-  {
-    id: 'quiz-italiano-1',
-    materia: 'Italiano',
-    tipo: 'chiusa',
-    testo: 'Nella frase "Marco legge un libro", quale parola è il soggetto?',
-    opzioni: ['Marco', 'legge', 'un libro'],
-    indiceCorretto: 0,
-    puntiMax: 10,
-    spiegazione: 'Il soggetto è chi compie l’azione indicata dal verbo "legge", quindi Marco.',
-    tolleranzaOrtografica: false,
-  },
-  {
-    id: 'quiz-italiano-2',
-    materia: 'Italiano',
-    tipo: 'aperta',
-    testo: 'Scrivi la parola corretta che indica il verbo unito al soggetto nella frase "Il sole è alto".',
-    rispostaAttesa: 'predicato nominale',
-    puntiMax: 10,
-    spiegazione: 'Il verbo essere seguito da un aggettivo forma un predicato nominale.',
-    tolleranzaOrtografica: false,
-  },
-  {
-    id: 'quiz-inglese-1',
-    materia: 'Inglese',
-    tipo: 'chiusa',
-    testo: 'Scegli la forma corretta al Present Simple: "She ___ to school every day."',
-    opzioni: ['goes', 'go', 'going'],
-    indiceCorretto: 0,
-    puntiMax: 10,
-    spiegazione: 'Con la terza persona singolare (she) al Present Simple si aggiunge -es al verbo go.',
-    tolleranzaOrtografica: false,
-  },
-  {
-    id: 'quiz-inglese-2',
-    materia: 'Inglese',
-    tipo: 'aperta',
-    testo: 'Traduci in inglese la frase "Lui legge ogni sera".',
-    rispostaAttesa: 'He reads every evening',
-    puntiMax: 10,
-    spiegazione: 'Alla terza persona singolare il verbo "read" prende la -s: "He reads every evening".',
-    tolleranzaOrtografica: false,
-  },
-  {
-    id: 'quiz-info-1',
-    materia: 'Informatica',
-    tipo: 'aperta',
-    testo: 'Quale componente hardware memorizza temporaneamente i dati dei programmi in esecuzione?',
-    rispostaAttesa: 'RAM',
-    puntiMax: 10,
-    spiegazione: 'La memoria RAM è la memoria centrale volatile usata durante l’esecuzione.',
-    tolleranzaOrtografica: true,
-  },
-];
-
-const QUIZ_DIDATTICI_INIZIALI: QuizDidattico[] = [
-  {
-    id: 'qz-scienze-fotosintesi',
-    istitutoId: 'ist-salvemini',
-    classeId: '2A',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi',
-    isMateriaLinguistica: false,
-    titolo: 'Fotosintesi Clorofilliana',
-    argomento: 'Fotosintesi Clorofilliana',
-    pubblico: true,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(12),
-    domande: DOMANDE_QUIZ_INIZIALI.filter(
-      (d) => d.id === 'quiz-scienze-1' || d.id === 'quiz-scienze-2'
-    ),
-  },
-  {
-    id: 'qz-scienze-ecosistemi',
-    istitutoId: 'ist-salvemini',
-    classeId: '2A',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi',
-    isMateriaLinguistica: false,
-    titolo: 'Catena Alimentare ed Ecosistemi',
-    argomento: 'Ecosistemi',
-    pubblico: true,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(3),
-    domande: DOMANDE_QUIZ_INIZIALI.filter(
-      (d) => d.id === 'quiz-scienze-3' || d.id === 'quiz-scienze-4'
-    ),
-  },
-  {
-    id: 'qz-mate-frazioni',
-    istitutoId: 'ist-salvemini',
-    classeId: '2A',
-    materia: 'Matematica',
-    materiaId: 'matematica',
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi',
-    isMateriaLinguistica: false,
-    titolo: 'Frazioni Equivalenti',
-    argomento: 'Frazioni',
-    pubblico: true,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(11),
-    domande: DOMANDE_QUIZ_INIZIALI.filter((d) => d.id === 'quiz-mate-2'),
-  },
-  {
-    id: 'qz-mate-equivalenze',
-    istitutoId: 'ist-salvemini',
-    classeId: '2A',
-    materia: 'Matematica',
-    materiaId: 'matematica',
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi',
-    isMateriaLinguistica: false,
-    titolo: 'Equivalenze con il Metro',
-    argomento: 'Equivalenze',
-    pubblico: true,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(2),
-    domande: DOMANDE_QUIZ_INIZIALI.filter(
-      (d) => d.id === 'quiz-mate-1' || d.id === 'quiz-mate-3'
-    ),
-  },
-  {
-    id: 'qz-italiano-grammatica',
-    istitutoId: 'ist-salvemini',
-    classeId: '2A',
-    materia: 'Italiano',
-    materiaId: 'italiano',
-    docenteId: 'doc-2',
-    docenteNome: 'Prof. Lorenzo Conti',
-    isMateriaLinguistica: true,
-    titolo: 'Soggetto e Predicato',
-    argomento: 'Analisi Logica',
-    pubblico: true,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(10),
-    domande: DOMANDE_QUIZ_INIZIALI.filter(
-      (d) => d.id === 'quiz-italiano-1' || d.id === 'quiz-italiano-2'
-    ),
-  },
-  {
-    id: 'qz-inglese-vocaboli',
-    istitutoId: 'ist-salvemini',
-    classeId: '2A',
-    materia: 'Inglese',
-    materiaId: 'inglese',
-    docenteId: 'doc-3',
-    docenteNome: 'Prof.ssa Giulia Ferri',
-    isMateriaLinguistica: true,
-    titolo: 'Present Simple',
-    argomento: 'Present Simple',
-    pubblico: true,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: true,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(4),
-    domande: DOMANDE_QUIZ_INIZIALI.filter(
-      (d) => d.id === 'quiz-inglese-1' || d.id === 'quiz-inglese-2'
-    ),
-  },
-  {
-    id: 'qz-info-hardware',
-    istitutoId: 'ist-panetti',
-    classeId: '1B',
-    materia: 'Informatica',
-    materiaId: 'informatica',
-    docenteId: 'doc-4',
-    docenteNome: 'Prof. Paolo Nardi',
-    isMateriaLinguistica: false,
-    titolo: 'Memoria RAM e Hardware',
-    argomento: 'Hardware',
-    pubblico: true,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(5),
-    domande: DOMANDE_QUIZ_INIZIALI.filter((d) => d.id === 'quiz-info-1'),
-  },
-  {
-    id: 'qz-scienze-compito-1',
-    istitutoId: 'ist-salvemini',
-    classeId: '2A',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi',
-    isMateriaLinguistica: false,
-    titolo: 'Compito in classe: Equilibrio degli Ecosistemi',
-    argomento: 'Ecosistemi e Fotosintesi',
-    origine: 'docente',
-    isBozza: false,
-    visibilita: 'singola_classe',
-    destinatarioSpecifica: '2A',
-    pubblico: false,
-    pubblicato: true,
-    isCompitoInClasse: true,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(1),
-    domande: DOMANDE_QUIZ_INIZIALI.filter(
-      (d) => d.id === 'quiz-scienze-3' || d.id === 'quiz-scienze-4'
-    ),
-  },
-  {
-    id: 'qz-bozza-scienze-vulcani',
-    istitutoId: 'ist-salvemini',
-    classeId: '2A',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi',
-    isMateriaLinguistica: false,
-    titolo: 'Verifica sulle Rocce e i Vulcani (Bozza)',
-    argomento: 'Scienze della Terra',
-    origine: 'docente',
-    isBozza: true,
-    visibilita: 'singola_classe',
-    destinatarioSpecifica: '2A',
-    pubblico: false,
-    pubblicato: false,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(1),
-    domande: DOMANDE_QUIZ_INIZIALI.filter((d) => d.id === 'quiz-scienze-1'),
-  },
-  {
-    id: 'qz-bozza-archivio-sistema-solare',
-    istitutoId: 'ist-salvemini',
-    classeId: '',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi (da Archivio Pubblico — Prof.ssa Laura Santoro)',
-    isMateriaLinguistica: false,
-    titolo: 'Il Sistema Solare e i Pianeti (da Archivio Pubblico)',
-    argomento: 'Astronomia di base',
-    origine: 'archivio_pubblico',
-    isBozza: true,
-    visibilita: 'tutte_classi_materia',
-    pubblico: false,
-    pubblicato: false,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(1),
-    domande: [
-      {
-        id: 'q-bozza-pub-sci-1',
-        materia: 'Scienze',
-        tipo: 'numerica',
-        testo: 'Quanti sono i pianeti principali del Sistema Solare?',
-        valoreNumerico: 8,
-        puntiMax: 10,
-        spiegazione: 'I pianeti principali sono 8: Mercurio, Venere, Terra, Marte, Giove, Saturno, Urano e Nettuno.',
-        tolleranzaOrtografica: false,
-      },
-      {
-        id: 'q-bozza-pub-sci-2',
-        materia: 'Scienze',
-        tipo: 'chiusa',
-        sottotipoChiusa: 'risposta_breve',
-        testo: 'Qual è il pianeta più vicino al Sole?',
-        rispostaAttesa: 'Mercurio',
-        puntiMax: 10,
-        spiegazione: 'Mercurio orbita più vicino al Sole rispetto a tutti gli altri pianeti.',
-        tolleranzaOrtografica: true,
-      },
-    ],
-  },
-];
-
-/** Quiz condivisi pubblicamente nell'archivio piattaforma da docenti di altri istituti. */
-const QUIZ_ARCHIVIO_PUBBLICO_EXT_INIZIALI: QuizDidattico[] = [
-  {
-    id: 'qz-pub-panetti-mate-1',
-    istitutoId: 'ist-panetti',
-    classeId: '2C',
-    materia: 'Matematica',
-    materiaId: 'matematica',
-    docenteId: 'doc-4',
-    docenteNome: 'Prof. Paolo Nardi',
-    isMateriaLinguistica: false,
-    titolo: 'Equazioni di Primo Grado — Ripasso Guidato',
-    argomento: 'Equazioni lineari',
-    pubblico: true,
-    pubblicato: true,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(6),
-    domande: [
-      {
-        id: 'q-pub-mat-1',
-        materia: 'Matematica',
-        tipo: 'numerica',
-        testo: 'Risolvi l’equazione x + 7 = 15. Quanto vale x?',
-        valoreNumerico: 8,
-        puntiMax: 10,
-        spiegazione: 'Sottraendo 7 da entrambi i membri si ottiene x = 15 - 7 = 8.',
-        tolleranzaOrtografica: false,
-      },
-      {
-        id: 'q-pub-mat-2',
-        materia: 'Matematica',
-        tipo: 'chiusa',
-        sottotipoChiusa: 'scelta_multipla',
-        testo: 'Qual è la soluzione dell’equazione 2x = 18?',
-        opzioni: ['x = 9', 'x = 16', 'x = 36'],
-        indiceCorretto: 0,
-        puntiMax: 10,
-        spiegazione: 'Dividendo entrambi i membri per 2 si trova x = 18 / 2 = 9.',
-        tolleranzaOrtografica: false,
-      },
-      {
-        id: 'q-pub-mat-3',
-        materia: 'Matematica',
-        tipo: 'aperta',
-        testo: 'Spiega con parole tue cosa significa spostare un termine da un membro all’altro cambiando segno.',
-        rispostaAttesa: 'Applicare il primo principio di equivalenza sommando o sottraendo la stessa quantità a entrambi i membri.',
-        puntiMax: 10,
-        spiegazione: 'La regola del trasporto deriva dal primo principio di equivalenza delle equazioni.',
-        tolleranzaOrtografica: true,
-      },
-    ],
-  },
-  {
-    id: 'qz-pub-duni-ita-1',
-    istitutoId: 'ist-duni',
-    classeId: '3A',
-    materia: 'Italiano',
-    materiaId: 'italiano',
-    docenteId: 'doc-duni-1',
-    docenteNome: 'Prof.ssa Chiara Greco',
-    isMateriaLinguistica: true,
-    titolo: 'Figure Retoriche nel Testo Poetico',
-    argomento: 'Similitudine e Metafora',
-    pubblico: true,
-    pubblicato: true,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(4),
-    domande: [
-      {
-        id: 'q-pub-ita-1',
-        materia: 'Italiano',
-        tipo: 'chiusa',
-        sottotipoChiusa: 'scelta_multipla',
-        testo: 'La frase «Sei veloce come un fulmine» quale figura retorica contiene?',
-        opzioni: ['Similitudine', 'Metafora', 'Anafora'],
-        indiceCorretto: 0,
-        puntiMax: 10,
-        spiegazione: 'La similitudine mette a confronto due elementi usando parole di collegamento come "come" o "sembra".',
-        tolleranzaOrtografica: false,
-      },
-      {
-        id: 'q-pub-ita-2',
-        materia: 'Italiano',
-        tipo: 'aperta',
-        testo: 'Scrivi un breve esempio di metafora (senza usare la parola "come").',
-        rispostaAttesa: 'Sei un fulmine / Quel ragazzo è un leone',
-        puntiMax: 10,
-        spiegazione: 'La metafora è una similitudine abbreviata che sostituisce direttamente un termine con un altro.',
-        tolleranzaOrtografica: false,
-      },
-    ],
-  },
-  {
-    id: 'qz-pub-duni-storia-1',
-    istitutoId: 'ist-duni',
-    classeId: '3A',
-    materia: 'Storia',
-    materiaId: 'storia',
-    docenteId: 'doc-duni-2',
-    docenteNome: 'Prof. Matteo Pellegrini',
-    isMateriaLinguistica: false,
-    titolo: 'La Prima Rivoluzione Industriale',
-    argomento: 'Macchina a vapore e fabbriche',
-    pubblico: true,
-    pubblicato: true,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(7),
-    domande: [
-      {
-        id: 'q-pub-sto-1',
-        materia: 'Storia',
-        tipo: 'chiusa',
-        sottotipoChiusa: 'scelta_multipla',
-        testo: 'In quale Paese ebbe inizio la Prima Rivoluzione Industriale nel XVIII secolo?',
-        opzioni: ['Gran Bretagna', 'Francia', 'Spagna'],
-        indiceCorretto: 0,
-        puntiMax: 10,
-        spiegazione: 'La Prima Rivoluzione Industriale iniziò in Gran Bretagna attorno al 1760.',
-        tolleranzaOrtografica: false,
-      },
-      {
-        id: 'q-pub-sto-2',
-        materia: 'Storia',
-        tipo: 'chiusa',
-        sottotipoChiusa: 'risposta_breve',
-        testo: 'Quale combustibile fossile alimentava principalmente la macchina a vapore?',
-        rispostaAttesa: 'carbone',
-        sinonimiAccettati: ['carbon fossile'],
-        puntiMax: 10,
-        spiegazione: 'Il carbone permetteva di generare il calore necessario per produrre vapore nelle caldaie.',
-        tolleranzaOrtografica: true,
-      },
-    ],
-  },
-  {
-    id: 'qz-pub-fermi-sci-1',
-    istitutoId: 'ist-fermi',
-    classeId: '2A',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    docenteId: 'doc-fermi-1',
-    docenteNome: 'Prof.ssa Laura Santoro',
-    isMateriaLinguistica: false,
-    titolo: 'Il Sistema Solare e i Pianeti',
-    argomento: 'Astronomia di base',
-    pubblico: true,
-    pubblicato: true,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(3),
-    domande: [
-      {
-        id: 'q-pub-sci-1',
-        materia: 'Scienze',
-        tipo: 'numerica',
-        testo: 'Quanti sono i pianeti principali del Sistema Solare?',
-        valoreNumerico: 8,
-        puntiMax: 10,
-        spiegazione: 'I pianeti principali sono 8: Mercurio, Venere, Terra, Marte, Giove, Saturno, Urano e Nettuno.',
-        tolleranzaOrtografica: false,
-      },
-      {
-        id: 'q-pub-sci-2',
-        materia: 'Scienze',
-        tipo: 'chiusa',
-        sottotipoChiusa: 'risposta_breve',
-        testo: 'Qual è il pianeta più vicino al Sole?',
-        rispostaAttesa: 'Mercurio',
-        puntiMax: 10,
-        spiegazione: 'Mercurio orbita più vicino al Sole rispetto a tutti gli altri pianeti.',
-        tolleranzaOrtografica: true,
-      },
-    ],
-  },
-  {
-    id: 'qz-pub-galilei-ing-1',
-    istitutoId: 'ist-galilei',
-    classeId: '2B',
-    materia: 'Inglese',
-    materiaId: 'inglese',
-    docenteId: 'doc-galilei-1',
-    docenteNome: 'Prof.ssa Elena Moretti',
-    isMateriaLinguistica: true,
-    titolo: 'Past Simple — Verbi Regolari e Irregolari',
-    argomento: 'Past Simple',
-    pubblico: true,
-    pubblicato: true,
-    isCompitoInClasse: false,
-    accumuloPuntiRipetizione: false,
-    sogliaErroriAllerta: SOGLIA_ERRORI_CONSECUTIVI_DEFAULT,
-    dataPubblicazione: dataIsoGiorniFa(2),
-    domande: [
-      {
-        id: 'q-pub-ing-1',
-        materia: 'Inglese',
-        tipo: 'chiusa',
-        sottotipoChiusa: 'scelta_multipla',
-        testo: 'Scegli il Past Simple corretto del verbo «go»: «Yesterday I ___ to the cinema.»',
-        opzioni: ['went', 'goed', 'going'],
-        indiceCorretto: 0,
-        puntiMax: 10,
-        spiegazione: 'Il verbo "go" è irregolare: il suo Past Simple è "went".',
-        tolleranzaOrtografica: false,
-      },
-      {
-        id: 'q-pub-ing-2',
-        materia: 'Inglese',
-        tipo: 'chiusa',
-        sottotipoChiusa: 'risposta_breve',
-        testo: 'Scrivi il Past Simple del verbo regolare «play».',
-        rispostaAttesa: 'played',
-        puntiMax: 10,
-        spiegazione: 'I verbi regolari aggiungono -ed alla forma base: play diventa played.',
-        tolleranzaOrtografica: false,
-      },
-    ],
-  },
-];
-
-function creaConsegneIniziali(): ConsegnaQuiz[] {
-  return [
-    {
-      id: 'csg-marco-scienze-prev',
-      quizId: 'qz-scienze-fotosintesi',
-      materia: 'Scienze',
-      materiaId: 'scienze',
-      classeId: '2A',
-      studenteId: 'stu-marco',
-      studenteNome: 'Marco Rossi',
-      numeroTentativo: 1,
-      isRipasso: false,
-      inviatoAlDocente: true,
-      dataInvio: dataIsoGiorniFa(9),
-      stato: 'revisionato_docente',
-      risposte: [
-        {
-          domandaId: 'quiz-scienze-1',
-          tipo: 'chiusa',
-          indiceSelezionato: 0,
-          esitoAutomatico: 'esatta',
-          punteggioMax: 10,
-          punteggioAutomatico: 10,
-          punteggioFinale: 10,
-          statoValutazione: 'confermata_docente',
-          spiegazioneSbloccata: false,
-        },
-        {
-          domandaId: 'quiz-scienze-2',
-          tipo: 'aperta',
-          testoRisposta: 'osigeno',
-          esitoAutomatico: 'in_attesa_docente',
-          punteggioMax: 10,
-          punteggioFinale: 10,
-          statoValutazione: 'revisionata_docente',
-          avvisoOrtografico:
-            'Risposta esatta! Punteggio pieno assegnato. Piccolo promemoria di grafia: «Ossigeno».',
-          grafiaCorrettaSuggerita: 'Ossigeno',
-          feedbackDocente:
-            'Ottima risposta concettuale! Punteggio pieno confermato; ricorda solo la doppia s in "ossigeno".',
-          spiegazioneSbloccata: false,
-        },
-      ],
-      punteggioAutoChiuse: 10,
-      punteggioDocenteTotale: 20,
-      punteggioMassimoTotale: 20,
-      puntiAssegnati: 20,
-    },
-    {
-      id: 'csg-marco-mate-prev',
-      quizId: 'qz-mate-frazioni',
-      materia: 'Matematica',
-      materiaId: 'matematica',
-      classeId: '2A',
-      studenteId: 'stu-marco',
-      studenteNome: 'Marco Rossi',
-      numeroTentativo: 1,
-      isRipasso: false,
-      inviatoAlDocente: true,
-      dataInvio: dataIsoGiorniFa(10),
-      stato: 'revisionato_docente',
-      risposte: [
-        {
-          domandaId: 'quiz-mate-2',
-          tipo: 'chiusa',
-          indiceSelezionato: 1,
-          esitoAutomatico: 'errata',
-          punteggioMax: 10,
-          punteggioAutomatico: 0,
-          punteggioFinale: 6,
-          statoValutazione: 'revisionata_docente',
-          feedbackDocente: 'Ragionamento parziale riconosciuto, ripassa il confronto visivo.',
-          spiegazioneSbloccata: false,
-        },
-      ],
-      punteggioAutoChiuse: 0,
-      punteggioDocenteTotale: 6,
-      punteggioMassimoTotale: 10,
-      puntiAssegnati: 6,
-    },
-    {
-      id: 'csg-marco-mate-curr',
-      quizId: 'qz-mate-equivalenze',
-      materia: 'Matematica',
-      materiaId: 'matematica',
-      classeId: '2A',
-      studenteId: 'stu-marco',
-      studenteNome: 'Marco Rossi',
-      numeroTentativo: 1,
-      isRipasso: false,
-      inviatoAlDocente: true,
-      dataInvio: dataIsoGiorniFa(1),
-      stato: 'revisionato_docente',
-      risposte: [
-        {
-          domandaId: 'quiz-mate-1',
-          tipo: 'numerica',
-          testoRisposta: '300',
-          esitoAutomatico: 'esatta',
-          punteggioMax: 10,
-          punteggioAutomatico: 10,
-          punteggioFinale: 10,
-          statoValutazione: 'confermata_docente',
-          spiegazioneSbloccata: false,
-        },
-        {
-          domandaId: 'quiz-mate-3',
-          tipo: 'chiusa',
-          indiceSelezionato: 0,
-          esitoAutomatico: 'esatta',
-          punteggioMax: 10,
-          punteggioAutomatico: 10,
-          punteggioFinale: 10,
-          statoValutazione: 'confermata_docente',
-          spiegazioneSbloccata: false,
-        },
-      ],
-      punteggioAutoChiuse: 20,
-      punteggioDocenteTotale: 20,
-      punteggioMassimoTotale: 20,
-      puntiAssegnati: 20,
-    },
-    {
-      id: 'csg-marco-italiano-prev',
-      quizId: 'qz-italiano-grammatica',
-      materia: 'Italiano',
-      materiaId: 'italiano',
-      classeId: '2A',
-      studenteId: 'stu-marco',
-      studenteNome: 'Marco Rossi',
-      numeroTentativo: 1,
-      isRipasso: false,
-      inviatoAlDocente: true,
-      dataInvio: dataIsoGiorniFa(11),
-      stato: 'revisionato_docente',
-      risposte: [
-        {
-          domandaId: 'quiz-italiano-1',
-          tipo: 'chiusa',
-          indiceSelezionato: 0,
-          esitoAutomatico: 'esatta',
-          punteggioMax: 10,
-          punteggioAutomatico: 10,
-          punteggioFinale: 10,
-          statoValutazione: 'confermata_docente',
-          spiegazioneSbloccata: false,
-        },
-        {
-          domandaId: 'quiz-italiano-2',
-          tipo: 'aperta',
-          testoRisposta: 'predicato nominale',
-          esitoAutomatico: 'in_attesa_docente',
-          punteggioMax: 10,
-          punteggioFinale: 10,
-          statoValutazione: 'revisionata_docente',
-          feedbackDocente: 'Perfetto, ottima distinzione.',
-          spiegazioneSbloccata: false,
-        },
-      ],
-      punteggioAutoChiuse: 10,
-      punteggioDocenteTotale: 20,
-      punteggioMassimoTotale: 20,
-      puntiAssegnati: 20,
-    },
-    {
-      id: 'csg-marco-inglese-curr',
-      quizId: 'qz-inglese-vocaboli',
-      materia: 'Inglese',
-      materiaId: 'inglese',
-      classeId: '2A',
-      studenteId: 'stu-marco',
-      studenteNome: 'Marco Rossi',
-      numeroTentativo: 1,
-      isRipasso: false,
-      inviatoAlDocente: true,
-      dataInvio: dataIsoGiorniFa(2),
-      stato: 'inviato_in_attesa',
-      risposte: [
-        {
-          domandaId: 'quiz-inglese-1',
-          tipo: 'chiusa',
-          indiceSelezionato: 0,
-          esitoAutomatico: 'esatta',
-          punteggioMax: 10,
-          punteggioAutomatico: 10,
-          statoValutazione: 'provvisoria_automatica',
-          spiegazioneSbloccata: false,
-        },
-        {
-          domandaId: 'quiz-inglese-2',
-          tipo: 'aperta',
-          testoRisposta: 'He reads every evening',
-          esitoAutomatico: 'in_attesa_docente',
-          punteggioMax: 10,
-          statoValutazione: 'in_attesa_docente',
-          spiegazioneSbloccata: false,
-        },
-      ],
-      punteggioAutoChiuse: 10,
-      punteggioMassimoTotale: 20,
-      puntiAssegnati: 10,
-    },
-    {
-      id: 'csg-sara-scienze-curr',
-      quizId: 'qz-scienze-fotosintesi',
-      materia: 'Scienze',
-      materiaId: 'scienze',
-      classeId: '2A',
-      studenteId: 'stu-sara',
-      studenteNome: 'Sara Neri',
-      numeroTentativo: 1,
-      isRipasso: false,
-      inviatoAlDocente: true,
-      dataInvio: dataIsoGiorniFa(2),
-      stato: 'revisionato_docente',
-      risposte: [
-        {
-          domandaId: 'quiz-scienze-1',
-          tipo: 'chiusa',
-          indiceSelezionato: 0,
-          esitoAutomatico: 'esatta',
-          punteggioMax: 10,
-          punteggioAutomatico: 10,
-          punteggioFinale: 10,
-          statoValutazione: 'confermata_docente',
-          spiegazioneSbloccata: false,
-        },
-        {
-          domandaId: 'quiz-scienze-2',
-          tipo: 'aperta',
-          testoRisposta: 'Ossigeno',
-          esitoAutomatico: 'in_attesa_docente',
-          punteggioMax: 10,
-          punteggioFinale: 10,
-          statoValutazione: 'revisionata_docente',
-          spiegazioneSbloccata: false,
-        },
-      ],
-      punteggioAutoChiuse: 10,
-      punteggioDocenteTotale: 20,
-      punteggioMassimoTotale: 20,
-      puntiAssegnati: 20,
-    },
-    {
-      id: 'csg-sara-mate-curr',
-      quizId: 'qz-mate-equivalenze',
-      materia: 'Matematica',
-      materiaId: 'matematica',
-      classeId: '2A',
-      studenteId: 'stu-sara',
-      studenteNome: 'Sara Neri',
-      numeroTentativo: 1,
-      isRipasso: false,
-      inviatoAlDocente: true,
-      dataInvio: dataIsoGiorniFa(1),
-      stato: 'revisionato_docente',
-      risposte: [
-        {
-          domandaId: 'quiz-mate-1',
-          tipo: 'numerica',
-          testoRisposta: '300',
-          esitoAutomatico: 'esatta',
-          punteggioMax: 10,
-          punteggioAutomatico: 10,
-          punteggioFinale: 10,
-          statoValutazione: 'confermata_docente',
-          spiegazioneSbloccata: false,
-        },
-        {
-          domandaId: 'quiz-mate-3',
-          tipo: 'chiusa',
-          indiceSelezionato: 1,
-          esitoAutomatico: 'errata',
-          punteggioMax: 10,
-          punteggioAutomatico: 0,
-          punteggioFinale: 5,
-          statoValutazione: 'revisionata_docente',
-          spiegazioneSbloccata: false,
-        },
-      ],
-      punteggioAutoChiuse: 10,
-      punteggioDocenteTotale: 15,
-      punteggioMassimoTotale: 20,
-      puntiAssegnati: 15,
-    },
-    {
-      id: 'csg-marco-compito-1',
-      quizId: 'qz-scienze-compito-1',
-      materia: 'Scienze',
-      materiaId: 'scienze',
-      classeId: '2A',
-      studenteId: 'stu-marco',
-      studenteNome: 'Marco Rossi',
-      numeroTentativo: 1,
-      isRipasso: false,
-      conteggiaNelPercorso: false,
-      inviatoAlDocente: true,
-      dataInvio: dataIsoGiorniFa(1),
-      stato: 'inviato_in_attesa',
-      risposte: [
-        {
-          domandaId: 'quiz-scienze-3',
-          tipo: 'chiusa',
-          indiceSelezionato: 0,
-          esitoAutomatico: 'in_attesa_docente',
-          punteggioMax: 10,
-          statoValutazione: 'in_attesa_docente',
-          spiegazioneSbloccata: false,
-        },
-        {
-          domandaId: 'quiz-scienze-4',
-          tipo: 'aperta',
-          testoRisposta: 'Trasformano i resti in sostanze nutritive per il terreno.',
-          esitoAutomatico: 'in_attesa_docente',
-          punteggioMax: 10,
-          statoValutazione: 'in_attesa_docente',
-          spiegazioneSbloccata: false,
-        },
-      ],
-      punteggioAutoChiuse: 0,
-      punteggioMassimoTotale: 20,
-      puntiAssegnati: 0,
-    },
-  ];
-}
-
-const TENTATIVI_INIZIALI: TentativoQuiz[] = [
-  {
-    id: 'tent-1',
-    istitutoId: 'ist-salvemini',
-    studenteNome: 'Marco Rossi',
-    materia: 'Scienze',
-    domandaId: 'quiz-scienze-1',
-    modalita: 'verifica',
-    corretta: true,
-    correttaConTolleranza: false,
-    dataOra: 'Oggi, 09:40',
-  },
-  {
-    id: 'tent-2',
-    istitutoId: 'ist-salvemini',
-    studenteNome: 'Marco Rossi',
-    materia: 'Matematica',
-    domandaId: 'quiz-mate-1',
-    modalita: 'ripasso',
-    corretta: true,
-    correttaConTolleranza: false,
-    dataOra: 'Ieri, 16:20',
-  },
-];
-
-const STANZE_CHAT_INIZIALI: StanzaChatDidattica[] = [
-  {
-    id: 'stanza-scienze-2a',
-    istitutoId: 'ist-salvemini',
-    classe: '2A',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi',
-    nomeStanza: 'Classe 2A — Scienze',
-    studentiAbilitati: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
-  },
-  {
-    id: 'stanza-mate-2a',
-    istitutoId: 'ist-salvemini',
-    classe: '2A',
-    materia: 'Matematica',
-    materiaId: 'matematica',
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi',
-    nomeStanza: 'Classe 2A — Matematica',
-    studentiAbilitati: ['Marco Rossi', 'Sara Neri'],
-  },
-  {
-    id: 'stanza-italiano-2a',
-    istitutoId: 'ist-salvemini',
-    classe: '2A',
-    materia: 'Italiano',
-    materiaId: 'italiano',
-    docenteId: 'doc-2',
-    docenteNome: 'Prof. Lorenzo Conti',
-    nomeStanza: 'Classe 2A — Italiano',
-    studentiAbilitati: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
-  },
-  {
-    id: 'stanza-inglese-2a',
-    istitutoId: 'ist-salvemini',
-    classe: '2A',
-    materia: 'Inglese',
-    materiaId: 'inglese',
-    docenteId: 'doc-3',
-    docenteNome: 'Prof.ssa Giulia Ferri',
-    nomeStanza: 'Classe 2A — Inglese',
-    studentiAbilitati: ['Marco Rossi', 'Sara Neri', 'Luca Verdi'],
-  },
-  {
-    id: 'stanza-info-1b',
-    istitutoId: 'ist-panetti',
-    classe: '1B',
-    materia: 'Informatica',
-    materiaId: 'informatica',
-    docenteId: 'doc-4',
-    docenteNome: 'Prof. Paolo Nardi',
-    nomeStanza: 'Classe 1B — Informatica',
-    studentiAbilitati: ['Giulia Rossi', 'Davide Blu'],
-  },
-];
-
-const MESSAGGI_CHAT_INIZIALI: MessaggioChat[] = [
-  {
-    id: 'msg-1',
-    stanzaId: 'stanza-scienze-2a',
-    tipoCanale: 'classe',
-    classeId: '2A',
-    materiaId: 'scienze',
-    materia: 'Scienze',
-    mittenteId: 'doc-1',
-    autore: 'Prof.ssa Elena Bianchi',
-    ruolo: 'docente',
-    testo: 'Buongiorno ragazzi, ho caricato la scheda semplificata sulla fotosintesi!',
-    orario: '09:15',
-    timestamp: dataIsoGiorniFa(1),
-  },
-  {
-    id: 'msg-2',
-    stanzaId: 'stanza-scienze-2a',
-    tipoCanale: 'classe',
-    classeId: '2A',
-    materiaId: 'scienze',
-    materia: 'Scienze',
-    mittenteId: 'stu-marco',
-    autore: 'Marco Rossi',
-    ruolo: 'studente',
-    testo: 'Grazie prof, la sto ascoltando ora con la sintesi vocale.',
-    orario: '09:18',
-    timestamp: dataIsoGiorniFa(1),
-  },
-  {
-    id: 'msg-3',
-    stanzaId: 'stanza-scienze-2a',
-    tipoCanale: 'privato',
-    classeId: '2A',
-    materiaId: 'scienze',
-    materia: 'Scienze',
-    mittenteId: 'stu-marco',
-    destinatarioId: 'doc-1',
-    destinatarioNome: 'Prof.ssa Elena Bianchi',
-    autore: 'Marco Rossi',
-    ruolo: 'studente',
-    testo: 'Prof.ssa, nella domanda aperta sugli ecosistemi va bene una frase breve?',
-    orario: '09:25',
-    timestamp: dataIsoGiorniFa(0),
-  },
-  {
-    id: 'msg-4',
-    stanzaId: 'stanza-scienze-2a',
-    tipoCanale: 'privato',
-    classeId: '2A',
-    materiaId: 'scienze',
-    materia: 'Scienze',
-    mittenteId: 'doc-1',
-    destinatarioId: 'stu-marco',
-    destinatarioNome: 'Marco Rossi',
-    autore: 'Prof.ssa Elena Bianchi',
-    ruolo: 'docente',
-    testo: 'Sì Marco, una frase chiara va benissimo. La valuterò io personalmente.',
-    orario: '09:29',
-    timestamp: dataIsoGiorniFa(0),
-  },
-  {
-    id: 'msg-5',
-    stanzaId: 'stanza-mate-2a',
-    tipoCanale: 'classe',
-    classeId: '2A',
-    materiaId: 'matematica',
-    materia: 'Matematica',
-    mittenteId: 'doc-1',
-    autore: 'Prof.ssa Elena Bianchi',
-    ruolo: 'docente',
-    testo: 'Ricordate di attivare la linea dei numeri nei quiz sulle equivalenze.',
-    orario: '10:05',
-    timestamp: dataIsoGiorniFa(1),
-  },
-  {
-    id: 'msg-6',
-    stanzaId: 'stanza-italiano-2a',
-    tipoCanale: 'classe',
-    classeId: '2A',
-    materiaId: 'italiano',
-    materia: 'Italiano',
-    mittenteId: 'doc-2',
-    autore: 'Prof. Lorenzo Conti',
-    ruolo: 'docente',
-    testo: 'Ciao 2A, domani ripassiamo insieme soggetto e predicato nominale.',
-    orario: '11:10',
-    timestamp: dataIsoGiorniFa(0),
-  },
-  {
-    id: 'msg-7',
-    stanzaId: 'stanza-inglese-2a',
-    tipoCanale: 'classe',
-    classeId: '2A',
-    materiaId: 'inglese',
-    materia: 'Inglese',
-    mittenteId: 'doc-3',
-    autore: 'Prof.ssa Giulia Ferri',
-    ruolo: 'docente',
-    testo: 'Nel quiz sul Present Simple potete ripetere l’esercizio per consolidare i punti.',
-    orario: '12:00',
-    timestamp: dataIsoGiorniFa(0),
-  },
-];
-
-const NOTIFICHE_INIZIALI: NotificaDidattica[] = [
-  {
-    id: 'not-1',
-    destinatarioRuolo: 'famiglia',
-    istitutoId: 'ist-salvemini',
-    studenteRiferimento: 'Marco Rossi',
-    studenteId: 'stu-marco',
-    studenteEmail: 'marco.rossi@salvemini.edu.it',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    tipo: 'traguardo_raggiunto',
-    eventoFamiglia: 'nuovo_badge',
-    titolo: 'Nuovo badge sbloccato da Marco Rossi',
-    messaggio:
-      'Marco ha ottenuto il badge "Costanza Settimanale" completando le attività di Scienze.',
-    dataOra: 'Oggi, 09:42',
-    letta: false,
-  },
-  {
-    id: 'not-fam-com-pending',
-    destinatarioRuolo: 'famiglia',
-    istitutoId: 'ist-salvemini',
-    studenteRiferimento: 'Marco Rossi',
-    studenteId: 'stu-marco',
-    studenteEmail: 'marco.rossi@salvemini.edu.it',
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi',
-    destinatariFamiglia: ['Laura Rossi (Genitore)'],
-    classeId: '2A',
-    materia: 'Matematica',
-    materiaId: 'matematica',
-    tipo: 'suggerimento_ripasso',
-    titolo: 'Suggerimento di ripasso in Matematica',
-    messaggio:
-      'Consigliamo di rivedere insieme le frazioni equivalenti utilizzando la scheda visiva e la sintesi vocale prima del prossimo allenamento.',
-    dataOra: '27/12/2026, 09:15',
-    letta: false,
-  },
-  {
-    id: 'not-2',
-    destinatarioRuolo: 'famiglia',
-    istitutoId: 'ist-salvemini',
-    studenteRiferimento: 'Marco Rossi',
-    studenteId: 'stu-marco',
-    studenteEmail: 'marco.rossi@salvemini.edu.it',
-    docenteId: 'doc-1',
-    docenteNome: 'Prof.ssa Elena Bianchi',
-    materia: 'Matematica',
-    materiaId: 'matematica',
-    tipo: 'nuovo_materiale',
-    titolo: 'Nuovo piano personalizzato pubblicato',
-    messaggio:
-      'La Prof.ssa Elena Bianchi ha condiviso lo schema passo-passo sulle equivalenze con il metro.',
-    dataOra: '26/12/2026, 15:10',
-    letta: true,
-    presaVisioneDataOra: '26/12/2026, 17:05',
-  },
-  {
-    id: 'not-3',
-    destinatarioRuolo: 'docente',
-    istitutoId: 'ist-salvemini',
-    docenteId: 'doc-1',
-    studenteRiferimento: 'Marco Rossi',
-    studenteId: 'stu-marco',
-    classeId: '2A',
-    materia: 'Scienze',
-    materiaId: 'scienze',
-    tipo: 'comunicazione',
-    titolo: 'Verifica completata con supporti compensativi',
-    messaggio:
-      'Marco Rossi ha completato il quiz di Scienze utilizzando la sintesi vocale sincronizzata.',
-    dataOra: 'Oggi, 09:41',
-    letta: false,
-  },
-];
-
 const OBIETTIVO_DEFAULT: ObiettivoClasse = {
-  istitutoId: 'ist-salvemini',
-  classe: '2A',
-  titolo: 'Sfida Cooperativa 2A: 300 XP di gruppo',
-  puntiAttuali: 111,
-  puntiObiettivo: 300,
+  istitutoId: '',
+  classe: '',
+  titolo: 'Obiettivo cooperativo di gruppo',
+  puntiAttuali: 0,
+  puntiObiettivo: 200,
 };
 
 function costruisciConsigliatiDaMateriali(
@@ -2632,20 +1100,7 @@ function formattaSoluzioneDomanda(domanda: DomandaQuiz): string {
   return domanda.rispostaAttesa ?? 'Valutazione a cura del docente';
 }
 
-const LIKES_SEED_QUIZ: Record<string, number> = {
-  'qz-scienze-fotosintesi': 16,
-  'qz-scienze-ecosistemi': 22,
-  'qz-mate-frazioni': 11,
-  'qz-mate-equivalenze': 19,
-  'qz-italiano-grammatica': 13,
-  'qz-inglese-vocaboli': 15,
-  'qz-info-hardware': 14,
-  'qz-pub-panetti-mate-1': 27,
-  'qz-pub-duni-ita-1': 19,
-  'qz-pub-duni-storia-1': 24,
-  'qz-pub-fermi-sci-1': 31,
-  'qz-pub-galilei-ing-1': 17,
-};
+const LIKES_SEED_QUIZ: Record<string, number> = {};
 
 function normalizzaLikesQuiz(quiz: QuizDidattico): QuizDidattico {
   const likesSeed = LIKES_SEED_QUIZ[quiz.id] ?? 0;
@@ -3012,325 +1467,188 @@ function rilevaTraguardiFamigliaDopoConsegne(params: {
 }
 
 function creaStatoIniziale(): StatoDidattica {
-  const chiaveMarco = normalizzaTesto('Marco Rossi');
-  const chiaveSara = normalizzaTesto('Sara Neri');
-  const chiaveLuca = normalizzaTesto('Luca Verdi');
-  const chiaveGiulia = normalizzaTesto('Giulia Rossi');
-  const chiaveDavide = normalizzaTesto('Davide Blu');
-
   return {
-    gruppiClasse: GRUPPI_INIZIALI,
-    materiali: MATERIALI_INIZIALI,
-    consigliatiPerDocente: costruisciConsigliatiDaMateriali(MATERIALI_INIZIALI),
-    domandeQuiz: DOMANDE_QUIZ_INIZIALI,
-    quizDidattici: [
-      ...QUIZ_DIDATTICI_INIZIALI,
-      ...QUIZ_ARCHIVIO_PUBBLICO_EXT_INIZIALI,
-    ].map(normalizzaLikesQuiz),
-    consegneQuiz: creaConsegneIniziali(),
+    gruppiClasse: [],
+    materiali: [],
+    consigliatiPerDocente: {},
+    domandeQuiz: [],
+    quizDidattici: [],
+    consegneQuiz: [],
     ripassiArchivioPubblico: {},
     tracciamentoErroriEsercizi: {},
-    storicoTentativi: TENTATIVI_INIZIALI,
+    storicoTentativi: [],
     erroriConsecutiviPerStudenteMateria: {},
-    nomiStudentiTracciati: {
-      [chiaveMarco]: 'Marco Rossi',
-      [chiaveSara]: 'Sara Neri',
-      [chiaveLuca]: 'Luca Verdi',
-      [chiaveGiulia]: 'Giulia Rossi',
-      [chiaveDavide]: 'Davide Blu',
-    },
-    puntiXpPerStudente: {
-      [chiaveMarco]: 76,
-      [chiaveSara]: 35,
-      [chiaveLuca]: 0,
-      [chiaveGiulia]: 0,
-      [chiaveDavide]: 0,
-    },
-    badgePerStudente: {
-      [chiaveMarco]: ['Primo Quiz Completato', 'Costanza Settimanale'],
-      [chiaveSara]: ['Primo Quiz Completato'],
-    },
+    nomiStudentiTracciati: {},
+    puntiXpPerStudente: {},
+    badgePerStudente: {},
     domandeSuperatePerStudente: {},
-    configurazioneStrumentiPerStudente: {
-      [ID_STUDENTE_DEFAULT]: {
-        ...CONFIGURAZIONE_STRUMENTI_DEFAULT,
-        sintesiVocaleAttiva: true,
-        tolleranzaOrtograficaAttiva: true,
-      },
-    },
+    configurazioneStrumentiPerStudente: {},
     overrideStrumentiPerQuiz: {},
     esitoOnboardingPerStudente: {},
-    obiettiviClasse: [
-      OBIETTIVO_DEFAULT,
-      {
-        istitutoId: 'ist-panetti',
-        classe: '1B',
-        titolo: 'Sfida Cooperativa 1B: 300 XP di gruppo',
-        puntiAttuali: 0,
-        puntiObiettivo: 300,
-      },
-    ],
-    stanzeChat: STANZE_CHAT_INIZIALI,
-    messaggiChat: MESSAGGI_CHAT_INIZIALI,
-    notifiche: NOTIFICHE_INIZIALI,
+    obiettiviClasse: [],
+    stanzeChat: [],
+    messaggiChat: [],
+    notifiche: [],
     sessioniCompensativeNotificate: {},
     percorsiQuizNotificati: [],
     cadenzaRiepilogo: 'settimanale',
   };
 }
 
-function isRecord(valore: unknown): valore is Record<string, unknown> {
-  return typeof valore === 'object' && valore !== null && !Array.isArray(valore);
-}
-
 function caricaStatoDidattica(): StatoDidattica {
-  const base = creaStatoIniziale();
-  if (typeof window === 'undefined') return base;
-
-  try {
-    const raw = window.localStorage.getItem(CHIAVE_STORAGE_DIDATTICA);
-    if (!raw) return base;
-
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return base;
-
-    // Migrazione: ogni studente abilitato è DSA e i nomi docenti demo sono allineati ad AuthContext
-    const gruppiSalvati = Array.isArray(parsed.gruppiClasse)
-      ? (parsed.gruppiClasse as GruppoClasse[]).map((gruppo) => {
-          const abilitati = Array.isArray(gruppo.studentiAbilitati)
-            ? gruppo.studentiAbilitati
-            : [];
-          const dsaAllineati = unisciStudentiDsa(abilitati, gruppo.studentiDsa);
-          return {
-            ...gruppo,
-            materiaId: gruppo.materiaId ?? generaMateriaId(gruppo.materia),
-            docenteNome: normalizzaNomeDocenteDemo(gruppo.docenteNome),
-            isLinguistica:
-              typeof gruppo.isLinguistica === 'boolean'
-                ? gruppo.isLinguistica
-                : controllaMateriaLinguistica(gruppo.materia),
-            studentiAbilitati: dsaAllineati,
-            partecipanti:
-              Array.isArray(gruppo.partecipanti) && gruppo.partecipanti.length > 0
-                ? gruppo.partecipanti
-                : costruisciPartecipantiDaNomi(dsaAllineati),
-            studentiDsa: dsaAllineati,
-          };
-        })
-      : base.gruppiClasse;
-
-    const stanzeSalvate = Array.isArray(parsed.stanzeChat)
-      ? (parsed.stanzeChat as StanzaChatDidattica[]).map((stanza) => ({
-          ...stanza,
-          materiaId: stanza.materiaId ?? generaMateriaId(stanza.materia),
-          docenteNome: normalizzaNomeDocenteDemo(stanza.docenteNome),
-          studentiAbilitati: Array.isArray(stanza.studentiAbilitati)
-            ? stanza.studentiAbilitati
-            : [],
-        }))
-      : base.stanzeChat;
-
-    const materialiSalvatiBase = Array.isArray(parsed.materiali)
-      ? (parsed.materiali as MaterialeDidattico[]).map((mat) => ({
-          ...mat,
-          autoreNome: normalizzaNomeDocenteDemo(mat.autoreNome) ?? mat.autoreNome,
-          consigliatoDaDocenteNome: normalizzaNomeDocenteDemo(
-            mat.consigliatoDaDocenteNome
-          ),
-          materiaId: mat.materiaId ?? generaMateriaId(mat.materia),
-          origine: mat.origine ?? 'docente',
-          paroleChiave: Array.isArray(mat.paroleChiave) ? mat.paroleChiave : [],
-          piaciutiDaUtenti: Array.isArray(mat.piaciutiDaUtenti)
-            ? mat.piaciutiDaUtenti
-            : mat.piaciutoDaMe
-              ? [ID_STUDENTE_DEFAULT]
-              : [],
-        }))
-      : base.materiali;
-
-    const idsMatEsistenti = new Set(materialiSalvatiBase.map((m) => m.id));
-    const nuoviSeedMaterialiIds = new Set([
-      'mat-bozza-archivio-vulcani',
-      'mat-pub-panetti-info',
-      'mat-pub-duni-ita',
-      'mat-pub-fermi-sci',
-    ]);
-    const materialiSalvati = [
-      ...materialiSalvatiBase,
-      ...MATERIALI_INIZIALI.filter(
-        (m) => nuoviSeedMaterialiIds.has(m.id) && !idsMatEsistenti.has(m.id)
-      ),
-    ];
-
-    const consigliatiPerDocente: Record<string, string[]> = isRecord(
-      parsed.consigliatiPerDocente
-    )
-      ? (parsed.consigliatiPerDocente as Record<string, string[]>)
-      : costruisciConsigliatiDaMateriali(materialiSalvati);
-
-    const quizSalvatiBase = Array.isArray(parsed.quizDidattici)
-      ? (parsed.quizDidattici as QuizDidattico[]).map((quiz) =>
-          normalizzaLikesQuiz({
-            ...quiz,
-            docenteNome: normalizzaNomeDocenteDemo(quiz.docenteNome) ?? quiz.docenteNome,
-          })
-        )
-      : base.quizDidattici;
-
-    const idsQuizEsistenti = new Set(quizSalvatiBase.map((q) => q.id));
-    const quizDaAggiungere = [
-      ...QUIZ_DIDATTICI_INIZIALI.filter(
-        (q) =>
-          (q.id === 'qz-scienze-compito-1' ||
-            q.id === 'qz-bozza-scienze-vulcani' ||
-            q.id === 'qz-bozza-archivio-sistema-solare') &&
-          !idsQuizEsistenti.has(q.id)
-      ),
-      ...QUIZ_ARCHIVIO_PUBBLICO_EXT_INIZIALI.filter((q) => !idsQuizEsistenti.has(q.id)),
-    ].map(normalizzaLikesQuiz);
-    const quizSalvati = [...quizSalvatiBase, ...quizDaAggiungere];
-
-    const consegneSalvateBase = Array.isArray(parsed.consegneQuiz)
-      ? (parsed.consegneQuiz as ConsegnaQuiz[])
-      : base.consegneQuiz;
-    const idsConsegne = new Set(consegneSalvateBase.map((c) => c.id));
-    const consegneSalvate = [
-      ...consegneSalvateBase,
-      ...base.consegneQuiz.filter(
-        (c) => c.id === 'csg-marco-compito-1' && !idsConsegne.has(c.id)
-      ),
-    ];
-
-    const messaggiSalvati = Array.isArray(parsed.messaggiChat)
-      ? (parsed.messaggiChat as MessaggioChat[]).map((msg) => ({
-          ...msg,
-          autore: normalizzaNomeDocenteDemo(msg.autore) ?? msg.autore,
-          destinatarioNome: normalizzaNomeDocenteDemo(msg.destinatarioNome),
-        }))
-      : base.messaggiChat;
-
-    let obiettiviSalvati: ObiettivoClasse[] =
-      Array.isArray(parsed.obiettiviClasse) && parsed.obiettiviClasse.length > 0
-        ? (parsed.obiettiviClasse as ObiettivoClasse[])
-        : base.obiettiviClasse;
-
-    for (const gruppo of gruppiSalvati) {
-      obiettiviSalvati = sincronizzaObiettivoClasse(
-        obiettiviSalvati,
-        gruppiSalvati,
-        gruppo.istitutoId,
-        gruppo.nome
-      );
-    }
-
-    const cadenzaValida: CadenzaRiepilogo =
-      parsed.cadenzaRiepilogo === 'settimanale' ||
-      parsed.cadenzaRiepilogo === 'bisettimanale' ||
-      parsed.cadenzaRiepilogo === 'mensile'
-        ? parsed.cadenzaRiepilogo
-        : 'settimanale';
-
-    const notificheSalvatiBase = Array.isArray(parsed.notifiche)
-      ? (parsed.notifiche as NotificaDidattica[])
-      : base.notifiche;
-    const idsNotifiche = new Set(notificheSalvatiBase.map((n) => n.id));
-    const notificheMigrate = [
-      ...notificheSalvatiBase,
-      ...NOTIFICHE_INIZIALI.filter(
-        (n) => n.id === 'not-fam-com-pending' && !idsNotifiche.has(n.id)
-      ),
-    ];
-
-    return {
-      gruppiClasse: gruppiSalvati,
-      materiali: materialiSalvati,
-      consigliatiPerDocente,
-      domandeQuiz: Array.isArray(parsed.domandeQuiz)
-        ? (parsed.domandeQuiz as DomandaQuiz[])
-        : base.domandeQuiz,
-      quizDidattici: quizSalvati,
-      consegneQuiz: consegneSalvate,
-      ripassiArchivioPubblico: isRecord(parsed.ripassiArchivioPubblico)
-        ? (parsed.ripassiArchivioPubblico as Record<string, RipassoQuizArchivioPubblico>)
-        : base.ripassiArchivioPubblico,
-      tracciamentoErroriEsercizi: isRecord(parsed.tracciamentoErroriEsercizi)
-        ? (parsed.tracciamentoErroriEsercizi as Record<string, TracciamentoErroriEsercizio>)
-        : base.tracciamentoErroriEsercizi,
-      storicoTentativi: Array.isArray(parsed.storicoTentativi)
-        ? (parsed.storicoTentativi as TentativoQuiz[])
-        : base.storicoTentativi,
-      erroriConsecutiviPerStudenteMateria: isRecord(
-        parsed.erroriConsecutiviPerStudenteMateria
-      )
-        ? (parsed.erroriConsecutiviPerStudenteMateria as Record<
-            string,
-            Record<string, number>
-          >)
-        : base.erroriConsecutiviPerStudenteMateria,
-      nomiStudentiTracciati: isRecord(parsed.nomiStudentiTracciati)
-        ? (parsed.nomiStudentiTracciati as Record<string, string>)
-        : base.nomiStudentiTracciati,
-      puntiXpPerStudente: isRecord(parsed.puntiXpPerStudente)
-        ? (parsed.puntiXpPerStudente as Record<string, number>)
-        : base.puntiXpPerStudente,
-      badgePerStudente: isRecord(parsed.badgePerStudente)
-        ? (parsed.badgePerStudente as Record<string, string[]>)
-        : base.badgePerStudente,
-      domandeSuperatePerStudente: isRecord(parsed.domandeSuperatePerStudente)
-        ? (parsed.domandeSuperatePerStudente as Record<string, string[]>)
-        : base.domandeSuperatePerStudente,
-      configurazioneStrumentiPerStudente: isRecord(
-        parsed.configurazioneStrumentiPerStudente
-      )
-        ? (parsed.configurazioneStrumentiPerStudente as Record<
-            string,
-            ConfigurazioneStrumentiDsa
-          >)
-        : base.configurazioneStrumentiPerStudente,
-      overrideStrumentiPerQuiz: isRecord(parsed.overrideStrumentiPerQuiz)
-        ? (parsed.overrideStrumentiPerQuiz as Record<
-            string,
-            OverrideLocaleStrumentiQuiz
-          >)
-        : base.overrideStrumentiPerQuiz,
-      esitoOnboardingPerStudente: isRecord(parsed.esitoOnboardingPerStudente)
-        ? (parsed.esitoOnboardingPerStudente as Record<
-            string,
-            EsitoConfigurazioneOnboarding
-          >)
-        : base.esitoOnboardingPerStudente,
-      obiettiviClasse: obiettiviSalvati,
-      stanzeChat: stanzeSalvate,
-      messaggiChat: messaggiSalvati,
-      notifiche: notificheMigrate,
-      sessioniCompensativeNotificate: isRecord(parsed.sessioniCompensativeNotificate)
-        ? (parsed.sessioniCompensativeNotificate as Record<string, number>)
-        : base.sessioniCompensativeNotificate,
-      percorsiQuizNotificati: Array.isArray(parsed.percorsiQuizNotificati)
-        ? (parsed.percorsiQuizNotificati as string[])
-        : base.percorsiQuizNotificati,
-      cadenzaRiepilogo: cadenzaValida,
-    };
-  } catch {
-    return base;
-  }
+  return creaStatoIniziale();
 }
 
 const DidatticaContext = createContext<DidatticaContextType | undefined>(undefined);
 
 export function DidatticaProvider({ children }: { children: ReactNode }) {
+  const { utente, isAutenticato, ruolo, istitutoAttivo, figlioAttivo } = useAuth();
   const [stato, setStato] = useState<StatoDidattica>(caricaStatoDidattica);
 
+  // Caricamento reale dal database PostgreSQL tramite FastAPI
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      window.localStorage.setItem(CHIAVE_STORAGE_DIDATTICA, JSON.stringify(stato));
-    } catch {
-      // Ignora eventuali limiti di quota dello storage del browser
+    if (!isAutenticato || !utente) {
+      setStato(creaStatoIniziale());
+      return;
     }
-  }, [stato]);
 
-  const chiaveDefault = normalizzaTesto(STUDENTE_RIFERIMENTO_DEFAULT);
+    let annullato = false;
+    const istFallback = istitutoAttivo?.id ?? '';
+    const stuIdTarget =
+      ruolo === 'studente'
+        ? Number(utente.id)
+        : ruolo === 'famiglia' && figlioAttivo
+          ? Number(figlioAttivo.id)
+          : undefined;
+    const haStuId = typeof stuIdTarget === 'number' && Number.isFinite(stuIdTarget);
+
+    const caricaDalDb = async () => {
+      try {
+        const [
+          gruppiRaw,
+          materialiMieiRaw,
+          materialiPubRaw,
+          quizMieiRaw,
+          quizPubRaw,
+          tentativiRaw,
+          convRaw,
+          notificheRaw,
+          progressiRaw,
+        ] = await Promise.all([
+          didatticaApi
+            .elencoGruppi(haStuId ? { studente_id: stuIdTarget } : undefined)
+            .catch(() => []),
+          didatticaApi
+            .elencoMateriali(haStuId ? { studente_id: stuIdTarget } : undefined)
+            .catch(() => []),
+          didatticaApi.elencoMateriali({ solo_pubblici: true }).catch(() => []),
+          didatticaApi
+            .elencoQuiz(haStuId ? { studente_id: stuIdTarget } : undefined)
+            .catch(() => []),
+          didatticaApi.elencoQuizPubblici().catch(() => []),
+          didatticaApi
+            .elencoTentativi(haStuId ? { studente_id: stuIdTarget } : undefined)
+            .catch(() => []),
+          ruolo === 'famiglia'
+            ? Promise.resolve([] as ConversazioneApi[])
+            : didatticaApi.elencoConversazioni('tutte').catch(() => []),
+          didatticaApi
+            .elencoNotifiche(haStuId ? stuIdTarget : undefined)
+            .catch(() => []),
+          haStuId
+            ? didatticaApi.ottieniProgressi(stuIdTarget).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+
+        const messaggiList = await Promise.all(
+          convRaw.map(async (conv) => {
+            try {
+              const msgs = await didatticaApi.elencoMessaggi(conv.id);
+              return msgs.map((m) => mapMessaggioApi(m, conv, istFallback));
+            } catch {
+              return [];
+            }
+          })
+        );
+
+        if (annullato) return;
+
+        const gruppi = gruppiRaw.map(mapGruppoApi);
+        const mappaMat = new Map<string, MaterialeDidattico>();
+        for (const m of [...materialiMieiRaw, ...materialiPubRaw]) {
+          const mapped = mapMaterialeApi(m, istFallback);
+          mappaMat.set(mapped.id, mapped);
+        }
+        const materiali = Array.from(mappaMat.values());
+
+        const mappaQuiz = new Map<string, QuizDidattico>();
+        for (const q of [...quizMieiRaw, ...quizPubRaw]) {
+          const mapped = mapQuizApi(q, istFallback);
+          mappaQuiz.set(mapped.id, mapped);
+        }
+        const quizDidattici = Array.from(mappaQuiz.values());
+        const domandeQuiz = quizDidattici.flatMap((q) => q.domande);
+        const consegneQuiz = tentativiRaw.map(mapTentativoApi);
+        const stanzeChat = convRaw.map((c) => mapConversazioneToStanza(c, istFallback));
+        const messaggiChat = messaggiList.flat();
+        const notifiche = notificheRaw.map((n) => mapNotificaApi(n, istFallback));
+
+        const puntiXpPerStudente: Record<string, number> = {};
+        const badgePerStudente: Record<string, string[]> = {};
+        const obiettiviClasse: ObiettivoClasse[] = [];
+
+        if (progressiRaw) {
+          const keyStu = normalizzaTesto(progressiRaw.studente_nome);
+          puntiXpPerStudente[keyStu] = progressiRaw.punteggio_generale;
+          badgePerStudente[keyStu] = progressiRaw.badge
+            .filter((b) => b.sbloccato)
+            .map((b) => b.titolo);
+          for (const o of progressiRaw.obiettivi) {
+            obiettiviClasse.push({
+              istitutoId: istFallback,
+              classe: o.gruppo_nome,
+              titolo: o.nome,
+              puntiAttuali: o.punti_gruppo,
+              puntiObiettivo: o.soglia_punti,
+            });
+          }
+        }
+
+        const consigliatiPerDocente: Record<string, string[]> = {};
+        for (const m of materiali) {
+          if (m.consigliatoDalDocente && m.consigliatoDaDocenteId) {
+            consigliatiPerDocente[m.id] = [m.consigliatoDaDocenteId];
+          }
+        }
+
+        setStato({
+          ...creaStatoIniziale(),
+          gruppiClasse: gruppi,
+          materiali,
+          consigliatiPerDocente,
+          domandeQuiz,
+          quizDidattici,
+          consegneQuiz,
+          puntiXpPerStudente,
+          badgePerStudente,
+          obiettiviClasse,
+          stanzeChat,
+          messaggiChat,
+          notifiche,
+          cadenzaRiepilogo: utente.cadenzaRiepilogo ?? 'settimanale',
+        });
+      } catch {
+        // Mantieni stato vuoto se il backend non risponde
+      }
+    };
+
+    void caricaDalDb();
+    return () => {
+      annullato = true;
+    };
+  }, [isAutenticato, utente?.id, ruolo, istitutoAttivo?.id, figlioAttivo?.id]);
+
+  const chiaveDefault = normalizzaTesto(utente?.nome ?? STUDENTE_RIFERIMENTO_DEFAULT);
 
   const puntiXp = stato.puntiXpPerStudente[chiaveDefault] ?? 0;
   const badgeSbloccati = stato.badgePerStudente[chiaveDefault] ?? [];
@@ -4479,6 +2797,10 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
   };
 
   const eliminaMateriale = (materialeId: string) => {
+    const idNum = Number(materialeId);
+    if (Number.isFinite(idNum)) {
+      void didatticaApi.eliminaMateriale(idNum).catch(() => {});
+    }
     setStato((prev) => {
       const nextConsigliati = { ...prev.consigliatiPerDocente };
       delete nextConsigliati[materialeId];
@@ -4495,6 +2817,22 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       ...prev,
       materiali: applicaToggleLike(prev.materiali, materialeId, utenteId),
     }));
+    const idNum = Number(materialeId);
+    if (Number.isFinite(idNum)) {
+      void didatticaApi
+        .toggleLikeMateriale(idNum)
+        .then((res) => {
+          setStato((prev) => ({
+            ...prev,
+            materiali: prev.materiali.map((m) =>
+              m.id === materialeId
+                ? { ...m, likes: res.num_like, piaciutoDaMe: res.piaciuto_da_me }
+                : m
+            ),
+          }));
+        })
+        .catch(() => {});
+    }
   };
 
   const attivaLikeQuiz = (quizId: string, utenteId?: string) => {
@@ -4502,6 +2840,22 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       ...prev,
       quizDidattici: applicaToggleLike(prev.quizDidattici, quizId, utenteId),
     }));
+    const idNum = Number(quizId);
+    if (Number.isFinite(idNum)) {
+      void didatticaApi
+        .toggleLikeQuiz(idNum)
+        .then((res) => {
+          setStato((prev) => ({
+            ...prev,
+            quizDidattici: prev.quizDidattici.map((q) =>
+              q.id === quizId
+                ? { ...q, likes: res.num_like, piaciutoDaMe: res.piaciuto_da_me }
+                : q
+            ),
+          }));
+        })
+        .catch(() => {});
+    }
   };
 
   const attivaConsigliatoDocente = (
@@ -5289,6 +3643,10 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
   };
 
   const eliminaQuiz = (quizId: string) => {
+    const idNum = Number(quizId);
+    if (Number.isFinite(idNum)) {
+      void didatticaApi.eliminaQuiz(idNum).catch(() => {});
+    }
     setStato((prev) => ({
       ...prev,
       quizDidattici: prev.quizDidattici.filter((q) => q.id !== quizId),
@@ -7518,6 +5876,11 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       ...prev,
       messaggiChat: [...prev.messaggiChat, nuovoMessaggio],
     }));
+
+    const convIdNum = Number(stanzaId);
+    if (Number.isFinite(convIdNum)) {
+      void didatticaApi.inviaMessaggio(convIdNum, testoPulito).catch(() => {});
+    }
   };
 
   const inviaMessaggioChat = (
@@ -7554,6 +5917,11 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       ...prev,
       messaggiChat: [...prev.messaggiChat, nuovoMessaggio],
     }));
+
+    const convIdNum = Number(stanzaId);
+    if (Number.isFinite(convIdNum)) {
+      void didatticaApi.inviaMessaggio(convIdNum, testoPulito).catch(() => {});
+    }
   };
 
   // --- Notifiche & Avvisi ---
@@ -7622,6 +5990,18 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       titolo: dati.titolo?.trim() || `Suggerimento di ripasso in ${dati.materia}`,
       messaggio: messaggioPulito,
     });
+
+    const idStuNum = Number(dati.studenteId);
+    if (Number.isFinite(idStuNum)) {
+      void didatticaApi
+        .inviaSuggerimentoRipasso({
+          id_studente: idStuNum,
+          tipo: 'suggerimento_ripasso',
+          titolo: dati.titolo?.trim() || `Suggerimento di ripasso in ${dati.materia}`,
+          testo: messaggioPulito,
+        })
+        .catch(() => {});
+    }
   };
 
   const registraSessioneStrumentiCompensativi = (params: {
@@ -7673,10 +6053,18 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       notifiche: [nuovaNotifica, ...prev.notifiche],
     }));
 
+    void didatticaApi
+      .registraSessioneCompensativa({ strumenti_usati: ['strumenti_compensativi'] })
+      .catch(() => {});
+
     return true;
   };
 
   const segnaNotificaLetta = (notificaId: string) => {
+    const idNum = Number(notificaId);
+    if (Number.isFinite(idNum)) {
+      void didatticaApi.segnaNotificaLetta(idNum).catch(() => {});
+    }
     setStato((prev) => ({
       ...prev,
       notifiche: prev.notifiche.map((notifica) =>
@@ -7686,6 +6074,10 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
   };
 
   const confermaPresaVisione = (notificaId: string) => {
+    const idNum = Number(notificaId);
+    if (Number.isFinite(idNum)) {
+      void didatticaApi.confermaPresaVisione(idNum).catch(() => {});
+    }
     const timestamp = formattaDataOraCompleta();
     setStato((prev) => ({
       ...prev,

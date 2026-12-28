@@ -2,13 +2,18 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..database import get_db
 from ..security import crea_hash_password, crea_token_jwt, genera_codice_token
-from .auth import ContestoAutenticato, ottieni_contesto_corrente
+from .auth import (
+    ContestoAutenticato,
+    ottieni_classe_attiva_studente,
+    ottieni_contesto_corrente,
+)
 
 router = APIRouter(prefix="/famiglia", tags=["Famiglia e Token"])
 
@@ -16,17 +21,17 @@ router = APIRouter(prefix="/famiglia", tags=["Famiglia e Token"])
 def _valida_e_recupera_token(
     codice_token: str,
     db: Session,
-) -> tuple[models.TokenFamiglia, models.Studente, models.Istituto]:
+) -> tuple[models.Token, models.Studente, models.Utente, models.Istituto]:
     codice_pulito = codice_token.strip().upper()
-    if not re.fullmatch(r"[A-Z0-9]{8,32}", codice_pulito):
+    if not re.fullmatch(r"[A-Z0-9-]{8,32}", codice_pulito):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Il codice di attivazione deve contenere almeno 8 caratteri alfanumerici.",
+            detail="Il codice di attivazione deve contenere almeno 8 caratteri.",
         )
 
     token = (
-        db.query(models.TokenFamiglia)
-        .filter(models.TokenFamiglia.codice == codice_pulito)
+        db.query(models.Token)
+        .filter(func.upper(models.Token.codice) == codice_pulito)
         .first()
     )
     if token is None or not token.attivo:
@@ -35,7 +40,6 @@ def _valida_e_recupera_token(
             detail="Codice di attivazione non valido o non più attivo.",
         )
 
-    # SQLite restituisce date senza fuso orario: lo normalizziamo a UTC
     scadenza = token.scadenza
     if scadenza.tzinfo is None:
         scadenza = scadenza.replace(tzinfo=timezone.utc)
@@ -48,7 +52,7 @@ def _valida_e_recupera_token(
             detail="Il codice di attivazione è scaduto.",
         )
 
-    if token.utilizzi_attuali >= token.max_utilizzi:
+    if token.utilizzi_effettuati >= token.numero_utilizzi:
         token.attivo = False
         db.commit()
         raise HTTPException(
@@ -58,24 +62,31 @@ def _valida_e_recupera_token(
 
     studente = (
         db.query(models.Studente)
-        .filter(
-            models.Studente.id == token.studente_id,
-            models.Studente.istituto_id == token.istituto_id,
-        )
+        .filter(models.Studente.id == token.id_studente)
         .first()
     )
-    istituto = (
-        db.query(models.Istituto)
-        .filter(models.Istituto.id == token.istituto_id)
+    utente_stu = (
+        db.query(models.Utente)
+        .filter(models.Utente.id == token.id_studente)
         .first()
     )
-    if studente is None or istituto is None:
+    if studente is None or utente_stu is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Il token non è collegato a uno studente valido.",
         )
+    istituto = (
+        db.query(models.Istituto)
+        .filter(models.Istituto.id == studente.id_istituto)
+        .first()
+    )
+    if istituto is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Istituto dello studente non trovato.",
+        )
 
-    return token, studente, istituto
+    return token, studente, utente_stu, istituto
 
 
 def _costruisci_lista_figli(
@@ -83,34 +94,111 @@ def _costruisci_lista_figli(
     db: Session,
 ) -> list[schemas.FiglioCollegatoOut]:
     righe = (
-        db.query(models.Studente, models.Istituto)
+        db.query(models.Studente, models.Utente, models.Istituto)
+        .join(models.Utente, models.Utente.id == models.Studente.id)
         .join(
-            models.FamigliaStudente,
-            models.FamigliaStudente.studente_id == models.Studente.id,
+            models.StudenteFamiglia,
+            models.StudenteFamiglia.id_studente == models.Studente.id,
         )
-        .join(
-            models.Istituto,
-            models.Istituto.id == models.FamigliaStudente.istituto_id,
-        )
-        .filter(
-            models.FamigliaStudente.famiglia_id == famiglia_id,
-            models.Studente.istituto_id == models.FamigliaStudente.istituto_id,
-        )
-        .order_by(models.Studente.nome)
+        .join(models.Istituto, models.Istituto.id == models.Studente.id_istituto)
+        .filter(models.StudenteFamiglia.id_famiglia == famiglia_id)
+        .order_by(models.Utente.nome)
         .all()
     )
 
     return [
         schemas.FiglioCollegatoOut(
             id=studente.id,
-            nome=studente.nome,
-            email=studente.email,
-            classe=studente.classe,
-            profilo_dsa=studente.profilo_dsa,
-            onboarding_completato=studente.onboarding_completato,
+            nome=utente_stu.nome,
+            email=utente_stu.email,
+            classe=ottieni_classe_attiva_studente(db, studente.id) or "",
+            profilo_dsa=bool(studente.profilo_dsa),
+            onboarding_completato=bool(studente.onboarding_completato),
             istituto=istituto,
         )
-        for studente, istituto in righe
+        for studente, utente_stu, istituto in righe
+    ]
+
+
+@router.get(
+    "/token/{studente_id}",
+    response_model=schemas.TokenFamigliaOut | None,
+)
+def ottieni_token_attivo_studente(
+    studente_id: int,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    if contesto.ruolo == "studente" and contesto.id_soggetto != studente_id:
+        raise HTTPException(status_code=403, detail="Accesso non consentito.")
+    if contesto.ruolo == "famiglia":
+        col = (
+            db.query(models.StudenteFamiglia)
+            .filter_by(id_studente=studente_id, id_famiglia=contesto.id_soggetto)
+            .first()
+        )
+        if col is None:
+            raise HTTPException(status_code=403, detail="Studente non collegato.")
+
+    token = (
+        db.query(models.Token)
+        .filter(
+            models.Token.id_studente == studente_id,
+            models.Token.attivo.is_(True),
+        )
+        .first()
+    )
+    if token is None:
+        return None
+    studente = db.query(models.Studente).filter_by(id=studente_id).first()
+    utente_stu = db.query(models.Utente).filter_by(id=studente_id).first()
+    if studente is None or utente_stu is None:
+        return None
+    return schemas.TokenFamigliaOut(
+        codice=token.codice,
+        studente_id=studente.id,
+        studente_nome=utente_stu.nome,
+        istituto_id=studente.id_istituto,
+        max_utilizzi=token.numero_utilizzi,
+        utilizzi_attuali=token.utilizzi_effettuati,
+        scadenza=token.scadenza,
+        attivo=bool(token.attivo),
+    )
+
+
+@router.get(
+    "/studenti/{studente_id}/familiari",
+    response_model=list[schemas.FamiliareAssociatoOut],
+)
+def elenco_familiari_studente(
+    studente_id: int,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    if contesto.ruolo == "studente" and contesto.id_soggetto != studente_id:
+        raise HTTPException(status_code=403, detail="Accesso non consentito.")
+    if contesto.ruolo == "famiglia":
+        col = (
+            db.query(models.StudenteFamiglia)
+            .filter_by(id_studente=studente_id, id_famiglia=contesto.id_soggetto)
+            .first()
+        )
+        if col is None:
+            raise HTTPException(status_code=403, detail="Studente non collegato.")
+
+    righe = (
+        db.query(models.Famiglia)
+        .join(
+            models.StudenteFamiglia,
+            models.StudenteFamiglia.id_famiglia == models.Famiglia.id,
+        )
+        .filter(models.StudenteFamiglia.id_studente == studente_id)
+        .order_by(models.Famiglia.nome)
+        .all()
+    )
+    return [
+        schemas.FamiliareAssociatoOut(id=f.id, nome=f.nome, email=f.email)
+        for f in righe
     ]
 
 
@@ -124,42 +212,43 @@ def genera_token_famiglia(
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    if not isinstance(contesto.utente, models.Docente):
+    if contesto.ruolo != "docente":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Solo i docenti possono generare token famiglia.",
         )
 
-    # Cerca lo studente SOLO nell'istituto attivo del docente
     studente = (
         db.query(models.Studente)
         .filter(
             models.Studente.id == dati.studente_id,
-            models.Studente.istituto_id == contesto.istituto_attivo_id,
+            models.Studente.id_istituto == contesto.istituto_attivo_id,
         )
         .first()
     )
-    if studente is None:
+    utente_stu = db.query(models.Utente).filter_by(id=dati.studente_id).first()
+    if studente is None or utente_stu is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Studente non trovato nel tuo istituto attivo.",
         )
 
+    # Garanzia vincolo uq_token_studente_unico_attivo: disattiva eventuali token precedenti
+    db.query(models.Token).filter(
+        models.Token.id_studente == studente.id,
+        models.Token.attivo.is_(True),
+    ).update({"attivo": False})
+    db.flush()
+
     codice = genera_codice_token(10)
-    while (
-        db.query(models.TokenFamiglia)
-        .filter(models.TokenFamiglia.codice == codice)
-        .first()
-        is not None
-    ):
+    while db.query(models.Token).filter_by(codice=codice).first() is not None:
         codice = genera_codice_token(10)
 
-    nuovo_token = models.TokenFamiglia(
+    nuovo_token = models.Token(
         codice=codice,
-        studente_id=studente.id,
-        istituto_id=studente.istituto_id,
-        max_utilizzi=dati.max_utilizzi,
-        utilizzi_attuali=0,
+        id_studente=studente.id,
+        numero_utilizzi=dati.max_utilizzi,
+        utilizzi_effettuati=0,
         scadenza=datetime.now(timezone.utc) + timedelta(days=dati.durata_giorni),
         attivo=True,
     )
@@ -170,12 +259,12 @@ def genera_token_famiglia(
     return schemas.TokenFamigliaOut(
         codice=nuovo_token.codice,
         studente_id=studente.id,
-        studente_nome=studente.nome,
-        istituto_id=nuovo_token.istituto_id,
-        max_utilizzi=nuovo_token.max_utilizzi,
-        utilizzi_attuali=nuovo_token.utilizzi_attuali,
+        studente_nome=utente_stu.nome,
+        istituto_id=studente.id_istituto,
+        max_utilizzi=nuovo_token.numero_utilizzi,
+        utilizzi_attuali=nuovo_token.utilizzi_effettuati,
         scadenza=nuovo_token.scadenza,
-        attivo=nuovo_token.attivo,
+        attivo=bool(nuovo_token.attivo),
     )
 
 
@@ -213,13 +302,17 @@ def attiva_account_famiglia(
             detail="La password deve contenere almeno 8 caratteri.",
         )
 
-    token, studente, istituto = _valida_e_recupera_token(dati.codice_token, db)
+    token, studente, utente_stu, istituto = _valida_e_recupera_token(
+        dati.codice_token, db
+    )
 
     email_esistente = (
-        db.query(models.Utente).filter(models.Utente.email == email_pulita).first()
+        db.query(models.Famiglia)
+        .filter(func.lower(models.Famiglia.email) == email_pulita)
+        .first()
         is not None
-        or db.query(models.DocenteIstituto)
-        .filter(models.DocenteIstituto.email_istituzionale == email_pulita)
+        or db.query(models.Utente)
+        .filter(func.lower(models.Utente.email) == email_pulita)
         .first()
         is not None
     )
@@ -234,20 +327,21 @@ def attiva_account_famiglia(
             nome=nome_pulito,
             email=email_pulita,
             password_hash=crea_hash_password(dati.password),
+            id_token=token.id,
         )
         db.add(nuova_famiglia)
         db.flush()
 
         db.add(
-            models.FamigliaStudente(
-                famiglia_id=nuova_famiglia.id,
-                studente_id=studente.id,
-                istituto_id=token.istituto_id,
+            models.StudenteFamiglia(
+                id_studente=studente.id,
+                id_famiglia=nuova_famiglia.id,
+                id_token=token.id,
             )
         )
 
-        token.utilizzi_attuali += 1
-        if token.utilizzi_attuali >= token.max_utilizzi:
+        token.utilizzi_effettuati += 1
+        if token.utilizzi_effettuati >= token.numero_utilizzi:
             token.attivo = False
 
         db.commit()
@@ -262,7 +356,7 @@ def attiva_account_famiglia(
     access_token = crea_token_jwt(
         {
             "sub": str(nuova_famiglia.id),
-            "ruolo": nuova_famiglia.ruolo,
+            "ruolo": "famiglia",
             "istituto_id": None,
         }
     )
@@ -271,17 +365,17 @@ def attiva_account_famiglia(
         id=nuova_famiglia.id,
         nome=nuova_famiglia.nome,
         email=nuova_famiglia.email,
-        ruolo=nuova_famiglia.ruolo,
+        ruolo="famiglia",
         studente_collegato=schemas.FiglioCollegatoOut(
             id=studente.id,
-            nome=studente.nome,
-            email=studente.email,
-            classe=studente.classe,
-            profilo_dsa=studente.profilo_dsa,
-            onboarding_completato=studente.onboarding_completato,
+            nome=utente_stu.nome,
+            email=utente_stu.email,
+            classe=ottieni_classe_attiva_studente(db, studente.id) or "",
+            profilo_dsa=bool(studente.profilo_dsa),
+            onboarding_completato=bool(studente.onboarding_completato),
             istituto=istituto,
         ),
-        utilizzi_rimasti=token.max_utilizzi - token.utilizzi_attuali,
+        utilizzi_rimasti=token.numero_utilizzi - token.utilizzi_effettuati,
         access_token=access_token,
         token_type="bearer",
     )
@@ -296,20 +390,19 @@ def collega_figlio_esistente(
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    if not isinstance(contesto.utente, models.Famiglia):
+    if contesto.ruolo != "famiglia" or contesto.famiglia is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Operazione consentita solo agli account famiglia.",
         )
 
-    token, studente, istituto = _valida_e_recupera_token(dati.codice_token, db)
+    token, studente, utente_stu, istituto = _valida_e_recupera_token(
+        dati.codice_token, db
+    )
 
     gia_collegato = (
-        db.query(models.FamigliaStudente)
-        .filter(
-            models.FamigliaStudente.famiglia_id == contesto.utente.id,
-            models.FamigliaStudente.studente_id == studente.id,
-        )
+        db.query(models.StudenteFamiglia)
+        .filter_by(id_famiglia=contesto.famiglia.id, id_studente=studente.id)
         .first()
     )
     if gia_collegato is not None:
@@ -320,17 +413,15 @@ def collega_figlio_esistente(
 
     try:
         db.add(
-            models.FamigliaStudente(
-                famiglia_id=contesto.utente.id,
-                studente_id=studente.id,
-                istituto_id=token.istituto_id,
+            models.StudenteFamiglia(
+                id_studente=studente.id,
+                id_famiglia=contesto.famiglia.id,
+                id_token=token.id,
             )
         )
-
-        token.utilizzi_attuali += 1
-        if token.utilizzi_attuali >= token.max_utilizzi:
+        token.utilizzi_effettuati += 1
+        if token.utilizzi_effettuati >= token.numero_utilizzi:
             token.attivo = False
-
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -342,15 +433,15 @@ def collega_figlio_esistente(
     return schemas.CollegaFiglioResponse(
         studente_collegato=schemas.FiglioCollegatoOut(
             id=studente.id,
-            nome=studente.nome,
-            email=studente.email,
-            classe=studente.classe,
-            profilo_dsa=studente.profilo_dsa,
-            onboarding_completato=studente.onboarding_completato,
+            nome=utente_stu.nome,
+            email=utente_stu.email,
+            classe=ottieni_classe_attiva_studente(db, studente.id) or "",
+            profilo_dsa=bool(studente.profilo_dsa),
+            onboarding_completato=bool(studente.onboarding_completato),
             istituto=istituto,
         ),
-        utilizzi_rimasti=token.max_utilizzi - token.utilizzi_attuali,
-        figli_associati=_costruisci_lista_figli(contesto.utente.id, db),
+        utilizzi_rimasti=token.numero_utilizzi - token.utilizzi_effettuati,
+        figli_associati=_costruisci_lista_figli(contesto.famiglia.id, db),
     )
 
 
@@ -359,10 +450,10 @@ def elenco_figli_collegati(
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    if not isinstance(contesto.utente, models.Famiglia):
+    if contesto.ruolo != "famiglia" or contesto.famiglia is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Accesso riservato agli account famiglia.",
         )
 
-    return _costruisci_lista_figli(contesto.utente.id, db)
+    return _costruisci_lista_figli(contesto.famiglia.id, db)

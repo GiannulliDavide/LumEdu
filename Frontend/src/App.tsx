@@ -745,7 +745,7 @@ function AreaAutenticata() {
 }
 
 function ContenutoApplicazione() {
-  const { isAutenticato, ruolo, utente, figlioAttivo } = useAuth();
+  const { isAutenticato, caricamentoSessione, ruolo, utente, figlioAttivo } = useAuth();
   const { impostaUtenteDsaAttivo } = useDsa();
   const { aggiornaStrumentiGlobaliStudente } = useDidattica();
 
@@ -764,6 +764,24 @@ function ContenutoApplicazione() {
     figlioAttivo?.onboardingCompletato,
     impostaUtenteDsaAttivo,
   ]);
+
+  if (caricamentoSessione) {
+    return (
+      <div
+        className="bento-shell"
+        style={{
+          alignItems: 'center',
+          justifyContent: 'center',
+          minHeight: '100vh',
+          padding: '24px',
+        }}
+      >
+        <div className="card" role="status" aria-live="polite">
+          Caricamento sessione LumEdu...
+        </div>
+      </div>
+    );
+  }
 
   if (!isAutenticato) {
     return <LoginPage />;

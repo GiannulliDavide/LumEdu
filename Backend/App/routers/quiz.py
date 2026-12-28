@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -13,98 +14,93 @@ from .auth import ContestoAutenticato, ottieni_contesto_corrente
 
 router = APIRouter(tags=["Domande, Quiz e Valutazioni"])
 
-TipoDomanda = Literal["chiusa", "aperta", "numerica"]
-SottotipoChiusa = Literal["scelta_multipla", "risposta_breve"]
-StatoTentativo = Literal["inviato_in_attesa", "revisionato_docente"]
+TipoDomandaDB = Literal[
+    "risposta_multipla",
+    "risposta_aperta",
+    "correzione_docente",
+    "numerica",
+]
 
 
-# ---------------------------------------------------------------------------
-# Schemi di richiesta e risposta
-# ---------------------------------------------------------------------------
-
-
-class CreaDomandaRequest(BaseModel):
-    materia_id: str
-    tipo: TipoDomanda
-    sottotipo_chiusa: SottotipoChiusa | None = None
-    testo: str = Field(min_length=1)
+class DomandaIn(BaseModel):
+    tipo: TipoDomandaDB
+    ordine: int = Field(default=1, ge=1)
+    domanda: str = Field(min_length=1)
+    soluzione: str | None = None
     opzioni: list[str] | None = None
-    indice_corretto: int | None = None
-    risposta_attesa: str | None = None
-    valore_numerico: float | None = None
-    sinonimi_accettati: list[str] = []
-    punti_max: int = Field(default=10, ge=1)
+    punti_max: float = Field(default=10.0, ge=0.0)
     spiegazione: str | None = None
     tolleranza_ortografica: bool = False
-    materiale_riferimento_id: int | None = None
 
 
 class DomandaOut(BaseModel):
     id: int
-    materia_id: str
-    autore_id: int | None
     tipo: str
-    sottotipo_chiusa: str | None
-    testo: str
+    id_quiz: int
+    ordine: int
+    domanda: str
+    soluzione: str | None = None
     opzioni: list[str] | None = None
-    indice_corretto: int | None = None
-    risposta_attesa: str | None = None
-    valore_numerico: float | None = None
-    sinonimi_accettati: list[str] = []
-    punti_max: int
+    punti_max: float
     spiegazione: str | None = None
     tolleranza_ortografica: bool
-    materiale_riferimento_id: int | None = None
-    ordine: int | None = None
+
+
+class QuizOut(BaseModel):
+    id: int
+    id_docente: int
+    docente_nome: str
+    id_materia: int
+    materia_codice: str
+    materia_nome: str
+    is_materia_linguistica: bool
+    titolo: str
+    argomento: str | None
+    is_compito_in_classe: bool
+    is_pubblico: bool
+    is_bozza: bool
+    accumulo_punti_ripetizione: bool
+    soglia_errori_allerta: int
+    num_like: int
+    piaciuto_da_me: bool
+    salvato_da_me: bool
+    gruppi_ids: list[int] = []
+    gruppi_nomi: list[str] = []
+    num_domande: int
+    punteggio_massimo: float
+    creato_il: datetime
+    aggiornato_il: datetime
+    domande: list[DomandaOut] = []
 
 
 class CreaQuizRequest(BaseModel):
-    classe_id: str = Field(min_length=1, max_length=20)
-    materia_id: str
+    materia_id: int | str
     titolo: str = Field(min_length=1, max_length=200)
     argomento: str | None = None
-    is_materia_linguistica: bool | None = None
-    pubblico: bool = False
-    pubblicato: bool = False
     is_compito_in_classe: bool = False
+    is_pubblico: bool = False
+    is_bozza: bool = True
     accumulo_punti_ripetizione: bool = False
     soglia_errori_allerta: int = Field(default=3, ge=1)
-    domande_ids: list[int] = Field(min_length=1)
+    domande: list[DomandaIn] = Field(min_length=1)
+    gruppi_ids: list[int] = []
+    studenti_ids: list[int] = []
 
 
 class AggiornaQuizRequest(BaseModel):
     titolo: str | None = Field(default=None, min_length=1, max_length=200)
     argomento: str | None = None
-    pubblico: bool | None = None
-    pubblicato: bool | None = None
     is_compito_in_classe: bool | None = None
+    is_pubblico: bool | None = None
+    is_bozza: bool | None = None
     accumulo_punti_ripetizione: bool | None = None
     soglia_errori_allerta: int | None = Field(default=None, ge=1)
 
 
-class QuizOut(BaseModel):
-    id: int
-    istituto_id: int
-    classe_id: str
-    materia_id: str
-    docente_id: int
-    docente_nome: str
-    is_materia_linguistica: bool
-    titolo: str
-    argomento: str | None
-    pubblico: bool
-    pubblicato: bool
-    is_compito_in_classe: bool
-    accumulo_punti_ripetizione: bool
-    soglia_errori_allerta: int
-    num_domande: int
-    punteggio_massimo: int
-    data_pubblicazione: datetime | None
-    creato_il: datetime
-
-
-class QuizDettaglioOut(QuizOut):
-    domande: list[DomandaOut]
+class InviaQuizRequest(BaseModel):
+    gruppi_ids: list[int] = []
+    studenti_ids: list[int] = []
+    is_consigliato: bool = False
 
 
 class OverrideDsaQuizPayload(BaseModel):
@@ -112,875 +108,357 @@ class OverrideDsaQuizPayload(BaseModel):
 
 
 class OverrideDsaQuizOut(BaseModel):
-    studente_id: int
-    quiz_id: int
+    id_studente: int
+    id_quiz: int
     override_json: dict[str, Any]
     aggiornato_il: datetime
 
 
-class RispostaInviaIn(BaseModel):
-    domanda_id: int
-    indice_selezionato: int | None = None
-    testo_risposta: str | None = None
-    usata_dettatura: bool = False
-
-
 class ConsegnaQuizRequest(BaseModel):
-    risposte: list[RispostaInviaIn] = Field(min_length=1)
-    override_dsa_usati: dict[str, Any] | None = None
-
-
-class RispostaOut(BaseModel):
-    id: int
-    domanda_id: int
-    ordine: int | None
-    testo_domanda: str
-    tipo: str
-    opzioni: list[str] | None = None
-    indice_selezionato: int | None
-    indice_corretto: int | None = None
-    testo_risposta: str | None
-    risposta_corretta: str | None = None
-    valore_numerico_corretto: float | None = None
-    usata_dettatura: bool
-    esito_automatico: str
-    stato_valutazione: str
-    punteggio_max: float
-    punteggio_automatico: float | None
-    punteggio_finale: float | None
-    tipo_errore_ortografico: str | None
-    avviso_ortografico: str | None
-    grafia_corretta_suggerita: str | None
-    feedback_docente: str | None
-    spiegazione_sbloccata: bool
-    spiegazione: str | None = None
+    risposte: dict[str, Any]
+    tolleranza_ortografica_attiva: bool = True
+    override_json: dict[str, Any] | None = None
 
 
 class TentativoOut(BaseModel):
     id: int
-    quiz_id: int
-    quiz_titolo: str
-    studente_id: int
+    id_quiz_gruppo_studente: int
+    id_studente: int
     studente_nome: str
-    classe_id: str
-    materia_id: str
+    id_quiz: int
+    quiz_titolo: str
+    id_materia: int
+    materia_nome: str
+    id_gruppo: int | None = None
     numero_tentativo: int
-    is_ripasso: bool
+    risposte: dict[str, Any]
+    avvisi_ortografici: list[dict[str, Any]]
+    punteggio_auto: float | None
+    punteggio_finale: float | None
+    punteggio_massimo: float
+    punti_xp: float
     conteggia_nel_percorso: bool
-    inviato_al_docente: bool
     stato: str
-    punteggio_auto_chiuse: float
-    punteggio_docente_totale: float | None
-    punteggio_massimo_totale: float
-    punti_assegnati: float
-    override_dsa_usati: dict[str, Any] | None
     data_invio: datetime
     data_revisione_docente: datetime | None
-    docente_revisore_id: int | None
-
-
-class TentativoDettaglioOut(TentativoOut):
-    risposte: list[RispostaOut]
-    delta_punti: float | None = None
-    badge_sbloccati: list[str] = []
-
-
-class ValutazioneRispostaIn(BaseModel):
-    risposta_id: int
-    punteggio_finale: float = Field(ge=0.0)
-    feedback_docente: str | None = None
+    id_docente_revisore: int | None
 
 
 class RevisioneTentativoRequest(BaseModel):
-    valutazioni: list[ValutazioneRispostaIn] = Field(min_length=1)
-
-
-# ---------------------------------------------------------------------------
-# Helper interni
-# ---------------------------------------------------------------------------
+    punteggio_finale: float = Field(ge=0.0)
 
 
 def _verifica_docente(contesto: ContestoAutenticato) -> models.Docente:
-    if not isinstance(contesto.utente, models.Docente):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Funzione riservata agli account docente.",
-        )
-    if contesto.istituto_attivo_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Nessun istituto attivo selezionato.",
-        )
-    return contesto.utente
+    if contesto.ruolo != "docente" or contesto.docente is None:
+        raise HTTPException(status_code=403, detail="Funzione riservata agli account docente.")
+    return contesto.docente
 
 
-def _recupera_studente_per_famiglia(
-    famiglia: models.Famiglia,
-    studente_id: int | None,
+def _risolvi_materia(db: Session, valore: int | str) -> models.Materia | None:
+    if isinstance(valore, int):
+        return db.query(models.Materia).filter_by(id=valore).first()
+    testo = str(valore).strip()
+    if testo.isdigit():
+        return db.query(models.Materia).filter_by(id=int(testo)).first()
+    return (
+        db.query(models.Materia)
+        .filter(
+            (func.lower(models.Materia.codice) == testo.lower())
+            | (func.lower(models.Materia.nome) == testo.lower())
+        )
+        .first()
+    )
+
+
+def _costruisci_quiz_out(
     db: Session,
+    quiz: models.Quiz,
+    contesto: ContestoAutenticato,
+    includi_soluzioni: bool = True,
+) -> QuizOut:
+    materia = db.query(models.Materia).filter_by(id=quiz.id_materia).first()
+    doc_u = db.query(models.Utente).filter_by(id=quiz.id_docente).first()
+    domande = (
+        db.query(models.Domanda)
+        .filter_by(id_quiz=quiz.id)
+        .order_by(models.Domanda.ordine, models.Domanda.id)
+        .all()
+    )
+    invii = (
+        db.query(models.InvioQuiz, models.Gruppo)
+        .join(models.Gruppo, models.Gruppo.id == models.InvioQuiz.id_gruppo)
+        .filter(models.InvioQuiz.id_quiz == quiz.id)
+        .all()
+    )
+    piaciuto = False
+    if contesto.utente is not None:
+        piaciuto = (
+            db.query(models.QuizLike)
+            .filter_by(id_quiz=quiz.id, id_utente=contesto.utente.id)
+            .first()
+            is not None
+        )
+    salvato = False
+    if contesto.ruolo == "docente" and contesto.docente is not None:
+        salvato = (
+            db.query(models.ArchivioPrivatoSalvato)
+            .filter_by(id_docente=contesto.docente.id, tipo="quiz", id_quiz=quiz.id)
+            .first()
+            is not None
+        )
+
+    dom_out = [
+        DomandaOut(
+            id=d.id,
+            tipo=d.tipo,
+            id_quiz=d.id_quiz,
+            ordine=d.ordine,
+            domanda=d.domanda,
+            soluzione=d.soluzione if includi_soluzioni else None,
+            opzioni=list(d.opzioni) if isinstance(d.opzioni, list) else None,
+            punti_max=float(d.punti_max),
+            spiegazione=d.spiegazione if includi_soluzioni else None,
+            tolleranza_ortografica=bool(d.tolleranza_ortografica),
+        )
+        for d in domande
+    ]
+
+    return QuizOut(
+        id=quiz.id,
+        id_docente=quiz.id_docente,
+        docente_nome=doc_u.nome if doc_u else "Docente",
+        id_materia=quiz.id_materia,
+        materia_codice=materia.codice if materia else "",
+        materia_nome=materia.nome if materia else "",
+        is_materia_linguistica=bool(materia.is_linguistica) if materia else False,
+        titolo=quiz.titolo,
+        argomento=quiz.argomento,
+        is_compito_in_classe=bool(quiz.is_compito_in_classe),
+        is_pubblico=bool(quiz.is_pubblico),
+        is_bozza=bool(quiz.is_bozza),
+        accumulo_punti_ripetizione=bool(quiz.accumulo_punti_ripetizione),
+        soglia_errori_allerta=int(quiz.soglia_errori_allerta),
+        num_like=int(quiz.num_like or 0),
+        piaciuto_da_me=piaciuto,
+        salvato_da_me=salvato,
+        gruppi_ids=[g.id for _, g in invii],
+        gruppi_nomi=[g.nome for _, g in invii],
+        num_domande=len(dom_out),
+        punteggio_massimo=sum(d.punti_max for d in dom_out),
+        creato_il=quiz.creato_il,
+        aggiornato_il=quiz.aggiornato_il,
+        domande=dom_out,
+    )
+
+
+def _costruisci_tentativo_out(
+    db: Session,
+    t: models.TentativoQuizStudente,
+) -> TentativoOut:
+    quiz = db.query(models.Quiz).filter_by(id=t.id_quiz).first()
+    materia = db.query(models.Materia).filter_by(id=quiz.id_materia).first() if quiz else None
+    stu_u = db.query(models.Utente).filter_by(id=t.id_studente).first()
+    qgs = db.query(models.QuizGruppoStudente).filter_by(id=t.id_quiz_gruppo_studente).first()
+    return TentativoOut(
+        id=t.id,
+        id_quiz_gruppo_studente=t.id_quiz_gruppo_studente,
+        id_studente=t.id_studente,
+        studente_nome=stu_u.nome if stu_u else "Studente",
+        id_quiz=t.id_quiz,
+        quiz_titolo=quiz.titolo if quiz else "",
+        id_materia=materia.id if materia else 0,
+        materia_nome=materia.nome if materia else "",
+        id_gruppo=qgs.id_gruppo if qgs else None,
+        numero_tentativo=t.numero_tentativo,
+        risposte=dict(t.risposte) if isinstance(t.risposte, dict) else {},
+        avvisi_ortografici=list(t.avvisi_ortografici) if isinstance(t.avvisi_ortografici, list) else [],
+        punteggio_auto=float(t.punteggio_auto) if t.punteggio_auto is not None else None,
+        punteggio_finale=float(t.punteggio_finale) if t.punteggio_finale is not None else None,
+        punteggio_massimo=float(t.punteggio_massimo),
+        punti_xp=float(t.punti_xp),
+        conteggia_nel_percorso=bool(t.conteggia_nel_percorso),
+        stato=t.stato,
+        data_invio=t.data_invio,
+        data_revisione_docente=t.data_revisione_docente,
+        id_docente_revisore=t.id_docente_revisore,
+    )
+
+
+def _studente_per_famiglia(
+    db: Session,
+    id_famiglia: int,
+    studente_id: int | None,
 ) -> models.Studente | None:
-    query = (
+    q = (
         db.query(models.Studente)
         .join(
-            models.FamigliaStudente,
-            models.FamigliaStudente.studente_id == models.Studente.id,
+            models.StudenteFamiglia,
+            models.StudenteFamiglia.id_studente == models.Studente.id,
         )
-        .filter(models.FamigliaStudente.famiglia_id == famiglia.id)
+        .filter(models.StudenteFamiglia.id_famiglia == id_famiglia)
     )
     if studente_id is not None:
-        studente = query.filter(models.Studente.id == studente_id).first()
-        if studente is None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Questo studente non è collegato al tuo account famiglia.",
-            )
-        return studente
-    return query.order_by(models.Studente.nome).first()
-
-
-def _quiz_visibile_a_studente(
-    db: Session,
-    quiz: models.QuizDidattico,
-    studente: models.Studente,
-) -> bool:
-    if not quiz.pubblicato or quiz.istituto_id != studente.istituto_id:
-        return False
-
-    gruppo = (
-        db.query(models.GruppoClasse)
-        .join(
-            models.IscrizioneGruppo,
-            models.IscrizioneGruppo.gruppo_id == models.GruppoClasse.id,
-        )
-        .filter(
-            models.IscrizioneGruppo.studente_id == studente.id,
-            models.GruppoClasse.istituto_id == studente.istituto_id,
-            models.GruppoClasse.nome == quiz.classe_id,
-            models.GruppoClasse.materia_id == quiz.materia_id,
-            models.GruppoClasse.docente_id == quiz.docente_id,
-        )
-        .first()
-    )
-    return gruppo is not None
-
-
-def _quiz_fruibile_da_studente(
-    db: Session,
-    quiz: models.QuizDidattico,
-    studente: models.Studente,
-) -> bool:
-    if _quiz_visibile_a_studente(db, quiz, studente):
-        return True
-    return bool(quiz.pubblico and quiz.pubblicato)
-
-
-def _parse_numero(testo: str | None) -> float | None:
-    if testo is None:
-        return None
-    pulito = testo.strip().replace(",", ".")
-    if not pulito:
-        return None
-    try:
-        return float(pulito)
-    except ValueError:
-        return None
-
-
-def _risolvi_tolleranza_ortografica(
-    quiz: models.QuizDidattico,
-    domanda: models.DomandaQuiz,
-    studente: models.Studente,
-    override_dsa: dict[str, Any] | None,
-) -> bool:
-    if quiz.is_materia_linguistica:
-        return False
-    if not domanda.tolleranza_ortografica:
-        return False
-
-    for fonte in (override_dsa, studente.configurazione_dsa):
-        if isinstance(fonte, dict):
-            for chiave in ("tolleranza_ortografica", "tolleranzaOrtografica"):
-                if chiave in fonte and isinstance(fonte[chiave], bool):
-                    return fonte[chiave]
-    return True
-
-
-def _aggiorna_tracciamento_errori(
-    db: Session,
-    studente: models.Studente,
-    quiz: models.QuizDidattico,
-    domanda_id: int,
-    numero_domanda: int | None,
-    risposta_corretta: bool,
-) -> None:
-    traccia = (
-        db.query(models.TracciamentoErroriEsercizio)
-        .filter(
-            models.TracciamentoErroriEsercizio.studente_id == studente.id,
-            models.TracciamentoErroriEsercizio.quiz_id == quiz.id,
-            models.TracciamentoErroriEsercizio.domanda_id == domanda_id,
-        )
-        .first()
-    )
-    if traccia is None:
-        traccia = models.TracciamentoErroriEsercizio(
-            studente_id=studente.id,
-            quiz_id=quiz.id,
-            domanda_id=domanda_id,
-            errori_consecutivi=0,
-            notifica_inviata_per_serie=False,
-        )
-        db.add(traccia)
-
-    if risposta_corretta:
-        traccia.errori_consecutivi = 0
-        traccia.notifica_inviata_per_serie = False
-        return
-
-    traccia.errori_consecutivi += 1
-    traccia.ultimo_errore_at = datetime.now(timezone.utc)
-
-    if (
-        traccia.errori_consecutivi >= quiz.soglia_errori_allerta
-        and not traccia.notifica_inviata_per_serie
-    ):
-        etichetta_domanda = (
-            f"domanda n° {numero_domanda}"
-            if numero_domanda is not None
-            else f"domanda #{domanda_id}"
-        )
-        db.add(
-            models.NotificaDidattica(
-                tipo="allerta_errori",
-                destinatario_ruolo="docente",
-                istituto_id=quiz.istituto_id,
-                docente_id=quiz.docente_id,
-                studente_id=studente.id,
-                classe_id=quiz.classe_id,
-                materia_id=quiz.materia_id,
-                quiz_id=quiz.id,
-                domanda_id=domanda_id,
-                numero_domanda=numero_domanda,
-                titolo=f"Allerta errori consecutivi — {studente.nome}",
-                messaggio=(
-                    f"{studente.nome} ha sbagliato {traccia.errori_consecutivi} volte "
-                    f"consecutive la {etichetta_domanda} del quiz '{quiz.titolo}'."
-                ),
-                letta=False,
-            )
-        )
-        traccia.notifica_inviata_per_serie = True
-
-
-def _verifica_e_sblocca_badge(
-    db: Session,
-    studente: models.Studente,
-) -> list[str]:
-    """Calcola punti da tentativi_quiz.punti_assegnati e sblocca eventuali nuovi badge."""
-    db.flush()
-    catalogo = db.query(models.BadgeTraguardo).all()
-    if not catalogo:
-        return []
-
-    tentativi_stu = (
-        db.query(models.TentativoQuiz)
-        .filter(
-            models.TentativoQuiz.studente_id == studente.id,
-            models.TentativoQuiz.conteggia_nel_percorso.is_(True),
-        )
-        .all()
-    )
-    punti_totali = sum(t.punti_assegnati for t in tentativi_stu)
-    punti_per_materia: dict[str, float] = {}
-    for t in tentativi_stu:
-        punti_per_materia[t.materia_id] = (
-            punti_per_materia.get(t.materia_id, 0.0) + t.punti_assegnati
-        )
-    quiz_completati = len({t.quiz_id for t in tentativi_stu})
-
-    gia_sbloccati_stu = {
-        r[0]
-        for r in db.query(models.BadgeSbloccato.badge_id)
-        .filter(models.BadgeSbloccato.studente_id == studente.id)
-        .all()
-    }
-
-    # Obiettivo cooperativo attivo solo se la classe ha almeno 2 studenti DSA unici
-    num_studenti_classe = (
-        db.query(func.count(func.distinct(models.IscrizioneGruppo.studente_id)))
-        .join(
-            models.GruppoClasse,
-            models.GruppoClasse.id == models.IscrizioneGruppo.gruppo_id,
-        )
-        .filter(
-            models.GruppoClasse.istituto_id == studente.istituto_id,
-            models.GruppoClasse.nome == studente.classe,
-        )
-        .scalar()
-        or 0
-    )
-    cooperativo_attivo = num_studenti_classe >= 2
-    punti_classe_totali = 0.0
-    punti_classe_per_materia: dict[str, float] = {}
-    gia_sbloccati_classe: set[str] = set()
-
-    if cooperativo_attivo:
-        tentativi_classe = (
-            db.query(models.TentativoQuiz)
-            .join(
-                models.Studente,
-                models.Studente.id == models.TentativoQuiz.studente_id,
-            )
-            .filter(
-                models.Studente.istituto_id == studente.istituto_id,
-                models.TentativoQuiz.classe_id == studente.classe,
-                models.TentativoQuiz.conteggia_nel_percorso.is_(True),
-            )
-            .all()
-        )
-        punti_classe_totali = sum(t.punti_assegnati for t in tentativi_classe)
-        for t in tentativi_classe:
-            punti_classe_per_materia[t.materia_id] = (
-                punti_classe_per_materia.get(t.materia_id, 0.0) + t.punti_assegnati
-            )
-        gia_sbloccati_classe = {
-            r[0]
-            for r in db.query(models.BadgeSbloccato.badge_id)
-            .filter(
-                models.BadgeSbloccato.studente_id.is_(None),
-                models.BadgeSbloccato.istituto_id == studente.istituto_id,
-                models.BadgeSbloccato.classe_id == studente.classe,
-            )
-            .all()
-        }
-
-    nuovi_sbloccati: list[str] = []
-    for badge in catalogo:
-        if badge.ambito == "individuale":
-            if badge.id in gia_sbloccati_stu:
-                continue
-            raggiunto = False
-            if badge.regola_tipo == "punti_totali":
-                raggiunto = punti_totali >= badge.soglia_punti
-            elif badge.regola_tipo == "punti_materia" and badge.materia_id:
-                raggiunto = punti_per_materia.get(badge.materia_id, 0.0) >= badge.soglia_punti
-            elif badge.regola_tipo == "quiz_completati":
-                raggiunto = quiz_completati >= badge.soglia_punti
-
-            if raggiunto:
-                db.add(
-                    models.BadgeSbloccato(
-                        badge_id=badge.id,
-                        studente_id=studente.id,
-                        istituto_id=studente.istituto_id,
-                        classe_id=studente.classe,
-                    )
-                )
-                for ruolo in ("studente", "famiglia"):
-                    db.add(
-                        models.NotificaDidattica(
-                            tipo="traguardo_raggiunto",
-                            destinatario_ruolo=ruolo,
-                            istituto_id=studente.istituto_id,
-                            studente_id=studente.id,
-                            classe_id=studente.classe,
-                            materia_id=badge.materia_id,
-                            titolo=f"Nuovo badge sbloccato: {badge.titolo}",
-                            messaggio=f"{studente.nome} ha sbloccato '{badge.titolo}'!",
-                            letta=False,
-                        )
-                    )
-                nuovi_sbloccati.append(badge.id)
-
-        elif badge.ambito == "cooperativo" and cooperativo_attivo:
-            if badge.id in gia_sbloccati_classe:
-                continue
-            raggiunto = False
-            if badge.regola_tipo == "punti_totali":
-                raggiunto = punti_classe_totali >= badge.soglia_punti
-            elif badge.regola_tipo == "punti_materia" and badge.materia_id:
-                raggiunto = (
-                    punti_classe_per_materia.get(badge.materia_id, 0.0)
-                    >= badge.soglia_punti
-                )
-
-            if raggiunto:
-                db.add(
-                    models.BadgeSbloccato(
-                        badge_id=badge.id,
-                        studente_id=None,
-                        istituto_id=studente.istituto_id,
-                        classe_id=studente.classe,
-                    )
-                )
-                db.add(
-                    models.NotificaDidattica(
-                        tipo="traguardo_raggiunto",
-                        destinatario_ruolo="tutti",
-                        istituto_id=studente.istituto_id,
-                        classe_id=studente.classe,
-                        materia_id=badge.materia_id,
-                        titolo=f"Traguardo di classe: {badge.titolo}",
-                        messaggio=f"La classe {studente.classe} ha sbloccato '{badge.titolo}'!",
-                        letta=False,
-                    )
-                )
-                nuovi_sbloccati.append(badge.id)
-
-    return nuovi_sbloccati
-
-
-def _serializza_domanda(
-    d: models.DomandaQuiz,
-    includi_soluzioni: bool,
-    ordine: int | None = None,
-) -> DomandaOut:
-    return DomandaOut(
-        id=d.id,
-        materia_id=d.materia_id,
-        autore_id=d.autore_id,
-        tipo=d.tipo,
-        sottotipo_chiusa=d.sottotipo_chiusa,
-        testo=d.testo,
-        opzioni=list(d.opzioni) if d.opzioni is not None else None,
-        indice_corretto=d.indice_corretto if includi_soluzioni else None,
-        risposta_attesa=d.risposta_attesa if includi_soluzioni else None,
-        valore_numerico=d.valore_numerico if includi_soluzioni else None,
-        sinonimi_accettati=list(d.sinonimi_accettati or []) if includi_soluzioni else [],
-        punti_max=d.punti_max,
-        spiegazione=d.spiegazione if includi_soluzioni else None,
-        tolleranza_ortografica=d.tolleranza_ortografica,
-        materiale_riferimento_id=d.materiale_riferimento_id,
-        ordine=ordine,
-    )
-
-
-def _serializza_quiz(
-    db: Session,
-    quiz_list: list[models.QuizDidattico],
-) -> list[QuizOut]:
-    if not quiz_list:
-        return []
-    quiz_ids = [q.id for q in quiz_list]
-    docenti_ids = {q.docente_id for q in quiz_list}
-    docenti_map = {
-        uid: nome
-        for uid, nome in db.query(models.Utente.id, models.Utente.nome)
-        .filter(models.Utente.id.in_(docenti_ids))
-        .all()
-    }
-    stats_rows = (
-        db.query(
-            models.QuizDomanda.quiz_id,
-            func.count(models.QuizDomanda.domanda_id),
-            func.coalesce(func.sum(models.DomandaQuiz.punti_max), 0),
-        )
-        .join(models.DomandaQuiz, models.DomandaQuiz.id == models.QuizDomanda.domanda_id)
-        .filter(models.QuizDomanda.quiz_id.in_(quiz_ids))
-        .group_by(models.QuizDomanda.quiz_id)
-        .all()
-    )
-    stats_map = {qid: (cnt, int(tot)) for qid, cnt, tot in stats_rows}
-
-    out: list[QuizOut] = []
-    for q in quiz_list:
-        num_dom, pt_max = stats_map.get(q.id, (0, 0))
-        out.append(
-            QuizOut(
-                id=q.id,
-                istituto_id=q.istituto_id,
-                classe_id=q.classe_id,
-                materia_id=q.materia_id,
-                docente_id=q.docente_id,
-                docente_nome=docenti_map.get(q.docente_id, "Docente"),
-                is_materia_linguistica=q.is_materia_linguistica,
-                titolo=q.titolo,
-                argomento=q.argomento,
-                pubblico=q.pubblico,
-                pubblicato=q.pubblicato,
-                is_compito_in_classe=q.is_compito_in_classe,
-                accumulo_punti_ripetizione=q.accumulo_punti_ripetizione,
-                soglia_errori_allerta=q.soglia_errori_allerta,
-                num_domande=num_dom,
-                punteggio_massimo=pt_max,
-                data_pubblicazione=q.data_pubblicazione,
-                creato_il=q.creato_il,
-            )
-        )
-    return out
-
-
-def _serializza_tentativo_dettaglio(
-    db: Session,
-    tentativo: models.TentativoQuiz,
-    is_docente: bool,
-    delta_punti: float | None = None,
-    badge_sbloccati: list[str] | None = None,
-) -> TentativoDettaglioOut:
-    quiz = db.query(models.QuizDidattico).filter_by(id=tentativo.quiz_id).first()
-    studente = db.query(models.Utente).filter_by(id=tentativo.studente_id).first()
-
-    ordine_map = {
-        r.domanda_id: r.ordine
-        for r in db.query(models.QuizDomanda)
-        .filter(models.QuizDomanda.quiz_id == tentativo.quiz_id)
-        .all()
-    }
-    righe_risposte = (
-        db.query(models.RispostaQuiz, models.DomandaQuiz)
-        .join(models.DomandaQuiz, models.DomandaQuiz.id == models.RispostaQuiz.domanda_id)
-        .filter(models.RispostaQuiz.tentativo_id == tentativo.id)
-        .all()
-    )
-    righe_risposte.sort(key=lambda pair: (ordine_map.get(pair[1].id, 9999), pair[0].id))
-
-    risposte_out: list[RispostaOut] = []
-    for r, d in righe_risposte:
-        mostra_soluzione = is_docente or r.spiegazione_sbloccata
-        sol_testuale: str | None = None
-        if mostra_soluzione:
-            if (
-                d.tipo == "chiusa"
-                and d.opzioni
-                and d.indice_corretto is not None
-                and 0 <= d.indice_corretto < len(d.opzioni)
-            ):
-                sol_testuale = d.opzioni[d.indice_corretto]
-            elif d.risposta_attesa:
-                sol_testuale = d.risposta_attesa
-            elif d.valore_numerico is not None:
-                sol_testuale = f"{d.valore_numerico:g}"
-
-        risposte_out.append(
-            RispostaOut(
-                id=r.id,
-                domanda_id=r.domanda_id,
-                ordine=ordine_map.get(r.domanda_id),
-                testo_domanda=d.testo,
-                tipo=r.tipo,
-                opzioni=list(d.opzioni) if d.opzioni is not None else None,
-                indice_selezionato=r.indice_selezionato,
-                indice_corretto=d.indice_corretto if mostra_soluzione else None,
-                testo_risposta=r.testo_risposta,
-                risposta_corretta=sol_testuale,
-                valore_numerico_corretto=(
-                    d.valore_numerico if mostra_soluzione else None
-                ),
-                usata_dettatura=r.usata_dettatura,
-                esito_automatico=r.esito_automatico,
-                stato_valutazione=r.stato_valutazione,
-                punteggio_max=r.punteggio_max,
-                punteggio_automatico=r.punteggio_automatico,
-                punteggio_finale=r.punteggio_finale,
-                tipo_errore_ortografico=r.tipo_errore_ortografico,
-                avviso_ortografico=r.avviso_ortografico,
-                grafia_corretta_suggerita=r.grafia_corretta_suggerita,
-                feedback_docente=r.feedback_docente,
-                spiegazione_sbloccata=r.spiegazione_sbloccata,
-                spiegazione=d.spiegazione if mostra_soluzione else None,
-            )
-        )
-
-    return TentativoDettaglioOut(
-        id=tentativo.id,
-        quiz_id=tentativo.quiz_id,
-        quiz_titolo=quiz.titolo if quiz else f"Quiz #{tentativo.quiz_id}",
-        studente_id=tentativo.studente_id,
-        studente_nome=studente.nome if studente else f"Studente #{tentativo.studente_id}",
-        classe_id=tentativo.classe_id,
-        materia_id=tentativo.materia_id,
-        numero_tentativo=tentativo.numero_tentativo,
-        is_ripasso=tentativo.is_ripasso,
-        conteggia_nel_percorso=tentativo.conteggia_nel_percorso,
-        inviato_al_docente=tentativo.inviato_al_docente,
-        stato=tentativo.stato,
-        punteggio_auto_chiuse=tentativo.punteggio_auto_chiuse,
-        punteggio_docente_totale=tentativo.punteggio_docente_totale,
-        punteggio_massimo_totale=tentativo.punteggio_massimo_totale,
-        punti_assegnati=tentativo.punti_assegnati,
-        override_dsa_usati=tentativo.override_dsa_usati,
-        data_invio=tentativo.data_invio,
-        data_revisione_docente=tentativo.data_revisione_docente,
-        docente_revisore_id=tentativo.docente_revisore_id,
-        risposte=risposte_out,
-        delta_punti=delta_punti,
-        badge_sbloccati=badge_sbloccati or [],
-    )
-
-
-# ---------------------------------------------------------------------------
-# Endpoints — Banca Domande
-# ---------------------------------------------------------------------------
-
-
-@router.get("/domande", response_model=list[DomandaOut])
-def elenco_domande(
-    materia_id: str | None = Query(default=None),
-    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
-    db: Session = Depends(get_db),
-):
-    docente = _verifica_docente(contesto)
-    query = db.query(models.DomandaQuiz).filter(
-        models.DomandaQuiz.autore_id == docente.id
-    )
-    if materia_id:
-        query = query.filter(models.DomandaQuiz.materia_id == materia_id)
-    domande = query.order_by(models.DomandaQuiz.id.desc()).all()
-    return [_serializza_domanda(d, includi_soluzioni=True) for d in domande]
-
-
-@router.post("/domande", response_model=DomandaOut, status_code=status.HTTP_201_CREATED)
-def crea_domanda(
-    dati: CreaDomandaRequest,
-    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
-    db: Session = Depends(get_db),
-):
-    docente = _verifica_docente(contesto)
-    materia = db.query(models.Materia).filter_by(id=dati.materia_id).first()
-    if materia is None:
-        raise HTTPException(status_code=404, detail="Materia non trovata.")
-
-    sottotipo = dati.sottotipo_chiusa
-    if dati.tipo == "chiusa":
-        if sottotipo is None:
-            sottotipo = "risposta_breve" if dati.risposta_attesa and not dati.opzioni else "scelta_multipla"
-        if sottotipo == "scelta_multipla":
-            if not dati.opzioni or len(dati.opzioni) < 2:
-                raise HTTPException(status_code=400, detail="Indica almeno 2 opzioni per scelta multipla.")
-            if dati.indice_corretto is None or not (0 <= dati.indice_corretto < len(dati.opzioni)):
-                raise HTTPException(status_code=400, detail="indice_corretto non valido per le opzioni indicate.")
-        elif not dati.risposta_attesa or not dati.risposta_attesa.strip():
-            raise HTTPException(status_code=400, detail="Indica risposta_attesa per le domande a risposta breve.")
-    else:
-        sottotipo = None
-
-    if dati.tipo == "numerica" and dati.valore_numerico is None:
-        if _parse_numero(dati.risposta_attesa) is None:
-            raise HTTPException(status_code=400, detail="Indica valore_numerico per le domande numeriche.")
-
-    valore_num = dati.valore_numerico
-    if dati.tipo == "numerica" and valore_num is None:
-        valore_num = _parse_numero(dati.risposta_attesa)
-
-    domanda = models.DomandaQuiz(
-        materia_id=materia.id,
-        autore_id=docente.id,
-        tipo=dati.tipo,
-        sottotipo_chiusa=sottotipo,
-        testo=dati.testo.strip(),
-        opzioni=dati.opzioni,
-        indice_corretto=dati.indice_corretto,
-        risposta_attesa=dati.risposta_attesa.strip() if dati.risposta_attesa else None,
-        valore_numerico=valore_num,
-        sinonimi_accettati=dati.sinonimi_accettati,
-        punti_max=dati.punti_max,
-        spiegazione=dati.spiegazione.strip() if dati.spiegazione else None,
-        tolleranza_ortografica=False if materia.is_linguistica else dati.tolleranza_ortografica,
-        materiale_riferimento_id=dati.materiale_riferimento_id,
-    )
-    db.add(domanda)
-    db.commit()
-    db.refresh(domanda)
-    return _serializza_domanda(domanda, includi_soluzioni=True)
-
-
-# ---------------------------------------------------------------------------
-# Endpoints — Quiz
-# ---------------------------------------------------------------------------
+        s = q.filter(models.Studente.id == studente_id).first()
+        if s is None:
+            raise HTTPException(status_code=403, detail="Studente non collegato.")
+        return s
+    return q.first()
 
 
 @router.get("/quiz", response_model=list[QuizOut])
 def elenco_quiz(
     materia_id: str | None = Query(default=None),
-    classe_id: str | None = Query(default=None),
-    solo_pubblicati: bool = Query(default=False, description="Solo docenti"),
-    studente_id: int | None = Query(default=None, description="Usato dall'account famiglia"),
+    gruppo_id: int | None = Query(default=None),
+    solo_bozze: bool = Query(default=False),
+    studente_id: int | None = Query(default=None),
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    utente = contesto.utente
+    q = db.query(models.Quiz)
+    if materia_id:
+        mat = _risolvi_materia(db, materia_id)
+        if mat is None:
+            return []
+        q = q.filter(models.Quiz.id_materia == mat.id)
 
-    if isinstance(utente, models.Docente):
-        query = db.query(models.QuizDidattico).filter(
-            models.QuizDidattico.istituto_id == contesto.istituto_attivo_id,
-            models.QuizDidattico.docente_id == utente.id,
-        )
-        if solo_pubblicati:
-            query = query.filter(models.QuizDidattico.pubblicato.is_(True))
-        if materia_id:
-            query = query.filter(models.QuizDidattico.materia_id == materia_id)
-        if classe_id:
-            query = query.filter(models.QuizDidattico.classe_id == classe_id.strip().upper())
-        quizzes = query.order_by(models.QuizDidattico.creato_il.desc(), models.QuizDidattico.id.desc()).all()
-        return _serializza_quiz(db, quizzes)
+    if contesto.ruolo == "docente" and contesto.docente is not None:
+        q = q.filter(models.Quiz.id_docente == contesto.docente.id)
+        if solo_bozze:
+            q = q.filter(models.Quiz.is_bozza.is_(True))
+        if gruppo_id is not None:
+            q = q.join(models.InvioQuiz, models.InvioQuiz.id_quiz == models.Quiz.id).filter(
+                models.InvioQuiz.id_gruppo == gruppo_id
+            )
+        quizzes = q.order_by(models.Quiz.aggiornato_il.desc()).all()
+        return [_costruisci_quiz_out(db, qz, contesto, includi_soluzioni=True) for qz in quizzes]
 
-    target_studente = (
-        utente
-        if isinstance(utente, models.Studente)
-        else _recupera_studente_per_famiglia(utente, studente_id, db)
-        if isinstance(utente, models.Famiglia)
-        else None
-    )
-    if target_studente is None:
+    target_stu: models.Studente | None = None
+    if contesto.ruolo == "studente":
+        target_stu = contesto.studente
+    elif contesto.ruolo == "famiglia" and contesto.famiglia is not None:
+        target_stu = _studente_per_famiglia(db, contesto.famiglia.id, studente_id)
+
+    if target_stu is None:
         return []
 
-    query = db.query(models.QuizDidattico).filter(
-        models.QuizDidattico.istituto_id == target_studente.istituto_id,
-        models.QuizDidattico.pubblicato.is_(True),
+    qgs_q = db.query(models.QuizGruppoStudente.id_quiz).filter(
+        models.QuizGruppoStudente.id_studente == target_stu.id
     )
-    if materia_id:
-        query = query.filter(models.QuizDidattico.materia_id == materia_id)
+    if gruppo_id is not None:
+        qgs_q = qgs_q.filter(models.QuizGruppoStudente.id_gruppo == gruppo_id)
+    quiz_ids = [r[0] for r in qgs_q.distinct().all()]
+    if not quiz_ids:
+        return []
 
-    candidati = query.order_by(
-        models.QuizDidattico.data_pubblicazione.desc(),
-        models.QuizDidattico.id.desc(),
-    ).all()
-    visibili = [q for q in candidati if _quiz_visibile_a_studente(db, q, target_studente)]
-    return _serializza_quiz(db, visibili)
+    quizzes = (
+        q.filter(models.Quiz.id.in_(quiz_ids), models.Quiz.is_bozza.is_(False))
+        .order_by(models.Quiz.aggiornato_il.desc())
+        .all()
+    )
+    return [_costruisci_quiz_out(db, qz, contesto, includi_soluzioni=False) for qz in quizzes]
 
 
 @router.get("/quiz/archivio-pubblico", response_model=list[QuizOut])
-def archivio_pubblico_quiz(
+def quiz_archivio_pubblico(
     materia_id: str | None = Query(default=None),
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    query = db.query(models.QuizDidattico).filter(
-        models.QuizDidattico.pubblico.is_(True),
-        models.QuizDidattico.pubblicato.is_(True),
+    q = db.query(models.Quiz).filter(
+        models.Quiz.is_pubblico.is_(True),
+        models.Quiz.is_bozza.is_(False),
     )
     if materia_id:
-        query = query.filter(models.QuizDidattico.materia_id == materia_id)
+        mat = _risolvi_materia(db, materia_id)
+        if mat is None:
+            return []
+        q = q.filter(models.Quiz.id_materia == mat.id)
+    quizzes = q.order_by(models.Quiz.aggiornato_il.desc()).all()
+    includi_sol = contesto.ruolo == "docente"
+    return [_costruisci_quiz_out(db, qz, contesto, includi_soluzioni=includi_sol) for qz in quizzes]
 
-    quizzes = query.order_by(
-        models.QuizDidattico.data_pubblicazione.desc(),
-        models.QuizDidattico.id.desc(),
-    ).all()
-    return _serializza_quiz(db, quizzes)
 
-
-@router.get("/quiz/{quiz_id}", response_model=QuizDettaglioOut)
+@router.get("/quiz/{quiz_id}", response_model=QuizOut)
 def dettaglio_quiz(
     quiz_id: int,
-    studente_id: int | None = Query(default=None, description="Usato dall'account famiglia"),
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    quiz = db.query(models.QuizDidattico).filter_by(id=quiz_id).first()
-    if quiz is None:
+    qz = db.query(models.Quiz).filter_by(id=quiz_id).first()
+    if qz is None:
         raise HTTPException(status_code=404, detail="Quiz non trovato.")
-
-    utente = contesto.utente
-    is_docente = False
-    if isinstance(utente, models.Docente):
-        e_proprietario = (
-            quiz.istituto_id == contesto.istituto_attivo_id
-            and quiz.docente_id == utente.id
-        )
-        if not e_proprietario and not (quiz.pubblico and quiz.pubblicato):
-            raise HTTPException(status_code=403, detail="Non hai accesso a questo quiz.")
-        is_docente = True
-    elif isinstance(utente, models.Studente):
-        if not _quiz_fruibile_da_studente(db, quiz, utente):
-            raise HTTPException(status_code=403, detail="Non hai accesso a questo quiz.")
-    elif isinstance(utente, models.Famiglia):
-        figlio = _recupera_studente_per_famiglia(utente, studente_id, db)
-        if figlio is None or not _quiz_fruibile_da_studente(db, quiz, figlio):
-            raise HTTPException(status_code=403, detail="Non hai accesso a questo quiz.")
-    else:
-        raise HTTPException(status_code=403, detail="Accesso non consentito.")
-
-    righe = (
-        db.query(models.QuizDomanda.ordine, models.DomandaQuiz)
-        .join(models.DomandaQuiz, models.DomandaQuiz.id == models.QuizDomanda.domanda_id)
-        .filter(models.QuizDomanda.quiz_id == quiz.id)
-        .order_by(models.QuizDomanda.ordine.asc())
-        .all()
-    )
-    meta = _serializza_quiz(db, [quiz])[0]
-    return QuizDettaglioOut(
-        **meta.model_dump(),
-        domande=[
-            _serializza_domanda(d, includi_soluzioni=is_docente, ordine=ordine)
-            for ordine, d in righe
-        ],
-    )
+    includi_sol = contesto.ruolo == "docente"
+    return _costruisci_quiz_out(db, qz, contesto, includi_soluzioni=includi_sol)
 
 
-@router.post("/quiz", response_model=QuizDettaglioOut, status_code=status.HTTP_201_CREATED)
+@router.post("/quiz", response_model=QuizOut, status_code=status.HTTP_201_CREATED)
 def crea_quiz(
     dati: CreaQuizRequest,
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
     docente = _verifica_docente(contesto)
-    classe_norm = dati.classe_id.strip().upper()
-    materia = db.query(models.Materia).filter_by(id=dati.materia_id).first()
+    materia = _risolvi_materia(db, dati.materia_id)
     if materia is None:
         raise HTTPException(status_code=404, detail="Materia non trovata.")
+    if dati.is_bozza and dati.is_pubblico:
+        raise HTTPException(status_code=400, detail="Una bozza non può essere pubblica.")
 
-    if len(dati.domande_ids) != len(set(dati.domande_ids)):
-        raise HTTPException(status_code=400, detail="domande_ids contiene ID duplicati.")
-
-    domande = (
-        db.query(models.DomandaQuiz)
-        .filter(models.DomandaQuiz.id.in_(dati.domande_ids))
-        .all()
-    )
-    domande_map = {d.id: d for d in domande}
-    mancanti = [did for did in dati.domande_ids if did not in domande_map]
-    if mancanti:
-        raise HTTPException(status_code=404, detail=f"Domande non trovate: {mancanti}")
-
-    gruppo = (
-        db.query(models.GruppoClasse)
-        .filter(
-            models.GruppoClasse.istituto_id == contesto.istituto_attivo_id,
-            models.GruppoClasse.nome == classe_norm,
-            models.GruppoClasse.materia_id == materia.id,
-        )
-        .first()
-    )
-    is_ling = (
-        dati.is_materia_linguistica
-        if dati.is_materia_linguistica is not None
-        else (
-            gruppo.is_linguistica
-            if gruppo is not None and gruppo.is_linguistica is not None
-            else materia.is_linguistica
-        )
-    )
-
-    quiz = models.QuizDidattico(
-        istituto_id=contesto.istituto_attivo_id,
-        classe_id=classe_norm,
-        materia_id=materia.id,
-        docente_id=docente.id,
-        is_materia_linguistica=is_ling,
+    qz = models.Quiz(
+        id_docente=docente.id,
+        id_materia=materia.id,
         titolo=dati.titolo.strip(),
-        argomento=dati.argomento.strip() if dati.argomento else None,
-        pubblico=dati.pubblico,
-        pubblicato=dati.pubblicato,
+        argomento=dati.argomento,
         is_compito_in_classe=dati.is_compito_in_classe,
+        is_pubblico=dati.is_pubblico,
+        is_bozza=dati.is_bozza,
         accumulo_punti_ripetizione=dati.accumulo_punti_ripetizione,
         soglia_errori_allerta=dati.soglia_errori_allerta,
-        data_pubblicazione=datetime.now(timezone.utc) if dati.pubblicato else None,
     )
-    db.add(quiz)
+    db.add(qz)
     db.flush()
 
-    for idx, did in enumerate(dati.domande_ids, start=1):
-        db.add(models.QuizDomanda(quiz_id=quiz.id, domanda_id=did, ordine=idx))
+    punteggio_max_tot = Decimal("0.00")
+    for idx, d in enumerate(dati.domande, start=1):
+        p_max = Decimal(str(d.punti_max))
+        punteggio_max_tot += p_max
+        db.add(
+            models.Domanda(
+                tipo=d.tipo,
+                id_quiz=qz.id,
+                ordine=d.ordine or idx,
+                domanda=d.domanda.strip(),
+                soluzione=d.soluzione,
+                opzioni=d.opzioni,
+                punti_max=p_max,
+                spiegazione=d.spiegazione,
+                tolleranza_ortografica=d.tolleranza_ortografica,
+            )
+        )
+    db.flush()
+
+    if not dati.is_bozza:
+        # L'inserimento in `invio_quiz` attiva il trigger `trg_espandi_invio_quiz`
+        for gid in dict.fromkeys(dati.gruppi_ids):
+            g = db.query(models.Gruppo).filter_by(id=gid, id_docente=docente.id).first()
+            if g is not None:
+                db.add(models.InvioQuiz(id_quiz=qz.id, id_gruppo=g.id))
+        for sid in dict.fromkeys(dati.studenti_ids):
+            s = db.query(models.Studente).filter_by(id=sid).first()
+            if s is not None:
+                db.add(
+                    models.QuizGruppoStudente(
+                        id_studente=s.id,
+                        id_gruppo=None,
+                        id_quiz=qz.id,
+                        punteggio_massimo=punteggio_max_tot,
+                        stato="assegnato",
+                    )
+                )
 
     db.commit()
-    meta = _serializza_quiz(db, [quiz])[0]
-    return QuizDettaglioOut(
-        **meta.model_dump(),
-        domande=[
-            _serializza_domanda(domande_map[did], includi_soluzioni=True, ordine=idx)
-            for idx, did in enumerate(dati.domande_ids, start=1)
-        ],
-    )
+    db.refresh(qz)
+    return _costruisci_quiz_out(db, qz, contesto, includi_soluzioni=True)
 
 
 @router.patch("/quiz/{quiz_id}", response_model=QuizOut)
@@ -991,495 +469,452 @@ def aggiorna_quiz(
     db: Session = Depends(get_db),
 ):
     docente = _verifica_docente(contesto)
-    quiz = (
-        db.query(models.QuizDidattico)
-        .filter(
-            models.QuizDidattico.id == quiz_id,
-            models.QuizDidattico.istituto_id == contesto.istituto_attivo_id,
-            models.QuizDidattico.docente_id == docente.id,
-        )
-        .first()
-    )
-    if quiz is None:
-        raise HTTPException(status_code=404, detail="Quiz non trovato o non modificabile.")
+    qz = db.query(models.Quiz).filter_by(id=quiz_id, id_docente=docente.id).first()
+    if qz is None:
+        raise HTTPException(status_code=404, detail="Quiz non trovato.")
 
-    campi = dati.model_dump(exclude_unset=True)
-    era_pubblicato = quiz.pubblicato
+    nuova_bozza = qz.is_bozza if dati.is_bozza is None else dati.is_bozza
+    nuovo_pubblico = qz.is_pubblico if dati.is_pubblico is None else dati.is_pubblico
+    if nuova_bozza and nuovo_pubblico:
+        raise HTTPException(status_code=400, detail="Una bozza non può essere pubblica.")
 
-    for chiave in (
-        "titolo",
-        "argomento",
-        "pubblico",
-        "pubblicato",
-        "is_compito_in_classe",
-        "accumulo_punti_ripetizione",
-        "soglia_errori_allerta",
-    ):
-        if chiave in campi and campi[chiave] is not None:
-            val = campi[chiave].strip() if isinstance(campi[chiave], str) else campi[chiave]
-            setattr(quiz, chiave, val)
-
-    if not era_pubblicato and quiz.pubblicato and quiz.data_pubblicazione is None:
-        quiz.data_pubblicazione = datetime.now(timezone.utc)
+    if dati.titolo is not None:
+        qz.titolo = dati.titolo.strip()
+    if dati.argomento is not None:
+        qz.argomento = dati.argomento
+    if dati.is_compito_in_classe is not None:
+        qz.is_compito_in_classe = dati.is_compito_in_classe
+    if dati.accumulo_punti_ripetizione is not None:
+        qz.accumulo_punti_ripetizione = dati.accumulo_punti_ripetizione
+    if dati.soglia_errori_allerta is not None:
+        qz.soglia_errori_allerta = dati.soglia_errori_allerta
+    qz.is_bozza = nuova_bozza
+    qz.is_pubblico = nuovo_pubblico
 
     db.commit()
-    return _serializza_quiz(db, [quiz])[0]
+    db.refresh(qz)
+    return _costruisci_quiz_out(db, qz, contesto, includi_soluzioni=True)
 
 
-# ---------------------------------------------------------------------------
-# Endpoints — Override DSA per Quiz
-# ---------------------------------------------------------------------------
-
-
-@router.get("/quiz/{quiz_id}/override-dsa", response_model=OverrideDsaQuizOut | None)
-def ottieni_override_dsa_quiz(
+@router.post("/quiz/{quiz_id}/invia")
+def invia_quiz(
     quiz_id: int,
-    studente_id: int | None = Query(default=None, description="Obbligatorio per i docenti"),
+    dati: InviaQuizRequest,
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    utente = contesto.utente
-    if isinstance(utente, models.Studente):
-        target_id = utente.id
-    elif isinstance(utente, models.Docente):
-        if studente_id is None:
-            raise HTTPException(status_code=400, detail="Specifica studente_id.")
-        quiz = db.query(models.QuizDidattico).filter_by(id=quiz_id).first()
-        if (
-            quiz is None
-            or quiz.istituto_id != contesto.istituto_attivo_id
-            or quiz.docente_id != utente.id
-        ):
-            raise HTTPException(status_code=403, detail="Non hai accesso a questo quiz.")
-        studente = (
-            db.query(models.Studente)
-            .filter_by(id=studente_id, istituto_id=contesto.istituto_attivo_id)
+    docente = _verifica_docente(contesto)
+    qz = db.query(models.Quiz).filter_by(id=quiz_id, id_docente=docente.id).first()
+    if qz is None:
+        raise HTTPException(status_code=404, detail="Quiz non trovato.")
+    if qz.is_bozza:
+        qz.is_bozza = False
+
+    inviati_gruppi = 0
+    for gid in dict.fromkeys(dati.gruppi_ids):
+        esiste = db.query(models.InvioQuiz).filter_by(id_quiz=qz.id, id_gruppo=gid).first()
+        if esiste is None:
+            db.add(models.InvioQuiz(id_quiz=qz.id, id_gruppo=gid))
+            inviati_gruppi += 1
+
+    inviati_studenti = 0
+    for sid in dict.fromkeys(dati.studenti_ids):
+        esiste = (
+            db.query(models.QuizGruppoStudente)
+            .filter(
+                models.QuizGruppoStudente.id_studente == sid,
+                models.QuizGruppoStudente.id_gruppo.is_(None),
+                models.QuizGruppoStudente.id_quiz == qz.id,
+            )
             .first()
         )
-        if studente is None or not _quiz_visibile_a_studente(db, quiz, studente):
-            raise HTTPException(
-                status_code=403,
-                detail="Studente non associato a questo quiz nel tuo istituto attivo.",
+        if esiste is None:
+            db.add(
+                models.QuizGruppoStudente(
+                    id_studente=sid,
+                    id_gruppo=None,
+                    id_quiz=qz.id,
+                    is_consigliato=dati.is_consigliato,
+                    stato="assegnato",
+                )
             )
-        target_id = studente.id
-    else:
-        raise HTTPException(status_code=403, detail="Accesso non consentito.")
+            inviati_studenti += 1
 
-    return (
-        db.query(models.OverrideDsaQuiz)
-        .filter_by(studente_id=target_id, quiz_id=quiz_id)
+    db.commit()
+    return {"gruppi_aggiunti": inviati_gruppi, "studenti_aggiunti": inviati_studenti}
+
+
+@router.delete("/quiz/{quiz_id}", status_code=status.HTTP_204_NO_CONTENT)
+def elimina_quiz(
+    quiz_id: int,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    docente = _verifica_docente(contesto)
+    qz = db.query(models.Quiz).filter_by(id=quiz_id, id_docente=docente.id).first()
+    if qz is None:
+        raise HTTPException(status_code=404, detail="Quiz non trovato.")
+    db.delete(qz)
+    db.commit()
+
+
+@router.post("/quiz/{quiz_id}/like")
+def toggle_like_quiz(
+    quiz_id: int,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    if contesto.utente is None:
+        raise HTTPException(status_code=403, detail="Funzione riservata agli account scolastici.")
+    qz = db.query(models.Quiz).filter_by(id=quiz_id).first()
+    if qz is None:
+        raise HTTPException(status_code=404, detail="Quiz non trovato.")
+    esiste = (
+        db.query(models.QuizLike)
+        .filter_by(id_quiz=qz.id, id_utente=contesto.utente.id)
         .first()
+    )
+    if esiste is not None:
+        db.delete(esiste)
+        piaciuto = False
+    else:
+        db.add(models.QuizLike(id_quiz=qz.id, id_utente=contesto.utente.id))
+        piaciuto = True
+    db.flush()
+    conteggio = (
+        db.query(func.count(models.QuizLike.id_utente))
+        .filter(models.QuizLike.id_quiz == qz.id)
+        .scalar()
+        or 0
+    )
+    qz.num_like = int(conteggio)
+    db.commit()
+    return {"quiz_id": qz.id, "num_like": qz.num_like, "piaciuto_da_me": piaciuto}
+
+
+@router.post("/quiz/{quiz_id}/salva")
+def toggle_salva_quiz(
+    quiz_id: int,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    docente = _verifica_docente(contesto)
+    qz = db.query(models.Quiz).filter_by(id=quiz_id).first()
+    if qz is None:
+        raise HTTPException(status_code=404, detail="Quiz non trovato.")
+    esiste = (
+        db.query(models.ArchivioPrivatoSalvato)
+        .filter_by(id_docente=docente.id, tipo="quiz", id_quiz=qz.id)
+        .first()
+    )
+    if esiste is not None:
+        db.delete(esiste)
+        salvato = False
+    else:
+        db.add(models.ArchivioPrivatoSalvato(id_docente=docente.id, tipo="quiz", id_quiz=qz.id))
+        salvato = True
+    db.commit()
+    return {"tipo": "quiz", "id_elemento": qz.id, "salvato_da_me": salvato}
+
+
+@router.get("/quiz/{quiz_id}/override-dsa", response_model=OverrideDsaQuizOut | None)
+def ottieni_override_dsa(
+    quiz_id: int,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    if contesto.ruolo != "studente" or contesto.studente is None:
+        raise HTTPException(status_code=403, detail="Funzione riservata agli studenti.")
+    ov = (
+        db.query(models.OverrideStrumentiQuiz)
+        .filter_by(id_studente=contesto.studente.id, id_quiz=quiz_id)
+        .first()
+    )
+    if ov is None:
+        return None
+    return OverrideDsaQuizOut(
+        id_studente=ov.id_studente,
+        id_quiz=ov.id_quiz,
+        override_json=dict(ov.override_json) if isinstance(ov.override_json, dict) else {},
+        aggiornato_il=ov.aggiornato_il,
     )
 
 
 @router.put("/quiz/{quiz_id}/override-dsa", response_model=OverrideDsaQuizOut)
-def salva_override_dsa_quiz(
+def salva_override_dsa(
     quiz_id: int,
     dati: OverrideDsaQuizPayload,
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    if not isinstance(contesto.utente, models.Studente):
+    if contesto.ruolo != "studente" or contesto.studente is None:
         raise HTTPException(status_code=403, detail="Funzione riservata agli studenti.")
-
-    quiz = db.query(models.QuizDidattico).filter_by(id=quiz_id).first()
-    if quiz is None or not _quiz_fruibile_da_studente(db, quiz, contesto.utente):
-        raise HTTPException(status_code=404, detail="Quiz non trovato.")
-
-    record = (
-        db.query(models.OverrideDsaQuiz)
-        .filter_by(studente_id=contesto.utente.id, quiz_id=quiz_id)
+    ov = (
+        db.query(models.OverrideStrumentiQuiz)
+        .filter_by(id_studente=contesto.studente.id, id_quiz=quiz_id)
         .first()
     )
-    if record is None:
-        record = models.OverrideDsaQuiz(
-            studente_id=contesto.utente.id,
-            quiz_id=quiz_id,
+    if ov is None:
+        ov = models.OverrideStrumentiQuiz(
+            id_studente=contesto.studente.id,
+            id_quiz=quiz_id,
             override_json=dict(dati.override_json),
         )
-        db.add(record)
+        db.add(ov)
     else:
-        record.override_json = dict(dati.override_json)
-
+        ov.override_json = dict(dati.override_json)
     db.commit()
-    db.refresh(record)
-    return record
+    db.refresh(ov)
+    return OverrideDsaQuizOut(
+        id_studente=ov.id_studente,
+        id_quiz=ov.id_quiz,
+        override_json=dict(ov.override_json) if isinstance(ov.override_json, dict) else {},
+        aggiornato_il=ov.aggiornato_il,
+    )
 
 
-# ---------------------------------------------------------------------------
-# Endpoints — Consegna, Elenco e Revisione Tentativi
-# ---------------------------------------------------------------------------
-
-
-@router.post(
-    "/quiz/{quiz_id}/tentativi",
-    response_model=TentativoDettaglioOut,
-    status_code=status.HTTP_201_CREATED,
-)
-def consegna_tentativo_quiz(
+@router.post("/quiz/{quiz_id}/consegna", response_model=TentativoOut)
+def consegna_quiz(
     quiz_id: int,
     dati: ConsegnaQuizRequest,
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    if not isinstance(contesto.utente, models.Studente):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Solo gli studenti possono consegnare un tentativo di quiz.",
-        )
-    studente = contesto.utente
+    if contesto.ruolo != "studente" or contesto.studente is None or contesto.utente is None:
+        raise HTTPException(status_code=403, detail="Solo gli studenti possono consegnare quiz.")
 
-    quiz = db.query(models.QuizDidattico).filter_by(id=quiz_id).first()
-    if quiz is None:
+    studente = contesto.studente
+    qz = db.query(models.Quiz).filter_by(id=quiz_id).first()
+    if qz is None:
         raise HTTPException(status_code=404, detail="Quiz non trovato.")
-    assegnato = _quiz_visibile_a_studente(db, quiz, studente)
-    if not assegnato and not (quiz.pubblico and quiz.pubblicato):
-        raise HTTPException(status_code=404, detail="Quiz non disponibile per questo studente.")
-
-    righe_quiz = (
-        db.query(models.QuizDomanda.ordine, models.DomandaQuiz)
-        .join(models.DomandaQuiz, models.DomandaQuiz.id == models.QuizDomanda.domanda_id)
-        .filter(models.QuizDomanda.quiz_id == quiz.id)
+    materia = db.query(models.Materia).filter_by(id=qz.id_materia).first()
+    domande = (
+        db.query(models.Domanda)
+        .filter_by(id_quiz=qz.id)
+        .order_by(models.Domanda.ordine, models.Domanda.id)
         .all()
     )
-    domande_map = {d.id: (ordine, d) for ordine, d in righe_quiz}
-    punteggio_massimo_quiz = float(sum(d.punti_max for _, d in righe_quiz))
 
-    ids_inviati = [r.domanda_id for r in dati.risposte]
-    if len(ids_inviati) != len(set(ids_inviati)):
-        raise HTTPException(status_code=400, detail="Hai inviato due risposte per la stessa domanda.")
-    non_valide = [did for did in ids_inviati if did not in domande_map]
-    if non_valide:
-        raise HTTPException(status_code=400, detail=f"Domande non appartenenti al quiz: {non_valide}")
-
-    override_salvato = (
-        db.query(models.OverrideDsaQuiz)
-        .filter_by(studente_id=studente.id, quiz_id=quiz.id)
+    qgs = (
+        db.query(models.QuizGruppoStudente)
+        .filter_by(id_studente=studente.id, id_quiz=qz.id)
+        .order_by(models.QuizGruppoStudente.id.asc())
         .first()
     )
-    override_effettivo = (
-        dict(dati.override_dsa_usati)
-        if dati.override_dsa_usati is not None
-        else (dict(override_salvato.override_json) if override_salvato else None)
-    )
+    if qgs is None:
+        qgs = models.QuizGruppoStudente(
+            id_studente=studente.id,
+            id_gruppo=None,
+            id_quiz=qz.id,
+            stato="assegnato",
+        )
+        db.add(qgs)
+        db.flush()
 
-    ultimo_num = (
-        db.query(func.max(models.TentativoQuiz.numero_tentativo))
-        .filter_by(quiz_id=quiz.id, studente_id=studente.id)
-        .scalar()
-        or 0
-    )
-    numero_tentativo = ultimo_num + 1
-    is_ripasso = numero_tentativo > 1
+    punteggio_auto = Decimal("0.00")
+    punteggio_max = Decimal("0.00")
+    avvisi_ort: list[dict[str, Any]] = []
+    ha_domande_docente = False
 
-    tentativo = models.TentativoQuiz(
-        quiz_id=quiz.id,
-        studente_id=studente.id,
-        classe_id=quiz.classe_id if assegnato else studente.classe,
-        materia_id=quiz.materia_id,
+    for dom in domande:
+        p_max = Decimal(str(dom.punti_max))
+        punteggio_max += p_max
+        chiave_id = str(dom.id)
+        chiave_ord = f"d{dom.ordine}"
+        raw = dati.risposte.get(chiave_id, dati.risposte.get(chiave_ord, ""))
+        risposta_str = str(raw).strip() if raw is not None else ""
+
+        if dom.tipo in {"risposta_aperta", "correzione_docente"}:
+            ha_domande_docente = True
+            continue
+
+        corretta = False
+        if dom.tipo == "risposta_multipla":
+            sol = (dom.soluzione or "").strip().lower()
+            corretta = risposta_str.lower() == sol
+        elif dom.tipo == "numerica":
+            val_ris = valuta_risposta_testuale(
+                risposta_studente=risposta_str,
+                soluzione_attesa=dom.soluzione or "",
+                is_materia_linguistica=False,
+                tolleranza_attiva=False,
+            )
+            corretta = val_ris.esito != "errata"
+        else:
+            val_ris = valuta_risposta_testuale(
+                risposta_studente=risposta_str,
+                soluzione_attesa=dom.soluzione or "",
+                is_materia_linguistica=bool(materia.is_linguistica) if materia else False,
+                tolleranza_attiva=(
+                    dati.tolleranza_ortografica_attiva and bool(dom.tolleranza_ortografica)
+                ),
+            )
+            corretta = val_ris.esito != "errata"
+            if val_ris.avviso_non_punitivo:
+                avvisi_ort.append(
+                    {
+                        "domanda_id": dom.id,
+                        "avviso": val_ris.avviso_non_punitivo,
+                        "suggerimento": val_ris.grafia_corretta,
+                    }
+                )
+
+        err_row = (
+            db.query(models.TracciamentoErroriDomanda)
+            .filter_by(id_studente=studente.id, id_quiz=qz.id, id_domanda=dom.id)
+            .first()
+        )
+        if corretta:
+            punteggio_auto += p_max
+            if err_row is not None:
+                err_row.errori_consecutivi = 0
+                err_row.notifica_inviata = False
+        else:
+            if err_row is None:
+                err_row = models.TracciamentoErroriDomanda(
+                    id_studente=studente.id,
+                    id_quiz=qz.id,
+                    id_domanda=dom.id,
+                    errori_consecutivi=1,
+                    notifica_inviata=False,
+                    ultimo_errore_at=datetime.now(timezone.utc),
+                )
+                db.add(err_row)
+            else:
+                err_row.errori_consecutivi += 1
+                err_row.ultimo_errore_at = datetime.now(timezone.utc)
+
+            if (
+                err_row.errori_consecutivi >= qz.soglia_errori_allerta
+                and not err_row.notifica_inviata
+            ):
+                err_row.notifica_inviata = True
+                db.add(
+                    models.Comunicazione(
+                        id_docente=qz.id_docente,
+                        id_materia=qz.id_materia,
+                        id_studente=studente.id,
+                        id_famiglia=None,
+                        tipo="allerta_errori",
+                        titolo=f"Allerta errori consecutivi ({qz.titolo})",
+                        testo=(
+                            f"{contesto.utente.nome} ha registrato {err_row.errori_consecutivi} "
+                            f"errori consecutivi nella domanda {dom.ordine} del quiz \"{qz.titolo}\"."
+                        ),
+                    )
+                )
+
+    numero_tentativo = int(qgs.num_tentativi or 0) + 1
+    stato_t = "in_attesa_docente" if ha_domande_docente else "revisionato_docente"
+    conteggia = numero_tentativo == 1 or bool(qz.accumulo_punti_ripetizione)
+    xp = punteggio_auto if (conteggia and not ha_domande_docente) else Decimal("0.00")
+
+    tentativo = models.TentativoQuizStudente(
+        id_quiz_gruppo_studente=qgs.id,
+        id_studente=studente.id,
+        id_quiz=qz.id,
         numero_tentativo=numero_tentativo,
-        is_ripasso=is_ripasso,
-        conteggia_nel_percorso=True,
-        inviato_al_docente=assegnato,
-        stato="inviato_in_attesa",
-        punteggio_auto_chiuse=0.0,
-        punteggio_docente_totale=None,
-        punteggio_massimo_totale=punteggio_massimo_quiz,
-        punti_assegnati=0.0,
-        override_dsa_usati=override_effettivo,
+        risposte=dict(dati.risposte),
+        avvisi_ortografici=avvisi_ort,
+        punteggio_auto=punteggio_auto,
+        punteggio_finale=None if ha_domande_docente else punteggio_auto,
+        punteggio_massimo=punteggio_max,
+        punti_xp=xp,
+        conteggia_nel_percorso=conteggia,
+        stato=stato_t,
+        data_revisione_docente=None if ha_domande_docente else datetime.now(timezone.utc),
     )
     db.add(tentativo)
-    db.flush()
 
-    punteggio_auto_tot = 0.0
-    ha_aperte = False
+    qgs.risposte = dict(dati.risposte)
+    qgs.punteggio_provvisorio = punteggio_auto
+    qgs.punteggio_massimo = punteggio_max
+    qgs.num_tentativi = numero_tentativo
+    qgs.ultimo_tentativo_at = datetime.now(timezone.utc)
+    if ha_domande_docente:
+        qgs.stato = "in_attesa_docente"
+    else:
+        qgs.stato = "valutato"
+        qgs.punteggio = punteggio_auto
+        qgs.punti_xp_assegnati = Decimal(str(qgs.punti_xp_assegnati or 0)) + xp
 
-    for item in dati.risposte:
-        ordine, domanda = domande_map[item.domanda_id]
-        tolleranza_attiva = _risolvi_tolleranza_ortografica(
-            quiz=quiz,
-            domanda=domanda,
-            studente=studente,
-            override_dsa=override_effettivo,
+    if dati.override_json is not None:
+        ov = (
+            db.query(models.OverrideStrumentiQuiz)
+            .filter_by(id_studente=studente.id, id_quiz=qz.id)
+            .first()
         )
-
-        tipo_errore: str | None = None
-        avviso_ort: str | None = None
-        grafia_sugg: str | None = None
-        punteggio_auto: float | None = None
-        spiegazione_sbloccata = False
-
-        if domanda.tipo == "aperta":
-            ha_aperte = True
-            esito_auto = "in_attesa_docente"
-            stato_val = "in_attesa_docente"
-            if (
-                not quiz.is_materia_linguistica
-                and tolleranza_attiva
-                and domanda.risposta_attesa
-                and item.testo_risposta
-            ):
-                check_ort = valuta_risposta_testuale(
-                    risposta_studente=item.testo_risposta,
-                    soluzione_attesa=domanda.risposta_attesa,
-                    is_materia_linguistica=False,
-                    tolleranza_attiva=True,
-                    sinonimi_accettati=list(domanda.sinonimi_accettati or []),
+        if ov is None:
+            db.add(
+                models.OverrideStrumentiQuiz(
+                    id_studente=studente.id,
+                    id_quiz=qz.id,
+                    override_json=dict(dati.override_json),
                 )
-                if check_ort.esito == "esatta_con_avviso":
-                    tipo_errore = check_ort.motivo_tolleranza
-                    avviso_ort = check_ort.avviso_non_punitivo
-                    grafia_sugg = check_ort.grafia_corretta
-
-        elif domanda.tipo == "numerica":
-            val_atteso = (
-                domanda.valore_numerico
-                if domanda.valore_numerico is not None
-                else _parse_numero(domanda.risposta_attesa)
             )
-            val_inserito = _parse_numero(item.testo_risposta)
-            corretta = (
-                val_atteso is not None
-                and val_inserito is not None
-                and abs(val_atteso - val_inserito) < 0.0001
-            )
-            esito_auto = "esatta" if corretta else "errata"
-            punteggio_auto = float(domanda.punti_max) if corretta else 0.0
-            punteggio_auto_tot += punteggio_auto
-            stato_val = "provvisoria_automatica"
-            spiegazione_sbloccata = True
-            if assegnato:
-                _aggiorna_tracciamento_errori(db, studente, quiz, domanda.id, ordine, corretta)
-
         else:
-            # domanda.tipo == "chiusa"
-            if domanda.sottotipo_chiusa == "risposta_breve" or (
-                not domanda.opzioni and domanda.risposta_attesa
-            ):
-                ris = valuta_risposta_testuale(
-                    risposta_studente=item.testo_risposta or "",
-                    soluzione_attesa=domanda.risposta_attesa or "",
-                    is_materia_linguistica=quiz.is_materia_linguistica,
-                    tolleranza_attiva=tolleranza_attiva,
-                    sinonimi_accettati=list(domanda.sinonimi_accettati or []),
+            ov.override_json = dict(dati.override_json)
+
+    if xp > 0:
+        psm = (
+            db.query(models.PunteggioStudenteMateria)
+            .filter_by(id_studente=studente.id, id_materia=qz.id_materia)
+            .first()
+        )
+        if psm is None:
+            db.add(
+                models.PunteggioStudenteMateria(
+                    id_studente=studente.id,
+                    id_materia=qz.id_materia,
+                    punteggio_totale=xp,
+                    quiz_completati=1,
+                    punteggio_periodo_corrente=xp,
+                    punteggio_periodo_precedente=Decimal("0.00"),
                 )
-                esito_auto = ris.esito
-                corretta = ris.punteggio_pieno
-                tipo_errore = ris.motivo_tolleranza
-                avviso_ort = ris.avviso_non_punitivo
-                grafia_sugg = ris.grafia_corretta
-            else:
-                corretta = (
-                    item.indice_selezionato is not None
-                    and domanda.indice_corretto is not None
-                    and item.indice_selezionato == domanda.indice_corretto
-                )
-                esito_auto = "esatta" if corretta else "errata"
-
-            punteggio_auto = float(domanda.punti_max) if corretta else 0.0
-            punteggio_auto_tot += punteggio_auto
-            stato_val = "provvisoria_automatica"
-            spiegazione_sbloccata = True
-            if assegnato:
-                _aggiorna_tracciamento_errori(db, studente, quiz, domanda.id, ordine, corretta)
-
-        db.add(
-            models.RispostaQuiz(
-                tentativo_id=tentativo.id,
-                domanda_id=domanda.id,
-                tipo=domanda.tipo,
-                indice_selezionato=item.indice_selezionato,
-                testo_risposta=item.testo_risposta.strip() if item.testo_risposta else None,
-                usata_dettatura=item.usata_dettatura,
-                esito_automatico=esito_auto,
-                stato_valutazione=stato_val,
-                punteggio_max=float(domanda.punti_max),
-                punteggio_automatico=punteggio_auto,
-                punteggio_finale=None,
-                tipo_errore_ortografico=tipo_errore,
-                avviso_ortografico=avviso_ort,
-                grafia_corretta_suggerita=grafia_sugg,
-                spiegazione_sbloccata=spiegazione_sbloccata,
             )
-        )
+        else:
+            psm.punteggio_totale = Decimal(str(psm.punteggio_totale)) + xp
+            psm.punteggio_periodo_corrente = Decimal(str(psm.punteggio_periodo_corrente)) + xp
+            if numero_tentativo == 1:
+                psm.quiz_completati += 1
 
-    tentativo.punteggio_auto_chiuse = punteggio_auto_tot
-    assegna_punti = (numero_tentativo == 1) or quiz.accumulo_punti_ripetizione
-    tentativo.punti_assegnati = punteggio_auto_tot if assegna_punti else 0.0
-
-    if not ha_aperte:
-        tentativo.stato = "revisionato_docente"
-        tentativo.punteggio_docente_totale = punteggio_auto_tot
-
-    if ha_aperte and assegnato:
-        db.add(
-            models.NotificaDidattica(
-                tipo="consegna_quiz",
-                destinatario_ruolo="docente",
-                istituto_id=quiz.istituto_id,
-                docente_id=quiz.docente_id,
-                studente_id=studente.id,
-                classe_id=quiz.classe_id,
-                materia_id=quiz.materia_id,
-                quiz_id=quiz.id,
-                titolo="Nuova consegna da revisionare",
-                messaggio=(
-                    f"{studente.nome} ha consegnato il quiz '{quiz.titolo}' "
-                    f"(tentativo n° {numero_tentativo}). Sono presenti risposte aperte in attesa."
-                ),
-                letta=False,
-            )
-        )
-
-    if numero_tentativo == 1:
-        db.add(
-            models.NotificaDidattica(
-                tipo="traguardo_raggiunto",
-                destinatario_ruolo="famiglia",
-                istituto_id=studente.istituto_id,
-                studente_id=studente.id,
-                classe_id=studente.classe,
-                materia_id=quiz.materia_id,
-                quiz_id=quiz.id,
-                titolo=f"Quiz completato da {studente.nome}",
-                messaggio=f"{studente.nome} ha completato il quiz '{quiz.titolo}'.",
-                letta=False,
-            )
-        )
-
-    nuovi_badge = _verifica_e_sblocca_badge(db, studente)
     db.commit()
     db.refresh(tentativo)
-    return _serializza_tentativo_dettaglio(
-        db=db,
-        tentativo=tentativo,
-        is_docente=False,
-        badge_sbloccati=nuovi_badge,
-    )
+    return _costruisci_tentativo_out(db, tentativo)
 
 
 @router.get("/tentativi", response_model=list[TentativoOut])
 def elenco_tentativi(
     quiz_id: int | None = Query(default=None),
     studente_id: int | None = Query(default=None),
-    stato: StatoTentativo | None = Query(default=None),
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    utente = contesto.utente
-    query = db.query(models.TentativoQuiz).join(
-        models.QuizDidattico,
-        models.QuizDidattico.id == models.TentativoQuiz.quiz_id,
-    )
-
-    if isinstance(utente, models.Docente):
-        query = query.filter(
-            models.QuizDidattico.istituto_id == contesto.istituto_attivo_id,
-            models.QuizDidattico.docente_id == utente.id,
-            models.TentativoQuiz.inviato_al_docente.is_(True),
-        )
-        if studente_id is not None:
-            query = query.filter(models.TentativoQuiz.studente_id == studente_id)
-    elif isinstance(utente, models.Studente):
-        query = query.filter(models.TentativoQuiz.studente_id == utente.id)
-    elif isinstance(utente, models.Famiglia):
-        figlio = _recupera_studente_per_famiglia(utente, studente_id, db)
-        if figlio is None:
-            return []
-        query = query.filter(models.TentativoQuiz.studente_id == figlio.id)
-    else:
-        return []
-
+    q = db.query(models.TentativoQuizStudente)
     if quiz_id is not None:
-        query = query.filter(models.TentativoQuiz.quiz_id == quiz_id)
-    if stato is not None:
-        query = query.filter(models.TentativoQuiz.stato == stato)
+        q = q.filter(models.TentativoQuizStudente.id_quiz == quiz_id)
 
-    tentativi = query.order_by(
-        models.TentativoQuiz.data_invio.desc(),
-        models.TentativoQuiz.id.desc(),
-    ).all()
-    if not tentativi:
+    if contesto.ruolo == "docente" and contesto.docente is not None:
+        q = q.join(
+            models.Quiz, models.Quiz.id == models.TentativoQuizStudente.id_quiz
+        ).filter(models.Quiz.id_docente == contesto.docente.id)
+        if studente_id is not None:
+            q = q.filter(models.TentativoQuizStudente.id_studente == studente_id)
+    elif contesto.ruolo == "studente" and contesto.studente is not None:
+        q = q.filter(models.TentativoQuizStudente.id_studente == contesto.studente.id)
+    elif contesto.ruolo == "famiglia" and contesto.famiglia is not None:
+        stu = _studente_per_famiglia(db, contesto.famiglia.id, studente_id)
+        if stu is None:
+            return []
+        q = q.filter(models.TentativoQuizStudente.id_studente == stu.id)
+    else:
         return []
 
-    q_ids = {t.quiz_id for t in tentativi}
-    s_ids = {t.studente_id for t in tentativi}
-    quiz_map = {
-        q.id: q.titolo
-        for q in db.query(models.QuizDidattico).filter(models.QuizDidattico.id.in_(q_ids)).all()
-    }
-    stu_map = {
-        u.id: u.nome
-        for u in db.query(models.Utente).filter(models.Utente.id.in_(s_ids)).all()
-    }
-
-    return [
-        TentativoOut(
-            id=t.id,
-            quiz_id=t.quiz_id,
-            quiz_titolo=quiz_map.get(t.quiz_id, f"Quiz #{t.quiz_id}"),
-            studente_id=t.studente_id,
-            studente_nome=stu_map.get(t.studente_id, f"Studente #{t.studente_id}"),
-            classe_id=t.classe_id,
-            materia_id=t.materia_id,
-            numero_tentativo=t.numero_tentativo,
-            is_ripasso=t.is_ripasso,
-            conteggia_nel_percorso=t.conteggia_nel_percorso,
-            inviato_al_docente=t.inviato_al_docente,
-            stato=t.stato,
-            punteggio_auto_chiuse=t.punteggio_auto_chiuse,
-            punteggio_docente_totale=t.punteggio_docente_totale,
-            punteggio_massimo_totale=t.punteggio_massimo_totale,
-            punti_assegnati=t.punti_assegnati,
-            override_dsa_usati=t.override_dsa_usati,
-            data_invio=t.data_invio,
-            data_revisione_docente=t.data_revisione_docente,
-            docente_revisore_id=t.docente_revisore_id,
-        )
-        for t in tentativi
-    ]
+    righe = q.order_by(models.TentativoQuizStudente.data_invio.desc()).all()
+    return [_costruisci_tentativo_out(db, t) for t in righe]
 
 
-@router.get("/tentativi/{tentativo_id}", response_model=TentativoDettaglioOut)
-def dettaglio_tentativo(
-    tentativo_id: int,
-    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
-    db: Session = Depends(get_db),
-):
-    tentativo = db.query(models.TentativoQuiz).filter_by(id=tentativo_id).first()
-    if tentativo is None:
-        raise HTTPException(status_code=404, detail="Tentativo non trovato.")
-
-    utente = contesto.utente
-    is_docente = False
-    if isinstance(utente, models.Docente):
-        quiz = db.query(models.QuizDidattico).filter_by(id=tentativo.quiz_id).first()
-        if (
-            quiz is None
-            or quiz.istituto_id != contesto.istituto_attivo_id
-            or quiz.docente_id != utente.id
-            or not tentativo.inviato_al_docente
-        ):
-            raise HTTPException(status_code=403, detail="Non hai accesso a questo tentativo.")
-        is_docente = True
-    elif isinstance(utente, models.Studente):
-        if tentativo.studente_id != utente.id:
-            raise HTTPException(status_code=403, detail="Non hai accesso a questo tentativo.")
-    elif isinstance(utente, models.Famiglia):
-        collegato = (
-            db.query(models.FamigliaStudente)
-            .filter_by(famiglia_id=utente.id, studente_id=tentativo.studente_id)
-            .first()
-        )
-        if collegato is None:
-            raise HTTPException(status_code=403, detail="Non hai accesso a questo tentativo.")
-    else:
-        raise HTTPException(status_code=403, detail="Accesso non consentito.")
-
-    return _serializza_tentativo_dettaglio(db, tentativo, is_docente=is_docente)
-
-
-@router.patch("/tentativi/{tentativo_id}/revisione", response_model=TentativoDettaglioOut)
+@router.patch("/tentativi/{tentativo_id}/revisione", response_model=TentativoOut)
 def revisiona_tentativo(
     tentativo_id: int,
     dati: RevisioneTentativoRequest,
@@ -1487,131 +922,57 @@ def revisiona_tentativo(
     db: Session = Depends(get_db),
 ):
     docente = _verifica_docente(contesto)
-    tentativo = db.query(models.TentativoQuiz).filter_by(id=tentativo_id).first()
-    if tentativo is None:
+    t = db.query(models.TentativoQuizStudente).filter_by(id=tentativo_id).first()
+    if t is None:
         raise HTTPException(status_code=404, detail="Tentativo non trovato.")
+    qz = db.query(models.Quiz).filter_by(id=t.id_quiz, id_docente=docente.id).first()
+    if qz is None:
+        raise HTTPException(status_code=403, detail="Non sei il docente di questo quiz.")
 
-    quiz = db.query(models.QuizDidattico).filter_by(id=tentativo.quiz_id).first()
-    if (
-        quiz is None
-        or quiz.istituto_id != contesto.istituto_attivo_id
-        or quiz.docente_id != docente.id
-        or not tentativo.inviato_al_docente
-    ):
-        raise HTTPException(status_code=403, detail="Non puoi revisionare questo tentativo.")
+    nuovo_p = Decimal(str(min(dati.punteggio_finale, float(t.punteggio_massimo))))
+    vecchio_xp = Decimal(str(t.punti_xp or 0))
+    nuovo_xp = nuovo_p if t.conteggia_nel_percorso else Decimal("0.00")
+    delta_xp = nuovo_xp - vecchio_xp
 
-    studente = db.query(models.Studente).filter_by(id=tentativo.studente_id).first()
-    if studente is None:
-        raise HTTPException(status_code=404, detail="Studente non trovato.")
+    t.punteggio_finale = nuovo_p
+    t.punti_xp = nuovo_xp
+    t.stato = "revisionato_docente"
+    t.data_revisione_docente = datetime.now(timezone.utc)
+    t.id_docente_revisore = docente.id
 
-    ordine_map = {
-        r.domanda_id: r.ordine
-        for r in db.query(models.QuizDomanda).filter_by(quiz_id=quiz.id).all()
-    }
-    risposte_map = {
-        r.id: r
-        for r in db.query(models.RispostaQuiz).filter_by(tentativo_id=tentativo.id).all()
-    }
-
-    for val in dati.valutazioni:
-        risposta = risposte_map.get(val.risposta_id)
-        if risposta is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Risposta {val.risposta_id} non appartenente al tentativo.",
-            )
-        if val.punteggio_finale > risposta.punteggio_max:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"Il punteggio ({val.punteggio_finale}) supera il massimo "
-                    f"della domanda ({risposta.punteggio_max})."
-                ),
-            )
-
-        era_in_attesa = risposta.stato_valutazione == "in_attesa_docente"
-        punteggio_prec = (
-            risposta.punteggio_finale
-            if risposta.punteggio_finale is not None
-            else risposta.punteggio_automatico
+    qgs = db.query(models.QuizGruppoStudente).filter_by(id=t.id_quiz_gruppo_studente).first()
+    if qgs is not None:
+        qgs.punteggio = nuovo_p
+        qgs.stato = "valutato"
+        qgs.punti_xp_assegnati = max(
+            Decimal("0.00"), Decimal(str(qgs.punti_xp_assegnati or 0)) + delta_xp
         )
-        era_esatta = punteggio_prec is not None and punteggio_prec > 0
-        nuova_esatta = val.punteggio_finale > 0
 
-        risposta.punteggio_finale = val.punteggio_finale
-        if val.feedback_docente is not None:
-            risposta.feedback_docente = val.feedback_docente.strip() or None
-        risposta.spiegazione_sbloccata = True
-
-        if era_in_attesa or (
-            punteggio_prec is not None and abs(val.punteggio_finale - punteggio_prec) > 0.0001
-        ):
-            risposta.stato_valutazione = "revisionata_docente"
+    if delta_xp != 0:
+        psm = (
+            db.query(models.PunteggioStudenteMateria)
+            .filter_by(id_studente=t.id_studente, id_materia=qz.id_materia)
+            .first()
+        )
+        if psm is None:
+            db.add(
+                models.PunteggioStudenteMateria(
+                    id_studente=t.id_studente,
+                    id_materia=qz.id_materia,
+                    punteggio_totale=max(Decimal("0.00"), delta_xp),
+                    quiz_completati=1,
+                    punteggio_periodo_corrente=max(Decimal("0.00"), delta_xp),
+                    punteggio_periodo_precedente=Decimal("0.00"),
+                )
+            )
         else:
-            risposta.stato_valutazione = "confermata_docente"
-
-        # Anti-doppio conteggio: aggiorna la serie solo al primo voto di una domanda aperta
-        # oppure se il docente inverte l'esito (esatta <-> errata).
-        if era_in_attesa or era_esatta != nuova_esatta:
-            _aggiorna_tracciamento_errori(
-                db=db,
-                studente=studente,
-                quiz=quiz,
-                domanda_id=risposta.domanda_id,
-                numero_domanda=ordine_map.get(risposta.domanda_id),
-                risposta_corretta=nuova_esatta,
+            psm.punteggio_totale = max(
+                Decimal("0.00"), Decimal(str(psm.punteggio_totale)) + delta_xp
             )
-
-    tutte_risposte = list(risposte_map.values())
-    totale_docente = sum(
-        (
-            r.punteggio_finale
-            if r.punteggio_finale is not None
-            else (r.punteggio_automatico or 0.0)
-        )
-        for r in tutte_risposte
-    )
-    vecchi_punti = tentativo.punti_assegnati
-    assegna_punti = (tentativo.numero_tentativo == 1) or quiz.accumulo_punti_ripetizione
-    nuovi_punti = totale_docente if assegna_punti else 0.0
-    delta_punti = nuovi_punti - vecchi_punti
-
-    tentativo.punteggio_docente_totale = totale_docente
-    tentativo.punti_assegnati = nuovi_punti
-
-    rimaste_in_attesa = any(r.stato_valutazione == "in_attesa_docente" for r in tutte_risposte)
-    if not rimaste_in_attesa:
-        tentativo.stato = "revisionato_docente"
-        tentativo.data_revisione_docente = datetime.now(timezone.utc)
-        tentativo.docente_revisore_id = docente.id
-
-    nuovi_badge = _verifica_e_sblocca_badge(db, studente) if delta_punti > 0 else []
-
-    db.add(
-        models.NotificaDidattica(
-            tipo="revisione_quiz",
-            destinatario_ruolo="studente",
-            istituto_id=quiz.istituto_id,
-            docente_id=docente.id,
-            studente_id=studente.id,
-            classe_id=quiz.classe_id,
-            materia_id=quiz.materia_id,
-            quiz_id=quiz.id,
-            titolo=f"Quiz corretto da {docente.nome}",
-            messaggio=(
-                f"Il quiz '{quiz.titolo}' è stato revisionato: "
-                f"{totale_docente:g}/{tentativo.punteggio_massimo_totale:g} punti."
-            ),
-            letta=False,
-        )
-    )
+            psm.punteggio_periodo_corrente = max(
+                Decimal("0.00"), Decimal(str(psm.punteggio_periodo_corrente)) + delta_xp
+            )
 
     db.commit()
-    db.refresh(tentativo)
-    return _serializza_tentativo_dettaglio(
-        db=db,
-        tentativo=tentativo,
-        is_docente=True,
-        delta_punti=delta_punti,
-        badge_sbloccati=nuovi_badge,
-    )
+    db.refresh(t)
+    return _costruisci_tentativo_out(db, t)

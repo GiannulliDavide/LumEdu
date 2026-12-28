@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -6,18 +7,44 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..security import crea_token_jwt
-from .auth import ContestoAutenticato, _costruisci_profilo, ottieni_contesto_corrente
+from .auth import (
+    ContestoAutenticato,
+    _costruisci_profilo,
+    ottieni_classe_attiva_studente,
+    ottieni_contesto_corrente,
+)
 
 router = APIRouter(prefix="/istituti", tags=["Istituti, Classi e Studenti"])
 
 
-def _materie_default_per_dominio(dominio_email: str) -> list[str]:
-    dominio = dominio_email.lower()
-    if dominio == "salvemini.edu.it":
-        return ["Scienze", "Matematica"]
-    if dominio == "panettipitagora.edu.it":
-        return ["Informatica", "Matematica"]
-    return ["Italiano", "Storia"]
+class AssociaDocenteClasseRequest(BaseModel):
+    id_classe: int
+    id_materia: int
+    anno_scolastico: str = Field(default="2026/2027", min_length=9, max_length=9)
+
+
+@router.get("", response_model=list[schemas.IstitutoOut])
+def elenco_istituti(db: Session = Depends(get_db)):
+    return db.query(models.Istituto).order_by(models.Istituto.nome).all()
+
+
+@router.get("/indirizzi", response_model=list[schemas.IndirizzoOut])
+def elenco_indirizzi_istituto(
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    if contesto.istituto_attivo_id is None:
+        return db.query(models.Indirizzo).order_by(models.Indirizzo.nome, models.Indirizzo.anno).all()
+    return (
+        db.query(models.Indirizzo)
+        .join(
+            models.IstitutoIndirizzo,
+            models.IstitutoIndirizzo.id_indirizzo == models.Indirizzo.id,
+        )
+        .filter(models.IstitutoIndirizzo.id_istituto == contesto.istituto_attivo_id)
+        .order_by(models.Indirizzo.nome, models.Indirizzo.anno)
+        .all()
+    )
 
 
 @router.post(
@@ -30,13 +57,13 @@ def collega_nuovo_istituto(
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    if not isinstance(contesto.utente, models.Docente):
+    if contesto.ruolo != "docente" or contesto.docente is None or contesto.utente is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Funzione riservata agli account docente.",
         )
 
-    docente = contesto.utente
+    docente = contesto.docente
     email_pulita = dati.email_secondaria.strip().lower()
     parti_email = email_pulita.split("@")
     if (
@@ -63,11 +90,11 @@ def collega_nuovo_istituto(
         )
 
     gia_collegato = (
-        istituto.id == docente.istituto_principale_id
+        istituto.id == docente.id_istituto
         or db.query(models.DocenteIstituto)
         .filter(
-            models.DocenteIstituto.docente_id == docente.id,
-            models.DocenteIstituto.istituto_id == istituto.id,
+            models.DocenteIstituto.id_docente == docente.id,
+            models.DocenteIstituto.id_istituto == istituto.id,
         )
         .first()
         is not None
@@ -79,10 +106,12 @@ def collega_nuovo_istituto(
         )
 
     email_occupata = (
-        db.query(models.Utente).filter(models.Utente.email == email_pulita).first()
+        db.query(models.Utente)
+        .filter(func.lower(models.Utente.email) == email_pulita)
+        .first()
         is not None
         or db.query(models.DocenteIstituto)
-        .filter(models.DocenteIstituto.email_istituzionale == email_pulita)
+        .filter(func.lower(models.DocenteIstituto.email_istituzionale) == email_pulita)
         .first()
         is not None
     )
@@ -92,43 +121,54 @@ def collega_nuovo_istituto(
             detail="Questa e-mail istituzionale è già associata a un altro account.",
         )
 
-    materie_grezze = (
-        dati.materie
-        if dati.materie is not None and any(m.strip() for m in dati.materie)
-        else _materie_default_per_dominio(istituto.dominio_email)
-    )
-    materie_pulite: list[str] = []
-    viste: set[str] = set()
-    for voce in materie_grezze:
-        pulita = voce.strip()
-        if not pulita:
-            continue
-        if len(pulita) > 100:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Il nome di ogni materia non può superare i 100 caratteri.",
+    materie_trovate: list[models.Materia] = []
+    if dati.materie:
+        nomi_lower = {m.strip().lower() for m in dati.materie if m.strip()}
+        if nomi_lower:
+            materie_trovate = (
+                db.query(models.Materia)
+                .filter(
+                    func.lower(models.Materia.nome).in_(nomi_lower)
+                    | func.lower(models.Materia.codice).in_(nomi_lower)
+                )
+                .all()
             )
-        chiave = pulita.lower()
-        if chiave not in viste:
-            viste.add(chiave)
-            materie_pulite.append(pulita)
+    if not materie_trovate:
+        # Riprende le materie già insegnate dal docente nel suo istituto principale
+        materie_trovate = (
+            db.query(models.Materia)
+            .join(models.DocenteMateria, models.DocenteMateria.id_materia == models.Materia.id)
+            .filter(models.DocenteMateria.id_docente == docente.id)
+            .distinct()
+            .all()
+        )
 
     try:
         db.add(
             models.DocenteIstituto(
-                docente_id=docente.id,
-                istituto_id=istituto.id,
+                id_docente=docente.id,
+                id_istituto=istituto.id,
                 email_istituzionale=email_pulita,
             )
         )
-        for materia in materie_pulite:
-            db.add(
-                models.DocenteMateria(
-                    docente_id=docente.id,
-                    istituto_id=istituto.id,
-                    materia=materia,
+        for mat in materie_trovate:
+            esiste = (
+                db.query(models.DocenteMateria)
+                .filter_by(
+                    id_docente=docente.id,
+                    id_materia=mat.id,
+                    id_istituto=istituto.id,
                 )
+                .first()
             )
+            if esiste is None:
+                db.add(
+                    models.DocenteMateria(
+                        id_docente=docente.id,
+                        id_materia=mat.id,
+                        id_istituto=istituto.id,
+                    )
+                )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -137,16 +177,18 @@ def collega_nuovo_istituto(
             detail="Impossibile completare il collegamento: dati già presenti.",
         )
 
-    profilo = _costruisci_profilo(
-        utente=docente,
+    nuovo_contesto = ContestoAutenticato(
+        ruolo="docente",
         email_attiva=email_pulita,
         istituto_attivo_id=istituto.id,
-        db=db,
+        utente=contesto.utente,
+        docente=docente,
     )
+    profilo = _costruisci_profilo(contesto=nuovo_contesto, db=db)
     access_token = crea_token_jwt(
         {
             "sub": str(docente.id),
-            "ruolo": docente.ruolo,
+            "ruolo": "docente",
             "istituto_id": istituto.id,
         }
     )
@@ -158,30 +200,27 @@ def collega_nuovo_istituto(
     )
 
 
-@router.post(
-    "/cambia-attivo",
-    response_model=schemas.LoginResponse,
-)
+@router.post("/cambia-attivo", response_model=schemas.LoginResponse)
 def cambia_istituto_attivo(
     dati: schemas.CambiaIstitutoRequest,
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    if not isinstance(contesto.utente, models.Docente):
+    if contesto.ruolo != "docente" or contesto.docente is None or contesto.utente is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Funzione riservata agli account docente.",
         )
 
-    docente = contesto.utente
-    if dati.istituto_id == docente.istituto_principale_id:
-        email_attiva = docente.email
+    docente = contesto.docente
+    if dati.istituto_id == docente.id_istituto:
+        email_attiva = contesto.utente.email
     else:
         collegamento = (
             db.query(models.DocenteIstituto)
             .filter(
-                models.DocenteIstituto.docente_id == docente.id,
-                models.DocenteIstituto.istituto_id == dati.istituto_id,
+                models.DocenteIstituto.id_docente == docente.id,
+                models.DocenteIstituto.id_istituto == dati.istituto_id,
             )
             .first()
         )
@@ -192,16 +231,18 @@ def cambia_istituto_attivo(
             )
         email_attiva = collegamento.email_istituzionale
 
-    profilo = _costruisci_profilo(
-        utente=docente,
+    nuovo_contesto = ContestoAutenticato(
+        ruolo="docente",
         email_attiva=email_attiva,
         istituto_attivo_id=dati.istituto_id,
-        db=db,
+        utente=contesto.utente,
+        docente=docente,
     )
+    profilo = _costruisci_profilo(contesto=nuovo_contesto, db=db)
     access_token = crea_token_jwt(
         {
             "sub": str(docente.id),
-            "ruolo": docente.ruolo,
+            "ruolo": "docente",
             "istituto_id": dati.istituto_id,
         }
     )
@@ -218,20 +259,120 @@ def elenco_classi_istituto_attivo(
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    if not isinstance(contesto.utente, (models.Docente, models.Studente)):
+    if contesto.ruolo not in {"docente", "studente"}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Accesso riservato agli account scolastici.",
         )
 
     righe = (
-        db.query(models.Studente.classe)
-        .filter(models.Studente.istituto_id == contesto.istituto_attivo_id)
+        db.query(models.Classe.nome)
+        .filter(
+            models.Classe.id_istituto == contesto.istituto_attivo_id,
+            models.Classe.attivo.is_(True),
+        )
         .distinct()
-        .order_by(models.Studente.classe)
+        .order_by(models.Classe.nome)
         .all()
     )
     return [riga[0] for riga in righe]
+
+
+@router.get("/classi/dettaglio", response_model=list[schemas.ClasseOut])
+def elenco_classi_dettaglio(
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    if contesto.ruolo not in {"docente", "studente"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Accesso riservato agli account scolastici.",
+        )
+    righe = (
+        db.query(models.Classe, models.Indirizzo.nome)
+        .join(models.Indirizzo, models.Indirizzo.id == models.Classe.id_indirizzo)
+        .filter(
+            models.Classe.id_istituto == contesto.istituto_attivo_id,
+            models.Classe.attivo.is_(True),
+        )
+        .order_by(models.Classe.nome, models.Classe.anno)
+        .all()
+    )
+    return [
+        schemas.ClasseOut(
+            id=c.id,
+            id_istituto=c.id_istituto,
+            id_indirizzo=c.id_indirizzo,
+            indirizzo_nome=ind_nome,
+            nome=c.nome,
+            anno=c.anno,
+            anno_scolastico=c.anno_scolastico,
+            attivo=bool(c.attivo),
+        )
+        for c, ind_nome in righe
+    ]
+
+
+@router.post("/docente-classe", status_code=status.HTTP_201_CREATED)
+def associa_docente_a_classe(
+    dati: AssociaDocenteClasseRequest,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    """Associa il docente a una classe/materia.
+
+    I trigger PostgreSQL (`trg_docente_classe_crea_gruppi`) creano subito:
+    - il gruppo classe e la relativa conversazione di gruppo;
+    - un gruppo privato mono-studente (`is_privato = TRUE`) e la relativa
+      conversazione privata per ciascuno studente attivo della classe.
+    """
+    if contesto.ruolo != "docente" or contesto.docente is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Funzione riservata agli account docente.",
+        )
+
+    classe = (
+        db.query(models.Classe)
+        .filter(
+            models.Classe.id == dati.id_classe,
+            models.Classe.id_istituto == contesto.istituto_attivo_id,
+        )
+        .first()
+    )
+    if classe is None:
+        raise HTTPException(status_code=404, detail="Classe non trovata nell'istituto attivo.")
+
+    materia = db.query(models.Materia).filter(models.Materia.id == dati.id_materia).first()
+    if materia is None:
+        raise HTTPException(status_code=404, detail="Materia non trovata.")
+
+    esistente = (
+        db.query(models.DocenteClasse)
+        .filter_by(
+            id_docente=contesto.docente.id,
+            id_classe=classe.id,
+            id_materia=materia.id,
+            anno_scolastico=dati.anno_scolastico,
+        )
+        .first()
+    )
+    if esistente is not None:
+        esistente.attivo = True
+        db.commit()
+        return {"id": esistente.id, "stato": "aggiornato"}
+
+    riga = models.DocenteClasse(
+        id_docente=contesto.docente.id,
+        id_classe=classe.id,
+        id_materia=materia.id,
+        anno_scolastico=dati.anno_scolastico,
+        attivo=True,
+    )
+    db.add(riga)
+    db.commit()
+    db.refresh(riga)
+    return {"id": riga.id, "stato": "creato"}
 
 
 @router.get("/studenti", response_model=list[schemas.StudenteClasseOut])
@@ -243,18 +384,35 @@ def elenco_studenti_istituto_attivo(
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    if not isinstance(contesto.utente, models.Docente):
+    if contesto.ruolo != "docente":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Accesso riservato agli account docente.",
         )
 
-    query = db.query(models.Studente).filter(
-        models.Studente.istituto_id == contesto.istituto_attivo_id
+    righe = (
+        db.query(models.Studente, models.Utente)
+        .join(models.Utente, models.Utente.id == models.Studente.id)
+        .filter(models.Studente.id_istituto == contesto.istituto_attivo_id)
+        .order_by(models.Utente.nome)
+        .all()
     )
-    if classe is not None and classe.strip():
-        query = query.filter(
-            func.upper(models.Studente.classe) == classe.strip().upper()
-        )
 
-    return query.order_by(models.Studente.classe, models.Studente.nome).all()
+    classe_norm = classe.strip().upper() if classe and classe.strip() else None
+    risultati: list[schemas.StudenteClasseOut] = []
+    for stu, u in righe:
+        cls_nome = ottieni_classe_attiva_studente(db, stu.id) or ""
+        if classe_norm and cls_nome.upper() != classe_norm:
+            continue
+        risultati.append(
+            schemas.StudenteClasseOut(
+                id=stu.id,
+                nome=u.nome,
+                email=u.email,
+                istituto_id=stu.id_istituto,
+                classe=cls_nome,
+                profilo_dsa=bool(stu.profilo_dsa),
+                onboarding_completato=bool(stu.onboarding_completato),
+            )
+        )
+    return risultati

@@ -292,17 +292,22 @@ CREATE INDEX idx_comunicazione_famiglia ON comunicazione(id_famiglia);
 CREATE TABLE gruppo (
     id              SERIAL PRIMARY KEY,
     id_istituto     INT          NOT NULL REFERENCES istituto(id) ON DELETE RESTRICT,
+    id_classe       INT          REFERENCES classe(id) ON DELETE SET NULL,
     id_docente      INT          NOT NULL REFERENCES docenti(id) ON DELETE CASCADE,
     id_materia      INT          NOT NULL REFERENCES materie(id) ON DELETE RESTRICT,
-    nome            VARCHAR(100) NOT NULL, -- es. '2A', 'Gruppo Recupero Matematica'
+    nome            VARCHAR(100) NOT NULL, -- es. '2A - Matematica', 'Privata - Giulia Ferri (#4)'
     descrizione     TEXT,
-    creato_il       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-    CONSTRAINT uq_gruppo_istituto_docente_materia_nome
-        UNIQUE (id_istituto, id_docente, id_materia, nome)
+    is_privato      BOOLEAN      NOT NULL DEFAULT FALSE,
+    creato_il       TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX uq_gruppo_istituto_docente_materia_nome
+    ON gruppo(id_istituto, id_docente, id_materia, nome);
 
 CREATE INDEX idx_gruppo_docente ON gruppo(id_docente);
 CREATE INDEX idx_gruppo_materia ON gruppo(id_materia);
+CREATE INDEX idx_gruppo_classe ON gruppo(id_classe);
+CREATE INDEX idx_gruppo_privato ON gruppo(is_privato);
 
 -- Obiettivi cooperativi collegati a un gruppo (RF-23)
 CREATE TABLE obbiettivo (
@@ -327,10 +332,12 @@ CREATE TABLE gruppo_studente (
 
 CREATE INDEX idx_gruppo_studente_studente ON gruppo_studente(id_studente);
 
--- Conversazioni: di gruppo (id_gruppo NOT NULL) oppure private 1-a-1 (id_gruppo NULL)
+-- Conversazioni: entrambe collegate a un `gruppo`.
+-- - 'gruppo': gruppo didattico di classe o personalizzato (`is_privato = FALSE`)
+-- - 'privata': gruppo dedicato con un solo studente (`is_privato = TRUE`)
 CREATE TABLE conversazione (
     id          SERIAL PRIMARY KEY,
-    id_gruppo   INT          REFERENCES gruppo(id) ON DELETE CASCADE,
+    id_gruppo   INT          NOT NULL REFERENCES gruppo(id) ON DELETE CASCADE,
     tipo        VARCHAR(15)  NOT NULL DEFAULT 'gruppo'
                 CHECK (tipo IN ('gruppo', 'privata')),
     testo       TEXT, -- titolo/descrizione o testo di apertura della conversazione
@@ -338,14 +345,18 @@ CREATE TABLE conversazione (
     id_studente INT          REFERENCES studenti(id) ON DELETE CASCADE,
     creata_il   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     CONSTRAINT ck_conversazione_tipo_coerente CHECK (
-        (tipo = 'gruppo' AND id_gruppo IS NOT NULL)
+        (tipo = 'gruppo' AND id_gruppo IS NOT NULL AND id_docente IS NULL AND id_studente IS NULL)
         OR
-        (tipo = 'privata' AND id_gruppo IS NULL AND id_docente IS NOT NULL AND id_studente IS NOT NULL)
+        (tipo = 'privata' AND id_gruppo IS NOT NULL AND id_docente IS NOT NULL AND id_studente IS NOT NULL)
     )
 );
 
+CREATE UNIQUE INDEX uq_conversazione_gruppo_unica
+    ON conversazione(id_gruppo)
+    WHERE tipo = 'gruppo';
+
 CREATE UNIQUE INDEX uq_conversazione_privata_coppia
-    ON conversazione(id_docente, id_studente)
+    ON conversazione(id_docente, id_studente, id_gruppo)
     WHERE tipo = 'privata';
 
 CREATE INDEX idx_conversazione_gruppo ON conversazione(id_gruppo);
@@ -719,6 +730,11 @@ BEGIN
             ultima_notifica_k_inviata = NEW.sessione_consecutiva_num,
             aggiornato_il = NOW()
         WHERE id_studente = NEW.id_studente;
+    ELSE
+        UPDATE preferenze_strumenti_studente
+        SET sessioni_consecutive_strumenti = NEW.sessione_consecutiva_num,
+            aggiornato_il = NOW()
+        WHERE id_studente = NEW.id_studente;
     END IF;
 
     RETURN NEW;
@@ -729,5 +745,273 @@ CREATE TRIGGER trg_notifica_famiglia_strumenti_k
 AFTER INSERT ON sessioni_strumenti_compensativi
 FOR EACH ROW
 EXECUTE FUNCTION fn_notifica_famiglia_strumenti_k();
+
+-- Trigger 3: garantisce che un gruppo privato (`is_privato = TRUE`) possa contenere
+-- al massimo un solo studente.
+CREATE OR REPLACE FUNCTION fn_vincolo_gruppo_privato_mono_studente()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_is_privato BOOLEAN;
+    v_count      INT;
+BEGIN
+    SELECT is_privato INTO v_is_privato
+    FROM gruppo
+    WHERE id = NEW.id_gruppo;
+
+    IF v_is_privato THEN
+        SELECT COUNT(*) INTO v_count
+        FROM gruppo_studente
+        WHERE id_gruppo = NEW.id_gruppo
+          AND id_studente <> NEW.id_studente;
+
+        IF v_count >= 1 THEN
+            RAISE EXCEPTION 'Un gruppo privato (id=%) può contenere un solo studente.', NEW.id_gruppo;
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_vincolo_gruppo_privato_mono_studente
+BEFORE INSERT ON gruppo_studente
+FOR EACH ROW
+EXECUTE FUNCTION fn_vincolo_gruppo_privato_mono_studente();
+
+-- Helper: assicura esistenza del gruppo di classe e della relativa conversazione di gruppo.
+CREATE OR REPLACE FUNCTION fn_assicura_gruppo_classe(
+    p_id_istituto INT,
+    p_id_classe   INT,
+    p_id_docente  INT,
+    p_id_materia  INT
+) RETURNS INT AS $$
+DECLARE
+    v_classe_nome  VARCHAR(20);
+    v_materia_nome VARCHAR(120);
+    v_nome_gruppo  VARCHAR(100);
+    v_gruppo_id    INT;
+BEGIN
+    SELECT nome INTO v_classe_nome FROM classe WHERE id = p_id_classe;
+    SELECT nome INTO v_materia_nome FROM materie WHERE id = p_id_materia;
+
+    v_nome_gruppo := left(format('%s - %s', v_classe_nome, v_materia_nome), 100);
+
+    SELECT id INTO v_gruppo_id
+    FROM gruppo
+    WHERE id_istituto = p_id_istituto
+      AND id_docente = p_id_docente
+      AND id_materia = p_id_materia
+      AND is_privato = FALSE
+      AND (id_classe = p_id_classe OR nome = v_nome_gruppo)
+    LIMIT 1;
+
+    IF v_gruppo_id IS NULL THEN
+        INSERT INTO gruppo (
+            id_istituto,
+            id_classe,
+            id_docente,
+            id_materia,
+            nome,
+            descrizione,
+            is_privato
+        )
+        VALUES (
+            p_id_istituto,
+            p_id_classe,
+            p_id_docente,
+            p_id_materia,
+            v_nome_gruppo,
+            format('Gruppo classe %s per %s.', v_classe_nome, v_materia_nome),
+            FALSE
+        )
+        RETURNING id INTO v_gruppo_id;
+    END IF;
+
+    INSERT INTO conversazione (id_gruppo, tipo, testo, id_docente, id_studente)
+    VALUES (
+        v_gruppo_id,
+        'gruppo',
+        format('Spazio domande e confronto del gruppo %s.', v_nome_gruppo),
+        NULL,
+        NULL
+    )
+    ON CONFLICT DO NOTHING;
+
+    RETURN v_gruppo_id;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Helper: assicura esistenza di un gruppo privato con un solo studente
+-- e della relativa conversazione privata per la coppia (docente, studente, materia).
+CREATE OR REPLACE FUNCTION fn_crea_gruppo_privato_singolo(
+    p_id_istituto INT,
+    p_id_classe   INT,
+    p_id_docente  INT,
+    p_id_materia  INT,
+    p_id_studente INT
+) RETURNS INT AS $$
+DECLARE
+    v_gruppo_id INT;
+    v_nome_stu  VARCHAR(150);
+    v_nome_grp  VARCHAR(100);
+BEGIN
+    SELECT g.id INTO v_gruppo_id
+    FROM gruppo g
+    JOIN gruppo_studente gs ON gs.id_gruppo = g.id
+    WHERE g.is_privato = TRUE
+      AND g.id_istituto = p_id_istituto
+      AND g.id_docente = p_id_docente
+      AND g.id_materia = p_id_materia
+      AND gs.id_studente = p_id_studente
+    LIMIT 1;
+
+    IF v_gruppo_id IS NULL THEN
+        SELECT nome INTO v_nome_stu FROM utenti WHERE id = p_id_studente;
+        v_nome_grp := format('Privata - %s (#%s)', left(COALESCE(v_nome_stu, 'Studente'), 70), p_id_studente);
+
+        INSERT INTO gruppo (
+            id_istituto,
+            id_classe,
+            id_docente,
+            id_materia,
+            nome,
+            descrizione,
+            is_privato
+        )
+        VALUES (
+            p_id_istituto,
+            p_id_classe,
+            p_id_docente,
+            p_id_materia,
+            v_nome_grp,
+            format('Gruppo privato individuale con %s.', COALESCE(v_nome_stu, 'Studente')),
+            TRUE
+        )
+        RETURNING id INTO v_gruppo_id;
+
+        INSERT INTO gruppo_studente (id_gruppo, id_studente)
+        VALUES (v_gruppo_id, p_id_studente)
+        ON CONFLICT DO NOTHING;
+    END IF;
+
+    INSERT INTO conversazione (id_gruppo, tipo, testo, id_docente, id_studente)
+    VALUES (
+        v_gruppo_id,
+        'privata',
+        format('Chat privata individuale (gruppo #%s).', v_gruppo_id),
+        p_id_docente,
+        p_id_studente
+    )
+    ON CONFLICT DO NOTHING;
+
+    RETURN v_gruppo_id;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Trigger 4: ogni volta che un docente viene associato a una classe (attivo = TRUE),
+-- crea subito il gruppo classe (con conversazione di gruppo) e un gruppo privato
+-- mono-studente (con conversazione privata) per ogni studente attivo della classe.
+CREATE OR REPLACE FUNCTION fn_docente_classe_crea_gruppi()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_id_istituto INT;
+    v_gruppo_id   INT;
+    v_stu         RECORD;
+BEGIN
+    IF NOT NEW.attivo THEN
+        RETURN NEW;
+    END IF;
+
+    SELECT id_istituto INTO v_id_istituto
+    FROM classe
+    WHERE id = NEW.id_classe;
+
+    v_gruppo_id := fn_assicura_gruppo_classe(
+        v_id_istituto,
+        NEW.id_classe,
+        NEW.id_docente,
+        NEW.id_materia
+    );
+
+    FOR v_stu IN
+        SELECT sc.id_studente
+        FROM studente_classe sc
+        WHERE sc.id_classe = NEW.id_classe
+          AND sc.attivo = TRUE
+    LOOP
+        INSERT INTO gruppo_studente (id_gruppo, id_studente)
+        VALUES (v_gruppo_id, v_stu.id_studente)
+        ON CONFLICT DO NOTHING;
+
+        PERFORM fn_crea_gruppo_privato_singolo(
+            v_id_istituto,
+            NEW.id_classe,
+            NEW.id_docente,
+            NEW.id_materia,
+            v_stu.id_studente
+        );
+    END LOOP;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_docente_classe_crea_gruppi
+AFTER INSERT OR UPDATE OF attivo ON docente_classe
+FOR EACH ROW
+EXECUTE FUNCTION fn_docente_classe_crea_gruppi();
+
+-- Trigger 5: ogni volta che uno studente viene inserito in una classe (attivo = TRUE),
+-- lo iscrive ai gruppi classe dei docenti attivi e crea subito un gruppo privato
+-- mono-studente (con conversazione privata) per ciascun docente/materia della classe.
+CREATE OR REPLACE FUNCTION fn_studente_classe_crea_gruppi()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_id_istituto INT;
+    v_gruppo_id   INT;
+    v_doc         RECORD;
+BEGIN
+    IF NOT NEW.attivo THEN
+        RETURN NEW;
+    END IF;
+
+    SELECT id_istituto INTO v_id_istituto
+    FROM classe
+    WHERE id = NEW.id_classe;
+
+    FOR v_doc IN
+        SELECT dc.id_docente, dc.id_materia
+        FROM docente_classe dc
+        WHERE dc.id_classe = NEW.id_classe
+          AND dc.attivo = TRUE
+    LOOP
+        v_gruppo_id := fn_assicura_gruppo_classe(
+            v_id_istituto,
+            NEW.id_classe,
+            v_doc.id_docente,
+            v_doc.id_materia
+        );
+
+        INSERT INTO gruppo_studente (id_gruppo, id_studente)
+        VALUES (v_gruppo_id, NEW.id_studente)
+        ON CONFLICT DO NOTHING;
+
+        PERFORM fn_crea_gruppo_privato_singolo(
+            v_id_istituto,
+            NEW.id_classe,
+            v_doc.id_docente,
+            v_doc.id_materia,
+            NEW.id_studente
+        );
+    END LOOP;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_studente_classe_crea_gruppi
+AFTER INSERT OR UPDATE OF attivo ON studente_classe
+FOR EACH ROW
+EXECUTE FUNCTION fn_studente_classe_crea_gruppi();
 
 COMMIT;

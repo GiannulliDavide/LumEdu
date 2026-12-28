@@ -7,8 +7,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from . import models  # registra tutte le 27 tabelle prima di crearle
-from .database import Base, engine, get_db
+from . import models  # noqa: F401 - registra i modelli SQLAlchemy
+from .database import get_db
 from .routers import (
     ai,
     auth,
@@ -20,8 +20,8 @@ from .routers import (
     studenti,
 )
 
-# Crea le tabelle su SQLite o PostgreSQL se non esistono ancora
-Base.metadata.create_all(bind=engine)
+# NOTA: Lo schema PostgreSQL ufficiale (inclusi trigger, indici parziali e viste)
+# è gestito esclusivamente tramite `Database/01_schema.sql` e `Database/02_seed.sql`.
 
 APP_ENV = os.getenv("ENVIRONMENT", "development").strip().lower()
 DEFAULT_CORS_ORIGINS = [
@@ -43,8 +43,8 @@ else:
 
 app = FastAPI(
     title="LumEdu API",
-    description="Backend Python per la piattaforma inclusiva LumEdu",
-    version="1.0.0",
+    description="Backend FastAPI collegato allo schema PostgreSQL di LumEdu (Database/01_schema.sql)",
+    version="2.0.0",
 )
 
 app.add_middleware(
@@ -55,7 +55,6 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
-# Collega le rotte divise per argomento
 app.include_router(auth.router)
 app.include_router(famiglia.router)
 app.include_router(istituti.router)
