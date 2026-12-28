@@ -9,6 +9,7 @@ export type SezioneAttiva =
   | 'lezioni'
   | 'quiz'
   | 'chat'
+  | 'chat_private'
   | 'archivio_pubblico'
   | 'badge';
 
@@ -18,6 +19,7 @@ interface TopbarProps {
   onToggleSidebar: () => void;
   onApriImpostazioni: () => void;
   materiaAttiva?: string | null;
+  gruppoStudenteAttivo?: string | null;
   badgeStudenteAttivi?: boolean;
   archivioPubblicoAttivo?: boolean;
   profiloStudenteAttivo?: boolean;
@@ -69,6 +71,7 @@ export function Topbar({
   onToggleSidebar,
   onApriImpostazioni,
   materiaAttiva,
+  gruppoStudenteAttivo,
   badgeStudenteAttivi = false,
   archivioPubblicoAttivo = false,
   profiloStudenteAttivo = false,
@@ -158,29 +161,33 @@ export function Topbar({
         : 'Lezioni'
       : sezioneAttiva === 'quiz'
         ? 'Quiz'
-        : sezioneAttiva === 'archivio_pubblico'
-          ? 'Archivio Pubblico'
-          : sezioneAttiva === 'badge'
-            ? 'Badge'
-            : 'Chat';
+        : sezioneAttiva === 'chat_private'
+          ? 'Chat private'
+          : sezioneAttiva === 'archivio_pubblico'
+            ? 'Archivio Pubblico'
+            : sezioneAttiva === 'badge'
+              ? 'Badge'
+              : 'Chat';
 
   const etichettaVistaDocente = (() => {
     if (!navigazioneDocente) return null;
     const { materia, vista, classeId } = navigazioneDocente;
     if (vista === 'avvisi') return 'Avvisi';
-    if (vista === 'crea_classe') return `${materia} · Crea nuova classe`;
-    if (vista === 'classe_chat') return `${materia} · Classe ${classeId ?? ''} · Chat`;
+    if (vista === 'crea_classe') return `${materia} · Crea nuovo gruppo`;
+    if (vista === 'classe_chat') return `${materia} · Gruppo ${classeId ?? ''} · Chat`;
     if (vista === 'classe_materiale') {
-      return `${materia} · Classe ${classeId ?? ''} · Materiale`;
+      return `${materia} · Gruppo ${classeId ?? ''} · Materiale`;
     }
-    if (vista === 'classe_quiz') return `${materia} · Classe ${classeId ?? ''} · Quiz`;
+    if (vista === 'classe_quiz') return `${materia} · Gruppo ${classeId ?? ''} · Quiz`;
+    if (vista === 'archivio_privato') return 'Archivio privato';
     if (vista === 'archivio_pubblico') return 'Archivio Pubblico · Docenti';
     if (vista === 'i_miei_post') return 'I miei post pubblicati';
+    if (vista === 'chat_private') return 'Chat private';
     if (vista === 'comunicazioni') return 'Comunicazioni Famiglie';
-    if (vista === 'bozze_materiali') return `${materia} · Bozze materiali`;
-    if (vista === 'bozze_quiz') return `${materia} · Bozze quiz`;
-    if (vista === 'crea_materiale') return `${materia} · Crea materiale`;
-    if (vista === 'crea_quiz') return `${materia} · Crea quiz`;
+    if (vista === 'bozze_materiali') return 'Archivio privato · Bozze materiali';
+    if (vista === 'bozze_quiz') return 'Archivio privato · Bozze quiz';
+    if (vista === 'crea_materiale') return 'Archivio privato · Crea materiale';
+    if (vista === 'crea_quiz') return 'Archivio privato · Crea quiz';
     return null;
   })();
 
@@ -201,19 +208,23 @@ export function Topbar({
   const titoloSezione =
     ruolo === 'studente' && profiloStudenteAttivo
       ? 'Il mio profilo'
-      : ruolo === 'studente' && isArchivioPubblicoAttivo
-        ? 'Archivio Pubblico'
-        : ruolo === 'studente' && isBadgeAttivo
-          ? 'Badge'
-          : ruolo === 'docente' && avvisiDocenteAttivi
-            ? 'Avvisi'
-            : ruolo === 'docente' && etichettaVistaDocente
-              ? etichettaVistaDocente
-              : ruolo === 'famiglia' && etichettaVistaFamiglia
-                ? etichettaVistaFamiglia
-                : ruolo === 'studente' && materiaAttiva
-                  ? `${materiaAttiva} · ${etichettaSezioneBase}`
-                  : etichettaSezioneBase;
+      : ruolo === 'studente' && sezioneAttiva === 'chat_private'
+        ? 'Chat private'
+        : ruolo === 'studente' && isArchivioPubblicoAttivo
+          ? 'Archivio Pubblico'
+          : ruolo === 'studente' && isBadgeAttivo
+            ? 'Badge'
+            : ruolo === 'docente' && avvisiDocenteAttivi
+              ? 'Avvisi'
+              : ruolo === 'docente' && etichettaVistaDocente
+                ? etichettaVistaDocente
+                : ruolo === 'famiglia' && etichettaVistaFamiglia
+                  ? etichettaVistaFamiglia
+                  : ruolo === 'studente' && materiaAttiva
+                    ? gruppoStudenteAttivo
+                      ? `${materiaAttiva} · Gruppo ${gruppoStudenteAttivo} · ${etichettaSezioneBase}`
+                      : `${materiaAttiva} · ${etichettaSezioneBase}`
+                    : etichettaSezioneBase;
 
   const classeStudente = utente?.classe || figlioAttivo?.classe;
 

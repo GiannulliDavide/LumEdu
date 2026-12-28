@@ -198,7 +198,7 @@ export function DocenteCreaMaterialeView({
 
       setFeedback({
         testo: comeBozza
-          ? `Bozza "${titoloPulito}" aggiornata in Pubblica → Bozze materiali.`
+          ? `Bozza "${titoloPulito}" aggiornata nell'Archivio privato.`
           : `Materiale "${titoloPulito}" aggiornato e pubblicato.`,
         isBozza: comeBozza,
       });
@@ -238,7 +238,7 @@ export function DocenteCreaMaterialeView({
     resetCampi();
     setFeedback({
       testo: comeBozza
-        ? `Materiale "${titoloPulito}" salvato come bozza in Pubblica → Bozze materiali.`
+        ? `Materiale "${titoloPulito}" salvato nell'Archivio privato.`
         : `Materiale "${titoloPulito}" pubblicato con successo!`,
       isBozza: comeBozza,
     });

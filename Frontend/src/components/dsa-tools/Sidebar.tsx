@@ -18,6 +18,13 @@ interface SidebarProps {
   focusProfiloTrigger: number;
   materiaAttiva?: string | null;
   onSelezionaMateria?: (materia: string) => void;
+  gruppoStudenteAttivo?: string | null;
+  onSelezionaGruppoStudente?: (
+    materia: string,
+    gruppoNome: string,
+    sezione: SezioneAttiva
+  ) => void;
+  onApriChatPrivate?: () => void;
   badgeStudenteAttivi?: boolean;
   onApriBadgeStudente?: () => void;
   archivioPubblicoAttivo?: boolean;
@@ -259,6 +266,9 @@ export function Sidebar({
   focusProfiloTrigger,
   materiaAttiva,
   onSelezionaMateria,
+  gruppoStudenteAttivo,
+  onSelezionaGruppoStudente,
+  onApriChatPrivate,
   badgeStudenteAttivi = false,
   onApriBadgeStudente,
   archivioPubblicoAttivo = false,
@@ -376,12 +386,16 @@ export function Sidebar({
     materieStudente[0]
   );
   const [materiaEspansa, setMateriaEspansa] = useState<string | null>(materieStudente[0]);
+  const [gruppoStudenteEspanso, setGruppoStudenteEspanso] = useState<string | null>(
+    () => {
+      const primaVoce = vociMaterieDaContext[0];
+      const primoGruppo = primaVoce?.gruppi?.[0];
+      return primoGruppo ? `${primaVoce.materia}::${primoGruppo.nome}` : null;
+    }
+  );
   const [materiaDocenteEspansa, setMateriaDocenteEspansa] = useState<string | null>(
     navigazioneDocente?.materia ?? materieDocente[0] ?? null
   );
-  const [gruppoDocenteEspanso, setGruppoDocenteEspanso] = useState<
-    'classi' | 'pubblica' | 'crea' | null
-  >('classi');
   const [archivioDocEspanso, setArchivioDocEspanso] = useState(false);
   const [classeDocenteEspansa, setClasseDocenteEspansa] = useState<string | null>(
     navigazioneDocente?.classeId ?? gruppiDocenteIstituto[0]?.nome ?? null
@@ -397,7 +411,6 @@ export function Sidebar({
     }
     if (navigazioneDocente?.classeId) {
       setClasseDocenteEspansa(navigazioneDocente.classeId);
-      setGruppoDocenteEspanso('classi');
     }
   }
   const [profiliAssociatiEspansi, setProfiliAssociatiEspansi] = useState(true);
@@ -408,10 +421,14 @@ export function Sidebar({
 
   const pannelloImpostazioniVisibile = aperta && mostraImpostazioni;
   const isBadgeAttivo = badgeStudenteAttivi || sezioneAttiva === 'badge';
+  const isChatPrivateAttiva = sezioneAttiva === 'chat_private';
   const isArchivioPubblicoAttivo =
     archivioPubblicoAttivo || sezioneAttiva === 'archivio_pubblico';
   const vistaEsternaStudenteAttiva =
-    profiloStudenteAttivo || isBadgeAttivo || isArchivioPubblicoAttivo;
+    profiloStudenteAttivo ||
+    isBadgeAttivo ||
+    isArchivioPubblicoAttivo ||
+    isChatPrivateAttiva;
 
   if (focusProfiloTrigger !== ultimoFocusTrigger) {
     setUltimoFocusTrigger(focusProfiloTrigger);
@@ -637,6 +654,36 @@ export function Sidebar({
     gestisciNav(sezione);
   };
 
+  const gestisciNavGruppoStudente = (
+    materia: string,
+    gruppoNome: string,
+    sezione: SezioneAttiva
+  ) => {
+    setMateriaSelezionataInterna(materia);
+    setMateriaEspansa(materia);
+    setGruppoStudenteEspanso(`${materia}::${gruppoNome}`);
+    if (window.innerWidth <= 960) {
+      setMostraImpostazioni(false);
+    }
+    if (onSelezionaGruppoStudente) {
+      onSelezionaGruppoStudente(materia, gruppoNome, sezione);
+      return;
+    }
+    onSelezionaMateria?.(materia);
+    gestisciNav(sezione);
+  };
+
+  const gestisciClickChatPrivateStudente = () => {
+    if (window.innerWidth <= 960) {
+      setMostraImpostazioni(false);
+    }
+    if (onApriChatPrivate) {
+      onApriChatPrivate();
+      return;
+    }
+    gestisciNav('chat_private');
+  };
+
   const gestisciClickBadgeStudente = () => {
     if (window.innerWidth <= 960) {
       setMostraImpostazioni(false);
@@ -699,7 +746,6 @@ export function Sidebar({
     if (!aperta) {
       onEspandi();
       setMateriaDocenteEspansa(materia);
-      setGruppoDocenteEspanso('classi');
       const primaClasse = gruppiDocenteIstituto.find(
         (g) => generaMateriaId(g.materia) === generaMateriaId(materia)
       );
@@ -711,12 +757,23 @@ export function Sidebar({
       return;
     }
     setMateriaDocenteEspansa(materia);
-    setGruppoDocenteEspanso('classi');
     const primaClasse = gruppiDocenteIstituto.find(
       (g) => generaMateriaId(g.materia) === generaMateriaId(materia)
     );
     setClasseDocenteEspansa(primaClasse?.nome ?? null);
   };
+
+  const totaleArchivioPrivatoDocente =
+    ruolo === 'docente'
+      ? ottieniBozzeMaterialiDocente({
+          istitutoId: istitutoDocenteId,
+          docenteId,
+        }).length +
+        ottieniBozzeQuizDocente({
+          istitutoId: istitutoDocenteId,
+          docenteId,
+        }).length
+      : 0;
 
   const gestisciRiapriOnboarding = () => {
     setMostraImpostazioni(false);
@@ -907,136 +964,218 @@ export function Sidebar({
                             <div
                               id={idSottomenu}
                               role="group"
-                              aria-label={`Sezioni di ${materia}`}
+                              aria-label={`Gruppi di ${materia}`}
                               style={{
                                 display: 'grid',
-                                gap: '2px',
-                                marginLeft: '18px',
+                                gap: '4px',
+                                marginLeft: '14px',
                                 paddingLeft: '10px',
                                 borderLeft: '2px solid var(--border-color)',
                               }}
                             >
-                              <button
-                                type="button"
-                                className={`nav-item ${
-                                  selezionata && sezioneAttiva === 'lezioni' ? 'active' : ''
-                                }`}
-                                aria-current={
-                                  selezionata && sezioneAttiva === 'lezioni'
-                                    ? 'page'
-                                    : undefined
-                                }
-                                onClick={() => gestisciNavSezioneMateria(materia, 'lezioni')}
-                                style={{
-                                  minHeight: '36px',
-                                  padding: '6px 10px',
-                                  fontSize: '0.88em',
-                                }}
-                              >
-                                <span className="nav-item-left">
-                                  <svg
-                                    width="16"
-                                    height="16"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.1"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
-                                  >
-                                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                                  </svg>
-                                  <span>Lezioni</span>
-                                </span>
-                                {nuoviMateriali && (
-                                  <span
-                                    className="dot-unread"
-                                    aria-label={`Nuove lezioni in ${materia}`}
-                                  />
-                                )}
-                              </button>
+                              {(voceMateria?.gruppi && voceMateria.gruppi.length > 0
+                                ? voceMateria.gruppi
+                                : [
+                                    {
+                                      id: `fallback-${materia}`,
+                                      nome: classeStudente ?? '2A',
+                                      materia,
+                                      istitutoId: istitutoAttivo?.id ?? '',
+                                      studentiAbilitati: [],
+                                    },
+                                  ]
+                              ).map((gruppo) => {
+                                const chiaveGruppo = `${materia}::${gruppo.nome}`;
+                                const gruppoSelezionato =
+                                  selezionata &&
+                                  (gruppoStudenteAttivo
+                                    ? gruppoStudenteAttivo.toUpperCase() ===
+                                      gruppo.nome.toUpperCase()
+                                    : true);
+                                const gruppoAperto =
+                                  gruppoStudenteEspanso === chiaveGruppo ||
+                                  (voceMateria?.gruppi?.length === 1 &&
+                                    gruppoStudenteEspanso === null);
 
-                              <button
-                                type="button"
-                                className={`nav-item ${
-                                  selezionata && sezioneAttiva === 'quiz' ? 'active' : ''
-                                }`}
-                                aria-current={
-                                  selezionata && sezioneAttiva === 'quiz' ? 'page' : undefined
-                                }
-                                onClick={() => gestisciNavSezioneMateria(materia, 'quiz')}
-                                style={{
-                                  minHeight: '36px',
-                                  padding: '6px 10px',
-                                  fontSize: '0.88em',
-                                }}
-                              >
-                                <span className="nav-item-left">
-                                  <svg
-                                    width="16"
-                                    height="16"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.1"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
+                                return (
+                                  <div
+                                    key={gruppo.id}
+                                    style={{ display: 'grid', gap: '2px' }}
                                   >
-                                    <circle cx="12" cy="12" r="10" />
-                                    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                                    <line x1="12" y1="17" x2="12.01" y2="17" />
-                                  </svg>
-                                  <span>Quiz</span>
-                                </span>
-                                {novitaQuiz && (
-                                  <span
-                                    className="dot-unread"
-                                    aria-label={`Nuovi quiz o revisioni in ${materia}`}
-                                  />
-                                )}
-                              </button>
+                                    <button
+                                      type="button"
+                                      className={`nav-item ${
+                                        gruppoSelezionato ? 'active' : ''
+                                      }`}
+                                      aria-expanded={gruppoAperto}
+                                      onClick={() =>
+                                        setGruppoStudenteEspanso((prev) =>
+                                          prev === chiaveGruppo ? null : chiaveGruppo
+                                        )
+                                      }
+                                      style={{
+                                        minHeight: '34px',
+                                        padding: '5px 10px',
+                                        fontSize: '0.86em',
+                                      }}
+                                    >
+                                      <span className="nav-item-left" style={{ minWidth: 0 }}>
+                                        <span
+                                          style={{
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis',
+                                            whiteSpace: 'nowrap',
+                                          }}
+                                        >
+                                          Gruppo {gruppo.nome}
+                                        </span>
+                                      </span>
+                                      <svg
+                                        width="14"
+                                        height="14"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="2.2"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                        aria-hidden="true"
+                                        style={{
+                                          transform: gruppoAperto
+                                            ? 'rotate(180deg)'
+                                            : 'rotate(0deg)',
+                                          transition: 'transform 0.16s ease',
+                                          flexShrink: 0,
+                                        }}
+                                      >
+                                        <polyline points="6 9 12 15 18 9" />
+                                      </svg>
+                                    </button>
 
-                              <button
-                                type="button"
-                                className={`nav-item ${
-                                  selezionata && sezioneAttiva === 'chat' ? 'active' : ''
-                                }`}
-                                aria-current={
-                                  selezionata && sezioneAttiva === 'chat' ? 'page' : undefined
-                                }
-                                onClick={() => gestisciNavSezioneMateria(materia, 'chat')}
-                                style={{
-                                  minHeight: '36px',
-                                  padding: '6px 10px',
-                                  fontSize: '0.88em',
-                                }}
-                              >
-                                <span className="nav-item-left">
-                                  <svg
-                                    width="16"
-                                    height="16"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.1"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
-                                  >
-                                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                                  </svg>
-                                  <span>Chat</span>
-                                </span>
-                                {nuoviMessaggi && (
-                                  <span
-                                    className="dot-unread"
-                                    aria-label={`Messaggi non letti in ${materia}`}
-                                  />
-                                )}
-                              </button>
+                                    {gruppoAperto && (
+                                      <div
+                                        role="group"
+                                        aria-label={`Sezioni del gruppo ${gruppo.nome} di ${materia}`}
+                                        style={{
+                                          display: 'grid',
+                                          gap: '2px',
+                                          marginLeft: '10px',
+                                          paddingLeft: '8px',
+                                          borderLeft: '2px solid var(--border-color)',
+                                        }}
+                                      >
+                                        <button
+                                          type="button"
+                                          className={`nav-item ${
+                                            gruppoSelezionato && sezioneAttiva === 'lezioni'
+                                              ? 'active'
+                                              : ''
+                                          }`}
+                                          aria-current={
+                                            gruppoSelezionato && sezioneAttiva === 'lezioni'
+                                              ? 'page'
+                                              : undefined
+                                          }
+                                          onClick={() =>
+                                            gestisciNavGruppoStudente(
+                                              materia,
+                                              gruppo.nome,
+                                              'lezioni'
+                                            )
+                                          }
+                                          style={{
+                                            minHeight: '32px',
+                                            padding: '4px 10px',
+                                            fontSize: '0.82em',
+                                          }}
+                                        >
+                                          <span className="nav-item-left">
+                                            <span>Lezioni</span>
+                                          </span>
+                                          {nuoviMateriali && (
+                                            <span
+                                              className="dot-unread"
+                                              aria-label={`Nuove lezioni in ${materia}`}
+                                            />
+                                          )}
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          className={`nav-item ${
+                                            gruppoSelezionato && sezioneAttiva === 'chat'
+                                              ? 'active'
+                                              : ''
+                                          }`}
+                                          aria-current={
+                                            gruppoSelezionato && sezioneAttiva === 'chat'
+                                              ? 'page'
+                                              : undefined
+                                          }
+                                          onClick={() =>
+                                            gestisciNavGruppoStudente(
+                                              materia,
+                                              gruppo.nome,
+                                              'chat'
+                                            )
+                                          }
+                                          style={{
+                                            minHeight: '32px',
+                                            padding: '4px 10px',
+                                            fontSize: '0.82em',
+                                          }}
+                                        >
+                                          <span className="nav-item-left">
+                                            <span>Chat</span>
+                                          </span>
+                                          {nuoviMessaggi && (
+                                            <span
+                                              className="dot-unread"
+                                              aria-label={`Messaggi non letti in ${materia}`}
+                                            />
+                                          )}
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          className={`nav-item ${
+                                            gruppoSelezionato && sezioneAttiva === 'quiz'
+                                              ? 'active'
+                                              : ''
+                                          }`}
+                                          aria-current={
+                                            gruppoSelezionato && sezioneAttiva === 'quiz'
+                                              ? 'page'
+                                              : undefined
+                                          }
+                                          onClick={() =>
+                                            gestisciNavGruppoStudente(
+                                              materia,
+                                              gruppo.nome,
+                                              'quiz'
+                                            )
+                                          }
+                                          style={{
+                                            minHeight: '32px',
+                                            padding: '4px 10px',
+                                            fontSize: '0.82em',
+                                          }}
+                                        >
+                                          <span className="nav-item-left">
+                                            <span>Quiz</span>
+                                          </span>
+                                          {novitaQuiz && (
+                                            <span
+                                              className="dot-unread"
+                                              aria-label={`Nuovi quiz o revisioni in ${materia}`}
+                                            />
+                                          )}
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
                             </div>
                           )}
                         </div>
@@ -1047,8 +1186,34 @@ export function Sidebar({
                       className="sidebar-section-label hide-on-collapse"
                       style={{ marginTop: '8px' }}
                     >
-                      Archivio
+                      Messaggi &amp; Archivio
                     </p>
+
+                    <button
+                      type="button"
+                      className={`nav-item ${isChatPrivateAttiva ? 'active' : ''}`}
+                      aria-current={isChatPrivateAttiva ? 'page' : undefined}
+                      aria-label="Chat private individuali"
+                      title="Chat private — Conversazioni 1-a-1 con i docenti"
+                      onClick={gestisciClickChatPrivateStudente}
+                    >
+                      <span className="nav-item-left">
+                        <svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                        </svg>
+                        <span className="hide-on-collapse">Chat private</span>
+                      </span>
+                    </button>
 
                     <button
                       type="button"
@@ -1157,6 +1322,12 @@ export function Sidebar({
                       const vistaDocenteGlobale =
                         avvisiDocenteAttivi ||
                         navigazioneDocente?.vista === 'avvisi' ||
+                        navigazioneDocente?.vista === 'archivio_privato' ||
+                        navigazioneDocente?.vista === 'bozze_materiali' ||
+                        navigazioneDocente?.vista === 'bozze_quiz' ||
+                        navigazioneDocente?.vista === 'crea_materiale' ||
+                        navigazioneDocente?.vista === 'crea_quiz' ||
+                        navigazioneDocente?.vista === 'chat_private' ||
                         navigazioneDocente?.vista === 'archivio_pubblico' ||
                         navigazioneDocente?.vista === 'i_miei_post' ||
                         navigazioneDocente?.vista === 'comunicazioni';
@@ -1167,31 +1338,6 @@ export function Sidebar({
                       const classiMateria = gruppiDocenteIstituto.filter(
                         (g) => (g.materiaId ?? generaMateriaId(g.materia)) === matId
                       );
-                      const bozzeMatCount = ottieniBozzeMaterialiDocente({
-                        istitutoId: istitutoDocenteId,
-                        materia,
-                        docenteId,
-                      }).length;
-                      const bozzeQuizCount = ottieniBozzeQuizDocente({
-                        istitutoId: istitutoDocenteId,
-                        materia,
-                        docenteId,
-                      }).length;
-
-                      const isClassiAttivo =
-                        materiaAttivaDoc &&
-                        (navigazioneDocente?.vista === 'crea_classe' ||
-                          navigazioneDocente?.vista === 'classe_chat' ||
-                          navigazioneDocente?.vista === 'classe_materiale' ||
-                          navigazioneDocente?.vista === 'classe_quiz');
-                      const isPubblicaAttivo =
-                        materiaAttivaDoc &&
-                        (navigazioneDocente?.vista === 'bozze_materiali' ||
-                          navigazioneDocente?.vista === 'bozze_quiz');
-                      const isCreaAttivo =
-                        materiaAttivaDoc &&
-                        (navigazioneDocente?.vista === 'crea_materiale' ||
-                          navigazioneDocente?.vista === 'crea_quiz');
 
                       return (
                         <div key={materia} style={{ display: 'grid', gap: '2px' }}>
@@ -1240,466 +1386,286 @@ export function Sidebar({
                           {espansa && (
                             <div
                               role="group"
-                              aria-label={`Sezioni docente di ${materia}`}
+                              aria-label={`Gruppi docente di ${materia}`}
                               style={{
                                 display: 'grid',
-                                gap: '4px',
+                                gap: '2px',
                                 marginLeft: '14px',
                                 paddingLeft: '10px',
                                 borderLeft: '2px solid var(--border-color)',
                               }}
                             >
-                              {/* 1. LE MIE CLASSI */}
-                              <div style={{ display: 'grid', gap: '2px' }}>
-                                <button
-                                  type="button"
-                                  className={`nav-item ${isClassiAttivo ? 'active' : ''}`}
-                                  aria-expanded={gruppoDocenteEspanso === 'classi'}
-                                  onClick={() =>
-                                    setGruppoDocenteEspanso((prev) =>
-                                      prev === 'classi' ? null : 'classi'
-                                    )
-                                  }
-                                  style={{
-                                    minHeight: '36px',
-                                    padding: '6px 10px',
-                                    fontSize: '0.88em',
-                                  }}
-                                >
-                                  <span className="nav-item-left">
-                                    <span>Le mie classi</span>
-                                  </span>
-                                  <svg
-                                    width="14"
-                                    height="14"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.2"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
-                                    style={{
-                                      transform:
-                                        gruppoDocenteEspanso === 'classi'
-                                          ? 'rotate(180deg)'
-                                          : 'rotate(0deg)',
-                                    }}
-                                  >
-                                    <polyline points="6 9 12 15 18 9" />
-                                  </svg>
-                                </button>
+                              {classiMateria.map((gruppo) => {
+                                const classeSelezionata =
+                                  materiaAttivaDoc &&
+                                  navigazioneDocente?.classeId?.toUpperCase() ===
+                                    gruppo.nome.toUpperCase() &&
+                                  (navigazioneDocente?.vista === 'classe_chat' ||
+                                    navigazioneDocente?.vista === 'classe_materiale' ||
+                                    navigazioneDocente?.vista === 'classe_quiz');
+                                const classeAperta =
+                                  classeDocenteEspansa?.toUpperCase() ===
+                                  gruppo.nome.toUpperCase();
 
-                                {gruppoDocenteEspanso === 'classi' && (
-                                  <div
-                                    style={{
-                                      display: 'grid',
-                                      gap: '2px',
-                                      marginLeft: '10px',
-                                      paddingLeft: '8px',
-                                      borderLeft: '2px solid var(--border-color)',
-                                    }}
-                                  >
-                                    {classiMateria.map((gruppo) => {
-                                      const classeSelezionata =
-                                        materiaAttivaDoc &&
-                                        navigazioneDocente?.classeId?.toUpperCase() ===
-                                          gruppo.nome.toUpperCase() &&
-                                        (navigazioneDocente?.vista === 'classe_chat' ||
-                                          navigazioneDocente?.vista === 'classe_materiale' ||
-                                          navigazioneDocente?.vista === 'classe_quiz');
-                                      const classeAperta =
-                                        classeDocenteEspansa?.toUpperCase() ===
-                                        gruppo.nome.toUpperCase();
+                                return (
+                                  <div key={gruppo.id} style={{ display: 'grid', gap: '2px' }}>
+                                    <button
+                                      type="button"
+                                      className={`nav-item ${
+                                        classeSelezionata ? 'active' : ''
+                                      }`}
+                                      aria-expanded={classeAperta}
+                                      onClick={() =>
+                                        setClasseDocenteEspansa((prev) =>
+                                          prev?.toUpperCase() ===
+                                          gruppo.nome.toUpperCase()
+                                            ? null
+                                            : gruppo.nome
+                                        )
+                                      }
+                                      style={{
+                                        minHeight: '34px',
+                                        padding: '5px 10px',
+                                        fontSize: '0.84em',
+                                      }}
+                                    >
+                                      <span className="nav-item-left">
+                                        <span>Gruppo {gruppo.nome}</span>
+                                      </span>
+                                      <span style={{ fontSize: '0.74rem', opacity: 0.8 }}>
+                                        {gruppo.studentiAbilitati.length}
+                                      </span>
+                                    </button>
 
-                                      return (
-                                        <div key={gruppo.id} style={{ display: 'grid', gap: '2px' }}>
-                                          <button
-                                            type="button"
-                                            className={`nav-item ${
-                                              classeSelezionata ? 'active' : ''
-                                            }`}
-                                            aria-expanded={classeAperta}
-                                            onClick={() =>
-                                              setClasseDocenteEspansa((prev) =>
-                                                prev?.toUpperCase() ===
-                                                gruppo.nome.toUpperCase()
-                                                  ? null
-                                                  : gruppo.nome
-                                              )
-                                            }
-                                            style={{
-                                              minHeight: '34px',
-                                              padding: '5px 10px',
-                                              fontSize: '0.84em',
-                                            }}
-                                          >
-                                            <span className="nav-item-left">
-                                              <span>Classe {gruppo.nome}</span>
-                                            </span>
-                                            <span style={{ fontSize: '0.74rem', opacity: 0.8 }}>
-                                              {gruppo.studentiAbilitati.length}
-                                            </span>
-                                          </button>
+                                    {classeAperta && (
+                                      <div
+                                        style={{
+                                          display: 'grid',
+                                          gap: '2px',
+                                          marginLeft: '10px',
+                                          paddingLeft: '8px',
+                                          borderLeft: '2px solid var(--border-color)',
+                                        }}
+                                      >
+                                        <button
+                                          type="button"
+                                          className={`nav-item ${
+                                            classeSelezionata &&
+                                            navigazioneDocente?.vista === 'classe_materiale'
+                                              ? 'active'
+                                              : ''
+                                          }`}
+                                          onClick={() =>
+                                            navigaDocente({
+                                              materia,
+                                              vista: 'classe_materiale',
+                                              classeId: gruppo.nome,
+                                              gruppoId: gruppo.id,
+                                            })
+                                          }
+                                          style={{
+                                            minHeight: '32px',
+                                            padding: '4px 10px',
+                                            fontSize: '0.82em',
+                                          }}
+                                        >
+                                          <span className="nav-item-left">
+                                            <span>Materiale</span>
+                                          </span>
+                                        </button>
 
-                                          {classeAperta && (
-                                            <div
-                                              style={{
-                                                display: 'grid',
-                                                gap: '2px',
-                                                marginLeft: '10px',
-                                                paddingLeft: '8px',
-                                                borderLeft: '2px solid var(--border-color)',
-                                              }}
-                                            >
-                                              <button
-                                                type="button"
-                                                className={`nav-item ${
-                                                  classeSelezionata &&
-                                                  navigazioneDocente?.vista === 'classe_chat'
-                                                    ? 'active'
-                                                    : ''
-                                                }`}
-                                                onClick={() =>
-                                                  navigaDocente({
-                                                    materia,
-                                                    vista: 'classe_chat',
-                                                    classeId: gruppo.nome,
-                                                    gruppoId: gruppo.id,
-                                                  })
-                                                }
-                                                style={{
-                                                  minHeight: '32px',
-                                                  padding: '4px 10px',
-                                                  fontSize: '0.82em',
-                                                }}
-                                              >
-                                                <span className="nav-item-left">
-                                                  <span>Chat</span>
-                                                </span>
-                                                {comunicazioniNonLette && (
-                                                  <span className="dot-unread" />
-                                                )}
-                                              </button>
-
-                                              <button
-                                                type="button"
-                                                className={`nav-item ${
-                                                  classeSelezionata &&
-                                                  navigazioneDocente?.vista === 'classe_materiale'
-                                                    ? 'active'
-                                                    : ''
-                                                }`}
-                                                onClick={() =>
-                                                  navigaDocente({
-                                                    materia,
-                                                    vista: 'classe_materiale',
-                                                    classeId: gruppo.nome,
-                                                    gruppoId: gruppo.id,
-                                                  })
-                                                }
-                                                style={{
-                                                  minHeight: '32px',
-                                                  padding: '4px 10px',
-                                                  fontSize: '0.82em',
-                                                }}
-                                              >
-                                                <span className="nav-item-left">
-                                                  <span>Materiale</span>
-                                                </span>
-                                              </button>
-
-                                              <button
-                                                type="button"
-                                                className={`nav-item ${
-                                                  classeSelezionata &&
-                                                  navigazioneDocente?.vista === 'classe_quiz'
-                                                    ? 'active'
-                                                    : ''
-                                                }`}
-                                                onClick={() =>
-                                                  navigaDocente({
-                                                    materia,
-                                                    vista: 'classe_quiz',
-                                                    classeId: gruppo.nome,
-                                                    gruppoId: gruppo.id,
-                                                  })
-                                                }
-                                                style={{
-                                                  minHeight: '32px',
-                                                  padding: '4px 10px',
-                                                  fontSize: '0.82em',
-                                                }}
-                                              >
-                                                <span className="nav-item-left">
-                                                  <span>Quiz</span>
-                                                </span>
-                                              </button>
-                                            </div>
+                                        <button
+                                          type="button"
+                                          className={`nav-item ${
+                                            classeSelezionata &&
+                                            navigazioneDocente?.vista === 'classe_chat'
+                                              ? 'active'
+                                              : ''
+                                          }`}
+                                          onClick={() =>
+                                            navigaDocente({
+                                              materia,
+                                              vista: 'classe_chat',
+                                              classeId: gruppo.nome,
+                                              gruppoId: gruppo.id,
+                                            })
+                                          }
+                                          style={{
+                                            minHeight: '32px',
+                                            padding: '4px 10px',
+                                            fontSize: '0.82em',
+                                          }}
+                                        >
+                                          <span className="nav-item-left">
+                                            <span>Chat</span>
+                                          </span>
+                                          {comunicazioniNonLette && (
+                                            <span className="dot-unread" />
                                           )}
-                                        </div>
-                                      );
-                                    })}
+                                        </button>
 
-                                    <button
-                                      type="button"
-                                      className={`nav-item ${
-                                        materiaAttivaDoc &&
-                                        navigazioneDocente?.vista === 'crea_classe'
-                                          ? 'active'
-                                          : ''
-                                      }`}
-                                      onClick={() =>
-                                        navigaDocente({
-                                          materia,
-                                          vista: 'crea_classe',
-                                        })
-                                      }
-                                      style={{
-                                        minHeight: '34px',
-                                        padding: '5px 10px',
-                                        fontSize: '0.82em',
-                                        fontWeight: 700,
-                                      }}
-                                    >
-                                      <span className="nav-item-left">
-                                        <span>+ Crea una nuova classe</span>
-                                      </span>
-                                    </button>
+                                        <button
+                                          type="button"
+                                          className={`nav-item ${
+                                            classeSelezionata &&
+                                            navigazioneDocente?.vista === 'classe_quiz'
+                                              ? 'active'
+                                              : ''
+                                          }`}
+                                          onClick={() =>
+                                            navigaDocente({
+                                              materia,
+                                              vista: 'classe_quiz',
+                                              classeId: gruppo.nome,
+                                              gruppoId: gruppo.id,
+                                            })
+                                          }
+                                          style={{
+                                            minHeight: '32px',
+                                            padding: '4px 10px',
+                                            fontSize: '0.82em',
+                                          }}
+                                        >
+                                          <span className="nav-item-left">
+                                            <span>Quiz</span>
+                                          </span>
+                                        </button>
+                                      </div>
+                                    )}
                                   </div>
-                                )}
-                              </div>
+                                );
+                              })}
 
-                              {/* 2. PUBBLICA (Bozze materiali / Bozze quiz) */}
-                              <div style={{ display: 'grid', gap: '2px' }}>
-                                <button
-                                  type="button"
-                                  className={`nav-item ${isPubblicaAttivo ? 'active' : ''}`}
-                                  aria-expanded={gruppoDocenteEspanso === 'pubblica'}
-                                  onClick={() =>
-                                    setGruppoDocenteEspanso((prev) =>
-                                      prev === 'pubblica' ? null : 'pubblica'
-                                    )
-                                  }
-                                  style={{
-                                    minHeight: '36px',
-                                    padding: '6px 10px',
-                                    fontSize: '0.88em',
-                                  }}
-                                >
-                                  <span className="nav-item-left">
-                                    <span>Pubblica</span>
-                                  </span>
-                                  <svg
-                                    width="14"
-                                    height="14"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.2"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
-                                    style={{
-                                      transform:
-                                        gruppoDocenteEspanso === 'pubblica'
-                                          ? 'rotate(180deg)'
-                                          : 'rotate(0deg)',
-                                    }}
-                                  >
-                                    <polyline points="6 9 12 15 18 9" />
-                                  </svg>
-                                </button>
-
-                                {gruppoDocenteEspanso === 'pubblica' && (
-                                  <div
-                                    style={{
-                                      display: 'grid',
-                                      gap: '2px',
-                                      marginLeft: '10px',
-                                      paddingLeft: '8px',
-                                      borderLeft: '2px solid var(--border-color)',
-                                    }}
-                                  >
-                                    <button
-                                      type="button"
-                                      className={`nav-item ${
-                                        materiaAttivaDoc &&
-                                        navigazioneDocente?.vista === 'bozze_materiali'
-                                          ? 'active'
-                                          : ''
-                                      }`}
-                                      onClick={() =>
-                                        navigaDocente({
-                                          materia,
-                                          vista: 'bozze_materiali',
-                                        })
-                                      }
-                                      style={{
-                                        minHeight: '34px',
-                                        padding: '5px 10px',
-                                        fontSize: '0.82em',
-                                      }}
-                                    >
-                                      <span className="nav-item-left">
-                                        <span>Bozze materiali</span>
-                                      </span>
-                                      {bozzeMatCount > 0 && (
-                                        <span className="value-pill mono-num">
-                                          {bozzeMatCount}
-                                        </span>
-                                      )}
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      className={`nav-item ${
-                                        materiaAttivaDoc &&
-                                        navigazioneDocente?.vista === 'bozze_quiz'
-                                          ? 'active'
-                                          : ''
-                                      }`}
-                                      onClick={() =>
-                                        navigaDocente({
-                                          materia,
-                                          vista: 'bozze_quiz',
-                                        })
-                                      }
-                                      style={{
-                                        minHeight: '34px',
-                                        padding: '5px 10px',
-                                        fontSize: '0.82em',
-                                      }}
-                                    >
-                                      <span className="nav-item-left">
-                                        <span>Bozze quiz</span>
-                                      </span>
-                                      {bozzeQuizCount > 0 && (
-                                        <span className="value-pill mono-num">
-                                          {bozzeQuizCount}
-                                        </span>
-                                      )}
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* 3. CREA (Crea materiale / Crea quiz) */}
-                              <div style={{ display: 'grid', gap: '2px' }}>
-                                <button
-                                  type="button"
-                                  className={`nav-item ${isCreaAttivo ? 'active' : ''}`}
-                                  aria-expanded={gruppoDocenteEspanso === 'crea'}
-                                  onClick={() =>
-                                    setGruppoDocenteEspanso((prev) =>
-                                      prev === 'crea' ? null : 'crea'
-                                    )
-                                  }
-                                  style={{
-                                    minHeight: '36px',
-                                    padding: '6px 10px',
-                                    fontSize: '0.88em',
-                                  }}
-                                >
-                                  <span className="nav-item-left">
-                                    <span>Crea</span>
-                                  </span>
-                                  <svg
-                                    width="14"
-                                    height="14"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.2"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
-                                    style={{
-                                      transform:
-                                        gruppoDocenteEspanso === 'crea'
-                                          ? 'rotate(180deg)'
-                                          : 'rotate(0deg)',
-                                    }}
-                                  >
-                                    <polyline points="6 9 12 15 18 9" />
-                                  </svg>
-                                </button>
-
-                                {gruppoDocenteEspanso === 'crea' && (
-                                  <div
-                                    style={{
-                                      display: 'grid',
-                                      gap: '2px',
-                                      marginLeft: '10px',
-                                      paddingLeft: '8px',
-                                      borderLeft: '2px solid var(--border-color)',
-                                    }}
-                                  >
-                                    <button
-                                      type="button"
-                                      className={`nav-item ${
-                                        materiaAttivaDoc &&
-                                        navigazioneDocente?.vista === 'crea_materiale'
-                                          ? 'active'
-                                          : ''
-                                      }`}
-                                      onClick={() =>
-                                        navigaDocente({
-                                          materia,
-                                          vista: 'crea_materiale',
-                                        })
-                                      }
-                                      style={{
-                                        minHeight: '34px',
-                                        padding: '5px 10px',
-                                        fontSize: '0.82em',
-                                      }}
-                                    >
-                                      <span className="nav-item-left">
-                                        <span>Crea materiale</span>
-                                      </span>
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      className={`nav-item ${
-                                        materiaAttivaDoc &&
-                                        navigazioneDocente?.vista === 'crea_quiz'
-                                          ? 'active'
-                                          : ''
-                                      }`}
-                                      onClick={() =>
-                                        navigaDocente({
-                                          materia,
-                                          vista: 'crea_quiz',
-                                        })
-                                      }
-                                      style={{
-                                        minHeight: '34px',
-                                        padding: '5px 10px',
-                                        fontSize: '0.82em',
-                                      }}
-                                    >
-                                      <span className="nav-item-left">
-                                        <span>Crea quiz</span>
-                                      </span>
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
+                              <button
+                                type="button"
+                                className={`nav-item ${
+                                  materiaAttivaDoc &&
+                                  navigazioneDocente?.vista === 'crea_classe'
+                                    ? 'active'
+                                    : ''
+                                }`}
+                                onClick={() =>
+                                  navigaDocente({
+                                    materia,
+                                    vista: 'crea_classe',
+                                  })
+                                }
+                                style={{
+                                  minHeight: '34px',
+                                  padding: '5px 10px',
+                                  fontSize: '0.82em',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                <span className="nav-item-left">
+                                  <span>+ Crea un nuovo gruppo</span>
+                                </span>
+                              </button>
                             </div>
                           )}
                         </div>
                       );
                     })}
 
-                    {/* SEZIONI GLOBALI ALLO STESSO LIVELLO DI LE MIE MATERIE E AVVISI */}
+                    {/* SEZIONI GLOBALI FUORI DALLE MATERIE */}
                     <p
                       className="sidebar-section-label hide-on-collapse"
                       style={{ marginTop: '8px' }}
                     >
                       Tutte le materie
                     </p>
+
+                    <button
+                      type="button"
+                      className={`nav-item ${
+                        navigazioneDocente?.vista === 'archivio_privato' ||
+                        navigazioneDocente?.vista === 'bozze_materiali' ||
+                        navigazioneDocente?.vista === 'bozze_quiz' ||
+                        navigazioneDocente?.vista === 'crea_materiale' ||
+                        navigazioneDocente?.vista === 'crea_quiz'
+                          ? 'active'
+                          : ''
+                      }`}
+                      aria-current={
+                        navigazioneDocente?.vista === 'archivio_privato'
+                          ? 'page'
+                          : undefined
+                      }
+                      aria-label="Archivio privato"
+                      title="Archivio privato — Quiz, materiali e risorse salvate"
+                      onClick={() =>
+                        navigaDocente({
+                          materia:
+                            navigazioneDocente?.materia ??
+                            materieDocente[0] ??
+                            'Scienze',
+                          vista: 'archivio_privato',
+                          tabArchivioPrivato: 'miei',
+                        })
+                      }
+                    >
+                      <span className="nav-item-left">
+                        <svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                        </svg>
+                        <span className="hide-on-collapse">Archivio privato</span>
+                      </span>
+                      {totaleArchivioPrivatoDocente > 0 && (
+                        <span className="value-pill mono-num hide-on-collapse">
+                          {totaleArchivioPrivatoDocente}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`nav-item ${
+                        navigazioneDocente?.vista === 'chat_private' ? 'active' : ''
+                      }`}
+                      aria-current={
+                        navigazioneDocente?.vista === 'chat_private'
+                          ? 'page'
+                          : undefined
+                      }
+                      aria-label="Chat private individuali"
+                      title="Chat private — Conversazioni 1-a-1 con gli studenti"
+                      onClick={() =>
+                        navigaDocente({
+                          materia:
+                            navigazioneDocente?.materia ??
+                            materieDocente[0] ??
+                            'Scienze',
+                          vista: 'chat_private',
+                        })
+                      }
+                    >
+                      <span className="nav-item-left">
+                        <svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                        </svg>
+                        <span className="hide-on-collapse">Chat private</span>
+                      </span>
+                    </button>
 
                     <div style={{ display: 'grid', gap: '2px' }}>
                       <button

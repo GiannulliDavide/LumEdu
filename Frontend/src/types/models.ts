@@ -10,6 +10,7 @@ export type SezioneMateria = 'lezioni' | 'quiz' | 'chat';
 /** Tutte le viste principali dell'applicazione (materie + voci allo stesso livello). */
 export type SezioneApplicazione =
   | SezioneMateria
+  | 'chat_private'
   | 'archivio_pubblico'
   | 'badge'
   | 'profilo'
@@ -168,14 +169,22 @@ export type VistaDocenteSezione =
   | 'classe_chat'
   | 'classe_materiale'
   | 'classe_quiz'
+  | 'archivio_privato'
   | 'archivio_pubblico'
   | 'i_miei_post'
+  | 'chat_private'
   | 'comunicazioni'
   | 'bozze_materiali'
   | 'bozze_quiz'
   | 'crea_materiale'
   | 'crea_quiz'
   | 'avvisi';
+
+export type TabArchivioPrivato =
+  | 'miei'
+  | 'salvati'
+  | 'crea_materiale'
+  | 'crea_quiz';
 
 export interface NavigazioneDocente {
   materia: string;
@@ -185,6 +194,7 @@ export interface NavigazioneDocente {
   studenteChatNome?: string;
   materialeDaModificareId?: string;
   quizDaModificareId?: string;
+  tabArchivioPrivato?: TabArchivioPrivato;
 }
 
 export type VistaFamigliaSezione =
@@ -281,6 +291,8 @@ export interface QuizDidattico {
   pubblico: boolean;
   /** Flag pubblicazione visibilità agli studenti della classe (default: true). */
   pubblicato?: boolean;
+  consigliatoDalDocente?: boolean;
+  consigliatoDaDocenteNome?: string;
   isCompitoInClasse: boolean;
   /** False = punti solo al 1° completamento; True = punti accumulabili anche sui tentativi Ripassa. */
   accumuloPuntiRipetizione: boolean;

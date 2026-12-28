@@ -234,6 +234,7 @@ export interface VoceMateriaSidebar {
   docenteNome: string | null;
   numeroCompagniDsa: number;
   stanzaChatId: string | null;
+  gruppi: GruppoClasse[];
 }
 
 export interface RiepilogoQuizStudente {
@@ -467,6 +468,7 @@ interface DidatticaContextType {
       destinatariStudenti?: string[];
       destinatariStudentiIds?: string[];
       pubblico?: boolean;
+      consigliatoDalDocente?: boolean;
       notificaInfo?: { docenteNome: string; istitutoId: string };
     }
   ) => void;
@@ -486,6 +488,7 @@ interface DidatticaContextType {
     studenteNome: string;
     studenteId?: string;
     studenteEmail?: string;
+    soloGruppo?: boolean;
   }) => MaterialeDidattico[];
   ottieniMaterialiClasseDocente: (params: {
     istitutoId: string;
@@ -495,7 +498,7 @@ interface DidatticaContextType {
   }) => MaterialeDidattico[];
   ottieniBozzeMaterialiDocente: (params: {
     istitutoId: string;
-    materia: string;
+    materia?: string;
     docenteId: string;
   }) => MaterialeDidattico[];
   adottaMaterialeArchivioPerClasse: (params: {
@@ -530,6 +533,7 @@ interface DidatticaContextType {
       destinatariStudenti?: string[];
       destinatariStudentiIds?: string[];
       pubblico?: boolean;
+      consigliatoDalDocente?: boolean;
       docenteNome?: string;
     }
   ) => void;
@@ -558,6 +562,7 @@ interface DidatticaContextType {
     studenteId: string;
     studenteNome?: string;
     studenteEmail?: string;
+    soloGruppo?: boolean;
   }) => RiepilogoQuizStudente[];
   ottieniQuizClasseDocente: (params: {
     istitutoId: string;
@@ -567,7 +572,7 @@ interface DidatticaContextType {
   }) => QuizDidattico[];
   ottieniBozzeQuizDocente: (params: {
     istitutoId: string;
-    materia: string;
+    materia?: string;
     docenteId: string;
   }) => QuizDidattico[];
   adottaQuizArchivioPerClasse: (params: {
@@ -3506,7 +3511,13 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     const mappa = new Map<string, VoceMateriaSidebar>();
     for (const gruppo of gruppiClasse) {
       const matId = gruppo.materiaId ?? generaMateriaId(gruppo.materia);
-      if (mappa.has(matId)) continue;
+      const esistente = mappa.get(matId);
+      if (esistente) {
+        if (!esistente.gruppi.some((g) => g.id === gruppo.id)) {
+          esistente.gruppi.push(gruppo);
+        }
+        continue;
+      }
 
       const stanza = stato.stanzeChat.find(
         (s) =>
@@ -3529,6 +3540,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
           gruppo.studentiDsa
         ).length,
         stanzaChatId: stanza?.id ?? null,
+        gruppi: [gruppo],
       });
     }
 
@@ -4392,6 +4404,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       destinatariStudenti?: string[];
       destinatariStudentiIds?: string[];
       pubblico?: boolean;
+      consigliatoDalDocente?: boolean;
       notificaInfo?: { docenteNome: string; istitutoId: string };
     }
   ) => {
@@ -4449,10 +4462,12 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
               ? true
               : (opzioni?.pubblico ?? mat.pubblico),
           consigliatoDalDocente:
-            mat.origine === 'archivio_pubblico' &&
-            visibilitaFinale !== 'solo_archivio_pubblico'
-              ? true
-              : mat.consigliatoDalDocente,
+            typeof opzioni?.consigliatoDalDocente === 'boolean'
+              ? opzioni.consigliatoDalDocente
+              : mat.origine === 'archivio_pubblico' &&
+                  visibilitaFinale !== 'solo_archivio_pubblico'
+                ? true
+                : mat.consigliatoDalDocente,
           dataAggiornamento: formattaDataOraCorrente(),
         };
       }),
@@ -4575,15 +4590,18 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     studenteNome: string;
     studenteId?: string;
     studenteEmail?: string;
+    soloGruppo?: boolean;
   }): MaterialeDidattico[] => {
     const materiaIdTarget = generaMateriaId(params.materia);
     const classeUpper = params.classe.trim().toUpperCase();
-    const classiStudente = trovaGruppiStudenteInIstituto(
-      params.istitutoId,
-      params.studenteId,
-      params.studenteNome,
-      params.studenteEmail
-    );
+    const classiStudente = params.soloGruppo
+      ? new Set<string>([classeUpper])
+      : trovaGruppiStudenteInIstituto(
+          params.istitutoId,
+          params.studenteId,
+          params.studenteNome,
+          params.studenteEmail
+        );
     classiStudente.add(classeUpper);
 
     const gruppiMateria = stato.gruppiClasse.filter(
@@ -4760,14 +4778,15 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
 
   const ottieniBozzeMaterialiDocente = (params: {
     istitutoId: string;
-    materia: string;
+    materia?: string;
     docenteId: string;
   }): MaterialeDidattico[] => {
-    const matIdTarget = generaMateriaId(params.materia);
+    const matIdTarget = params.materia ? generaMateriaId(params.materia) : null;
     return stato.materiali.filter((mat) => {
       if (!mat.isBozza) return false;
       if (mat.istitutoId !== params.istitutoId) return false;
       if (mat.autoreId !== params.docenteId) return false;
+      if (!matIdTarget) return true;
       return (mat.materiaId ?? generaMateriaId(mat.materia)) === matIdTarget;
     });
   };
@@ -5206,6 +5225,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       destinatariStudenti?: string[];
       destinatariStudentiIds?: string[];
       pubblico?: boolean;
+      consigliatoDalDocente?: boolean;
       docenteNome?: string;
     }
   ) => {
@@ -5242,6 +5262,14 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         : opzioni.visibilita === 'solo_archivio_pubblico'
           ? true
           : (opzioni.pubblico ?? targetQuiz.pubblico),
+      consigliatoDalDocente:
+        typeof opzioni.consigliatoDalDocente === 'boolean'
+          ? opzioni.consigliatoDalDocente
+          : targetQuiz.consigliatoDalDocente,
+      consigliatoDaDocenteNome:
+        opzioni.consigliatoDalDocente
+          ? (opzioni.docenteNome ?? targetQuiz.docenteNome)
+          : targetQuiz.consigliatoDaDocenteNome,
       dataPubblicazione: new Date().toISOString(),
       docenteNome: opzioni.docenteNome ?? targetQuiz.docenteNome,
     };
@@ -5311,15 +5339,18 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     studenteId?: string;
     studenteNome?: string;
     studenteEmail?: string;
+    soloGruppo?: boolean;
   }): QuizDidattico[] => {
     const materiaIdTarget = generaMateriaId(params.materia);
     const classeUpper = params.classe.trim().toUpperCase();
-    const classiStudente = trovaGruppiStudenteInIstituto(
-      params.istitutoId,
-      params.studenteId,
-      params.studenteNome,
-      params.studenteEmail
-    );
+    const classiStudente = params.soloGruppo
+      ? new Set<string>([classeUpper])
+      : trovaGruppiStudenteInIstituto(
+          params.istitutoId,
+          params.studenteId,
+          params.studenteNome,
+          params.studenteEmail
+        );
     classiStudente.add(classeUpper);
 
     const gruppiMateria = stato.gruppiClasse.filter(
@@ -5445,14 +5476,15 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
 
   const ottieniBozzeQuizDocente = (params: {
     istitutoId: string;
-    materia: string;
+    materia?: string;
     docenteId: string;
   }): QuizDidattico[] => {
-    const matIdTarget = generaMateriaId(params.materia);
+    const matIdTarget = params.materia ? generaMateriaId(params.materia) : null;
     return stato.quizDidattici.filter((quiz) => {
       if (!quiz.isBozza) return false;
       if (quiz.istitutoId && quiz.istitutoId !== params.istitutoId) return false;
       if (quiz.docenteId && quiz.docenteId !== params.docenteId) return false;
+      if (!matIdTarget) return true;
       return (quiz.materiaId ?? generaMateriaId(quiz.materia)) === matIdTarget;
     });
   };
@@ -5831,6 +5863,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     studenteId: string;
     studenteNome?: string;
     studenteEmail?: string;
+    soloGruppo?: boolean;
   }): RiepilogoQuizStudente[] => {
     const quizLista = ottieniQuizStudente({
       istitutoId: params.istitutoId,
@@ -5839,6 +5872,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       studenteId: params.studenteId,
       studenteNome: params.studenteNome,
       studenteEmail: params.studenteEmail,
+      soloGruppo: params.soloGruppo,
     });
 
     return quizLista.map((quiz) => {
