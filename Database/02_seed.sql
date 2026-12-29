@@ -700,4 +700,90 @@ JOIN utenti u ON u.email = v.email_stu
 LEFT JOIN gruppo g ON g.nome = v.nome_gruppo
 LEFT JOIN obbiettivo o ON o.nome = v.nome_obb;
 
+-- =============================================================================
+-- 10. ACCOUNT AGGIUNTIVI (SEED_ESTESO_2026) — password: PasswordDemo123!
+-- =============================================================================
+-- Docenti aggiuntivi:
+--   Prof. Andrea Esposito  (a.esposito@galilei.edu.it)
+--   Prof.ssa Chiara Romano (c.romano@galilei.edu.it, multi-istituto Galilei + Volta)
+--   Prof. Davide Lombardi  (d.lombardi@volta.edu.it)
+-- Studenti aggiuntivi e stato token:
+--   Alessandro Greco (a.greco@galilei.edu.it, 2A) — token esaurito LUM-AG-2026A (2/2), collegato a 2 genitori
+--   Beatrice Costa   (b.costa@galilei.edu.it, 2A) — token utilizzabile LUM-BC-2026A (0/2), non collegata
+--   Lorenzo Galli    (l.galli@galilei.edu.it, 3A) — token utilizzabile LUM-LG-2026A (1/3), collegato a 1 genitore
+--   Chiara Ricci     (c.ricci@galilei.edu.it, 3A) — token SCADUTO LUM-CR-2025E (non utilizzabile)
+--   Tommaso Fontana  (t.fontana@volta.edu.it, 2B) — token esaurito LUM-TF-2026X (2/2, non utilizzabile)
+--   Martina Villa    (m.villa@volta.edu.it,   2B) — token utilizzabile LUM-MV-2026A (0/2), non collegata
+-- Famiglie senza studente ancora collegato (pronte per "Aggiungi studente"):
+--   Federica Moretti (f.moretti@famiglia.example)
+--   Stefano Bruno    (s.bruno@famiglia.example)
+--   Elena Rizzo      (e.rizzo@famiglia.example)
+
+INSERT INTO utenti (nome, email, password_hash, ruolo, id_istituto)
+SELECT v.nome, v.email, v.password_hash, v.ruolo, i.id
+FROM (VALUES
+    ('Prof. Andrea Esposito',  'a.esposito@galilei.edu.it', '9c1f9954d457fada022216286ba76267$c07eaa922a1eb0db8613a0c973573e20aeef21839ad6c8660f0b6740fb1ce6c1', 'docente',  'galilei.edu.it'),
+    ('Prof.ssa Chiara Romano', 'c.romano@galilei.edu.it',   '1dacecd7ecfcbdd493406f0039202329$71b638eaabfdabe9f80d087373d22bf58fb1da8a204d9c9cbe16198b60ae0f16',   'docente',  'galilei.edu.it'),
+    ('Prof. Davide Lombardi',  'd.lombardi@volta.edu.it',   '5ce0097581b3fe1ca947436335116a00$f52e7508d9fc7055dffc3f17a618eeff5c670c3988a2dfec5b82fcc7d1d9a707',   'docente',  'volta.edu.it'),
+    ('Alessandro Greco',       'a.greco@galilei.edu.it',    '501760f775e0453607809d2cec69c7c7$20ed8d3a1f25537c3e1123faeb7263c24010c8ffbd1a4a2c7034fd5f145a0cf6',    'studente', 'galilei.edu.it'),
+    ('Beatrice Costa',         'b.costa@galilei.edu.it',    '7eb4ebdc84d68e0a3f9916c853d03564$69dcd3cab273db3b7be7f4c8d97f3a3c8460f1912a0f81bb02cc0cf100789f0c',    'studente', 'galilei.edu.it'),
+    ('Lorenzo Galli',          'l.galli@galilei.edu.it',    '76a8522ba418136924fc3df134d59202$88a1fac53ff697f5b396a6750b0ba9028f89a9eefc7a2cc9b5bcdf9013bd4056',    'studente', 'galilei.edu.it'),
+    ('Chiara Ricci',           'c.ricci@galilei.edu.it',    'bade14111380fb38cc7d673258029f87$6f9d1abe564d4ee371136dd29c8d9d951ef2fc4ad2ba0fbda87c09023209f78e',    'studente', 'galilei.edu.it'),
+    ('Tommaso Fontana',        't.fontana@volta.edu.it',    '6bec992d94cca2c995604f08495b41ad$56439b0b1aaed9f22cc6048860256fa169261c6daae5993b622b5f6888fc0e5f',    'studente', 'volta.edu.it'),
+    ('Martina Villa',          'm.villa@volta.edu.it',      '23ecae9fad67e8c53d746909f741e8c1$89f182026dfe5ec964c371d995e5c288bc1ad4752aa723153c7ef0d3a43f581b',      'studente', 'volta.edu.it')
+) AS v(nome, email, password_hash, ruolo, dominio)
+JOIN istituto i ON i.dominio_email = v.dominio
+ON CONFLICT (email) DO NOTHING;
+
+INSERT INTO docenti (id, id_istituto)
+SELECT u.id, u.id_istituto FROM utenti u
+WHERE u.email IN ('a.esposito@galilei.edu.it','c.romano@galilei.edu.it','d.lombardi@volta.edu.it')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO studenti (id, id_istituto, profilo_dsa, onboarding_completato, cadenza_riepilogo, configurazione_dsa, configurazione_strumenti)
+SELECT u.id, u.id_istituto, TRUE, (u.id_istituto = (SELECT id FROM istituto WHERE dominio_email='galilei.edu.it')), 'settimanale', '{"dislessia": true}'::jsonb, '{"tema": "crema"}'::jsonb
+FROM utenti u
+WHERE u.email IN ('a.greco@galilei.edu.it','b.costa@galilei.edu.it','l.galli@galilei.edu.it','c.ricci@galilei.edu.it','t.fontana@volta.edu.it','m.villa@volta.edu.it')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO token (codice, id_studente, numero_utilizzi, utilizzi_effettuati, scadenza, attivo)
+SELECT v.codice, u.id, v.max_u, v.used, v.scad::timestamptz, TRUE
+FROM (VALUES
+    ('LUM-AG-2026A', 'a.greco@galilei.edu.it', 2, 2, '2027-06-30T23:59:59+02:00'),
+    ('LUM-BC-2026A', 'b.costa@galilei.edu.it', 2, 0, '2027-06-30T23:59:59+02:00'),
+    ('LUM-LG-2026A', 'l.galli@galilei.edu.it', 3, 1, '2027-06-30T23:59:59+02:00'),
+    ('LUM-CR-2025E', 'c.ricci@galilei.edu.it', 2, 0, '2025-12-31T23:59:59+01:00'),
+    ('LUM-TF-2026X', 't.fontana@volta.edu.it', 2, 2, '2027-06-30T23:59:59+02:00'),
+    ('LUM-MV-2026A', 'm.villa@volta.edu.it',   2, 0, '2027-06-30T23:59:59+02:00')
+) AS v(codice, email, max_u, used, scad)
+JOIN utenti u ON u.email = v.email
+ON CONFLICT (codice) DO NOTHING;
+
+INSERT INTO famiglia (nome, email, password_hash, id_token)
+SELECT v.nome, v.email, v.password_hash, t.id
+FROM (VALUES
+    ('Laura Greco',      'l.greco@famiglia.example',   'eda80f1409bc963ea32093588951990b$4e6fe96cdf0a011604a3fe69748f7f5ee28c7a3786818e46f0d30a32a5fb45b5',   'LUM-AG-2026A'),
+    ('Roberto Greco',    'r.greco@famiglia.example',   'c0d7c7e691cec9e0e2190c6b8f7233b3$240655c94f3c690d5ee373325cc7c5c3c875b113b60b44392b92a6d969dcb4e4',   'LUM-AG-2026A'),
+    ('Marco Galli',      'm.galli@famiglia.example',   'ab057229b513d841697f91e8c8a613c3$f1f8e388552e6fd495bb568cedbe5151346071736d7522598c9a2e84463cd0a9',   'LUM-LG-2026A'),
+    ('Silvia Fontana',   's.fontana@famiglia.example', '804ed35aaba034ac83128c68fca39754$0f47acfe53cba2ffd2e26004b0d0c69bf543874aa0c5fc32a33dd5c6c79a789c', 'LUM-TF-2026X'),
+    ('Federica Moretti', 'f.moretti@famiglia.example', '179d78ca9b8304ad83679aeb56ec6143$1d22f24152dec18bd69c253539fa9b4119a43a7950b322d0325b856b9de7d682', 'LUM-BC-2026A'),
+    ('Stefano Bruno',    's.bruno@famiglia.example',   '9f4e8400682ed9faa4de8315c23374eb$b53b341c2378cb36e2fc0a5287b236fee3e10dc405ae633624b5c7d457ee5ac7',   'LUM-MV-2026A'),
+    ('Elena Rizzo',      'e.rizzo@famiglia.example',   'c6ac255defa392b02a925d9238398ca8$2160323df6c4a426f2eb1f163d9667e1799450c10ce1059c2e31e1e7905ad8f0',   'LUM-SM-2026A')
+) AS v(nome, email, password_hash, cod)
+JOIN token t ON t.codice = v.cod
+ON CONFLICT (email) DO NOTHING;
+
+INSERT INTO studente_famiglia (id_studente, id_famiglia, id_token)
+SELECT u.id, f.id, t.id
+FROM (VALUES
+    ('a.greco@galilei.edu.it', 'l.greco@famiglia.example',   'LUM-AG-2026A'),
+    ('a.greco@galilei.edu.it', 'r.greco@famiglia.example',   'LUM-AG-2026A'),
+    ('l.galli@galilei.edu.it', 'm.galli@famiglia.example',   'LUM-LG-2026A'),
+    ('t.fontana@volta.edu.it', 's.fontana@famiglia.example', 'LUM-TF-2026X')
+) AS v(email_stu, email_fam, cod)
+JOIN utenti u ON u.email = v.email_stu
+JOIN famiglia f ON f.email = v.email_fam
+JOIN token t ON t.codice = v.cod
+ON CONFLICT DO NOTHING;
+
 COMMIT;

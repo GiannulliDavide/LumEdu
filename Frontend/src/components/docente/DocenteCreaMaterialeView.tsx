@@ -316,7 +316,7 @@ export function DocenteCreaMaterialeView({
     setFeedback({
       testo: comeBozza
         ? `Materiale "${titoloPulito}" salvato nell'Archivio privato.`
-        : `Materiale "${titoloPulito}" pubblicato con successo!`,
+        : `Materiale "${titoloPulito}" pubblicato nelle Lezioni degli studenti e conservato nel tuo Archivio privato!`,
       isBozza: comeBozza,
     });
   };
@@ -450,17 +450,6 @@ export function DocenteCreaMaterialeView({
               nodi={nodiMappa}
             />
           )}
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-          <button
-            type="button"
-            className="btn btn-sm btn-audio"
-            disabled={!contenuto.trim()}
-            onClick={gestisciSemplificaManuale}
-          >
-            Genera testo semplificato DSA e parole chiave con IA
-          </button>
         </div>
 
         {mostraSemplificato && (

@@ -515,6 +515,11 @@ interface DidatticaContextType {
     materia?: string;
     docenteId: string;
   }) => MaterialeDidattico[];
+  ottieniArchivioMaterialiDocente: (params: {
+    istitutoId: string;
+    materia?: string;
+    docenteId: string;
+  }) => MaterialeDidattico[];
   adottaMaterialeArchivioPerClasse: (params: {
     materialeId: string;
     docenteId: string;
@@ -2819,6 +2824,71 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
             : prev.notifiche,
       };
     });
+
+    const matIdNum = Number(materialeId);
+    if (Number.isFinite(matIdNum) && matIdNum > 0) {
+      const targetPrima = stato.materiali.find((m) => m.id === materialeId);
+      const visibilitaEff = modifiche.visibilita ?? targetPrima?.visibilita ?? 'singola_classe';
+      const matNomeEff = modifiche.materia ?? targetPrima?.materia ?? '';
+      const destSingola = modifiche.destinatarioSpecifica ?? targetPrima?.destinatarioSpecifica ?? targetPrima?.classeId ?? '';
+      const classiList = modifiche.classiDestinatarie ?? targetPrima?.classiDestinatarie;
+      const corrispondeNomeGruppo = (nomeGruppoDb: string, target: string) => {
+        const gUp = nomeGruppoDb.trim().toUpperCase();
+        const tUp = target.trim().toUpperCase();
+        if (!gUp || !tUp) return false;
+        return gUp === tUp || gUp.startsWith(`${tUp} -`) || tUp.startsWith(`${gUp} -`);
+      };
+      const gruppiIdsNum = stato.gruppiClasse
+        .filter(
+          (g) =>
+            generaMateriaId(g.materia) === generaMateriaId(matNomeEff) &&
+            (visibilitaEff === 'tutte_classi_materia' ||
+              (visibilitaEff === 'singola_classe' &&
+                corrispondeNomeGruppo(g.nome, destSingola)) ||
+              (visibilitaEff === 'piu_classi' &&
+                Boolean(classiList?.some((c) => corrispondeNomeGruppo(g.nome, c)))))
+        )
+        .map((g) => Number(g.id))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const stuIdsNum = (modifiche.destinatariStudentiIds ?? targetPrima?.destinatariStudentiIds ?? [])
+        .map((id) => Number(id))
+        .filter((n) => Number.isFinite(n) && n > 0);
+
+      void didatticaApi
+        .aggiornaMateriale(matIdNum, {
+          titolo: modifiche.titolo?.trim(),
+          contenuto: modifiche.contenuto?.trim(),
+          contenuto_semplificato: modifiche.contenutoSemplificato?.trim(),
+          parole_chiave: modifiche.paroleChiave,
+          is_bozza: modifiche.isBozza,
+          is_pubblico:
+            modifiche.isBozza === true
+              ? false
+              : modifiche.visibilita === 'solo_archivio_pubblico'
+                ? true
+                : modifiche.pubblico,
+          ...(modifiche.isBozza === false ||
+          modifiche.visibilita !== undefined ||
+          modifiche.classiDestinatarie !== undefined
+            ? { gruppi_ids: gruppiIdsNum }
+            : {}),
+          ...(modifiche.destinatariStudentiIds !== undefined
+            ? { studenti_ids: stuIdsNum }
+            : {}),
+        })
+        .then((aggApi) => {
+          const mapped = mapMaterialeApi(
+            aggApi,
+            targetPrima?.istitutoId ?? '',
+            utente?.id
+          );
+          setStato((prev) => ({
+            ...prev,
+            materiali: prev.materiali.map((m) => (m.id === materialeId ? mapped : m)),
+          }));
+        })
+        .catch(() => {});
+    }
   };
 
   const pubblicaDaArchivioPersonale = (
@@ -2902,6 +2972,51 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
           ? [...notificheNuove, ...prev.notifiche]
           : prev.notifiche,
     }));
+
+    const matIdNum = Number(materialeId);
+    if (Number.isFinite(matIdNum) && matIdNum > 0) {
+      const corrispondeNomeGruppo = (nomeGruppoDb: string, target: string) => {
+        const gUp = nomeGruppoDb.trim().toUpperCase();
+        const tUp = target.trim().toUpperCase();
+        if (!gUp || !tUp) return false;
+        return gUp === tUp || gUp.startsWith(`${tUp} -`) || tUp.startsWith(`${gUp} -`);
+      };
+      const gruppiIdsNum = stato.gruppiClasse
+        .filter(
+          (g) =>
+            generaMateriaId(g.materia) === generaMateriaId(targetMat.materia) &&
+            (visibilitaFinale === 'tutte_classi_materia' ||
+              (visibilitaFinale === 'singola_classe' &&
+                corrispondeNomeGruppo(g.nome, destSpecifica ?? '')) ||
+              (visibilitaFinale === 'piu_classi' &&
+                Boolean(classiFinali?.some((c) => corrispondeNomeGruppo(g.nome, c)))))
+        )
+        .map((g) => Number(g.id))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const stuIdsNum = (opzioni?.destinatariStudentiIds ?? targetMat.destinatariStudentiIds ?? [])
+        .map((id) => Number(id))
+        .filter((n) => Number.isFinite(n) && n > 0);
+
+      void didatticaApi
+        .aggiornaMateriale(matIdNum, {
+          is_bozza: false,
+          is_pubblico:
+            visibilitaFinale === 'solo_archivio_pubblico'
+              ? true
+              : (opzioni?.pubblico ?? targetMat.pubblico),
+          is_consigliato: Boolean(opzioni?.consigliatoDalDocente),
+          gruppi_ids: gruppiIdsNum,
+          studenti_ids: stuIdsNum,
+        })
+        .then((aggApi) => {
+          const mapped = mapMaterialeApi(aggApi, targetMat.istitutoId, utente?.id);
+          setStato((prev) => ({
+            ...prev,
+            materiali: prev.materiali.map((m) => (m.id === materialeId ? mapped : m)),
+          }));
+        })
+        .catch(() => {});
+    }
   };
 
   const eliminaMateriale = (materialeId: string) => {
@@ -3170,15 +3285,22 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       if (docenteIds.size > 0 && !docenteIds.has(mat.autoreId)) return false;
 
       if (mat.visibilita === 'tutte_classi_materia') return true;
+      const corrispondeClasseStud = (target: string) => {
+        const tUp = target.trim().toUpperCase();
+        if (!tUp) return false;
+        for (const cs of classiStudente) {
+          const cUp = cs.trim().toUpperCase();
+          if (cUp === tUp || cUp.startsWith(`${tUp} -`) || tUp.startsWith(`${cUp} -`)) {
+            return true;
+          }
+        }
+        return false;
+      };
       if (mat.visibilita === 'singola_classe') {
-        return classiStudente.has(
-          (mat.destinatarioSpecifica ?? mat.classeId ?? '').toUpperCase()
-        );
+        return corrispondeClasseStud(mat.destinatarioSpecifica ?? mat.classeId ?? '');
       }
       if (mat.visibilita === 'piu_classi') {
-        return Boolean(
-          mat.classiDestinatarie?.some((c) => classiStudente.has(c.toUpperCase()))
-        );
+        return Boolean(mat.classiDestinatarie?.some((c) => corrispondeClasseStud(c)));
       }
       return corrispondeStudenteTarget(mat, studenteInfo);
     });
@@ -3263,6 +3385,20 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       if (!mat.isBozza) return false;
       if (mat.istitutoId !== params.istitutoId) return false;
       if (mat.autoreId !== params.docenteId) return false;
+      if (!matIdTarget) return true;
+      return (mat.materiaId ?? generaMateriaId(mat.materia)) === matIdTarget;
+    });
+  };
+
+  const ottieniArchivioMaterialiDocente = (params: {
+    istitutoId: string;
+    materia?: string;
+    docenteId: string;
+  }): MaterialeDidattico[] => {
+    const matIdTarget = params.materia ? generaMateriaId(params.materia) : null;
+    return stato.materiali.filter((mat) => {
+      if (mat.istitutoId && mat.istitutoId !== params.istitutoId) return false;
+      if (mat.autoreId && mat.autoreId !== params.docenteId) return false;
       if (!matIdTarget) return true;
       return (mat.materiaId ?? generaMateriaId(mat.materia)) === matIdTarget;
     });
@@ -6624,6 +6760,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         ottieniMaterialiStudente,
         ottieniMaterialiClasseDocente,
         ottieniBozzeMaterialiDocente,
+        ottieniArchivioMaterialiDocente,
         adottaMaterialeArchivioPerClasse,
         salvaMaterialeArchivioInBozza,
         semplificaTestoConIA,

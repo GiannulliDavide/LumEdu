@@ -37,7 +37,7 @@ export function DocenteArchivioPrivatoView({
   const { utente, nomeUtente, istitutoAttivo } = useAuth();
   const {
     gruppiClasse,
-    ottieniBozzeMaterialiDocente,
+    ottieniArchivioMaterialiDocente,
     ottieniArchivioQuizDocente,
     pubblicaDaArchivioPersonale,
     applicaSemplificazioneAMateriale,
@@ -83,7 +83,7 @@ export function DocenteArchivioPrivatoView({
   const [errorePubblicazione, setErrorePubblicazione] = useState('');
   const [feedback, setFeedback] = useState('');
 
-  const tutteBozzeMateriali = ottieniBozzeMaterialiDocente({
+  const tutteBozzeMateriali = ottieniArchivioMaterialiDocente({
     istitutoId,
     docenteId,
   });
@@ -233,8 +233,8 @@ export function DocenteArchivioPrivatoView({
     setErrorePubblicazione('');
     setFeedback(
       inviaConsigliato
-        ? `Materiale "${mat.titolo}" inviato come consigliato!`
-        : `Materiale "${mat.titolo}" pubblicato correttamente.`
+        ? `Materiale "${mat.titolo}" inviato come consigliato nelle Lezioni e conservato nel tuo Archivio privato!`
+        : `Materiale "${mat.titolo}" pubblicato nelle Lezioni degli studenti e conservato nel tuo Archivio privato!`
     );
   };
 
@@ -624,11 +624,18 @@ export function DocenteArchivioPrivatoView({
                   >
                     <span className="subject-tag">Materiale</span>
                     <span className="value-pill">{mat.materia}</span>
-                    <span className="inline-pill-muted">
-                      {isTabSalvati
-                        ? 'Salvato dall’Archivio Pubblico'
-                        : 'Privato'}
-                    </span>
+                    {isTabSalvati ? (
+                      <span className="inline-pill-muted">
+                        Salvato dall’Archivio Pubblico
+                      </span>
+                    ) : mat.isBozza ? (
+                      <span className="inline-pill-muted">Bozza / Privato</span>
+                    ) : (
+                      <span className="inline-pill-ok">Pubblicato nelle Lezioni</span>
+                    )}
+                    {!mat.isBozza && mat.pubblico && (
+                      <span className="inline-pill-ok">Archivio Pubblico</span>
+                    )}
                   </div>
                   {mat.dataAggiornamento && (
                     <span className="card-meta mono-code">
