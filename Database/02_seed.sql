@@ -786,4 +786,42 @@ JOIN famiglia f ON f.email = v.email_fam
 JOIN token t ON t.codice = v.cod
 ON CONFLICT DO NOTHING;
 
+-- =============================================================================
+-- 11. TOKEN FRESCHI E FAMIGLIE DA ATTIVARE / COLLEGARE (password: PasswordDemo123!)
+-- =============================================================================
+INSERT INTO utenti (nome, email, password_hash, ruolo, id_istituto)
+SELECT v.nome, v.email, v.password_hash, 'studente', i.id
+FROM (VALUES
+    ('Davide Conti',     'd.conti@galilei.edu.it',   'f27b47f2fb55b8e781fa438b01e19901$75b23c296f0669a24a78c1f1df15aff790f5d122f0a4c20d4e216b546837944f',   'galilei.edu.it'),
+    ('Emma Santoro',     'e.santoro@galilei.edu.it', 'd69f3de796da53786ca306e2fb212294$a28110f504f3f5c8163c3b1d953a4f40b21c94db994637db59b2fd15d7006aaa', 'galilei.edu.it'),
+    ('Filippo Barbieri', 'f.barbieri@volta.edu.it',  '5254cf76c09fd137dae310d8d71379b0$39e329b8ff4542efdd0861bb0df41863961555f250efed923b95c656c2563dde',  'volta.edu.it')
+) AS v(nome, email, password_hash, dominio)
+JOIN istituto i ON i.dominio_email = v.dominio
+ON CONFLICT (email) DO NOTHING;
+
+INSERT INTO studenti (id, id_istituto, profilo_dsa, onboarding_completato, cadenza_riepilogo, configurazione_dsa, configurazione_strumenti)
+SELECT u.id, u.id_istituto, TRUE, TRUE, 'settimanale', '{"dislessia": true}'::jsonb, '{"tema": "crema"}'::jsonb
+FROM utenti u
+WHERE u.email IN ('d.conti@galilei.edu.it','e.santoro@galilei.edu.it','f.barbieri@volta.edu.it')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO token (codice, id_studente, numero_utilizzi, utilizzi_effettuati, scadenza, attivo)
+SELECT v.codice, u.id, 2, 0, '2027-06-30T23:59:59+02:00'::timestamptz, TRUE
+FROM (VALUES
+    ('LUM-DC-2026F', 'd.conti@galilei.edu.it'),
+    ('LUM-ES-2026F', 'e.santoro@galilei.edu.it'),
+    ('LUM-FB-2026F', 'f.barbieri@volta.edu.it')
+) AS v(codice, email)
+JOIN utenti u ON u.email = v.email
+ON CONFLICT (codice) DO NOTHING;
+
+INSERT INTO famiglia (nome, email, password_hash, id_token)
+SELECT v.nome, v.email, v.password_hash, t.id
+FROM (VALUES
+    ('Giorgio Neri',    'g.neri@famiglia.example',  'c2e8b1a4c8ab38df85762df0f7e2506b$6035353b60e6e785df33daff0d2d76a447506c7a20ae8a8c401ad075bab8a437',  'LUM-DC-2026F'),
+    ('Valentina Testa', 'v.testa@famiglia.example', '03d002d718aaa71baf0a6811377b31f6$5acdcccfda41e07c0c680eed1229f4604c959c0e04d2c49e19927ee1b4ccd1eb', 'LUM-ES-2026F')
+) AS v(nome, email, password_hash, cod)
+JOIN token t ON t.codice = v.cod
+ON CONFLICT (email) DO NOTHING;
+
 COMMIT;
