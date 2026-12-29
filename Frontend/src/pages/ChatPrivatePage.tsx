@@ -200,6 +200,9 @@ export function ChatPrivatePage() {
           style={{
             flex: '1 1 300px',
             minWidth: 0,
+            maxWidth: '100%',
+            boxSizing: 'border-box',
+            overflow: 'hidden',
             padding: '16px',
             display: 'grid',
             gap: '10px',
@@ -224,7 +227,7 @@ export function ChatPrivatePage() {
               Nessuna chat privata disponibile nel database.
             </div>
           ) : (
-            <div style={{ display: 'grid', gap: '6px' }}>
+            <div style={{ display: 'grid', gap: '8px', minWidth: 0, width: '100%' }}>
               {conversazioniFiltrate.map((c) => {
                 const attivo = convAttiva?.id === c.id;
                 const nomeInterlocutore =
@@ -245,6 +248,10 @@ export function ChatPrivatePage() {
                     }}
                     style={{
                       width: '100%',
+                      maxWidth: '100%',
+                      minWidth: 0,
+                      boxSizing: 'border-box',
+                      overflow: 'hidden',
                       padding: '10px 12px',
                       borderRadius: 'var(--radius-md)',
                       border: attivo
@@ -260,20 +267,31 @@ export function ChatPrivatePage() {
                       alignItems: 'center',
                     }}
                   >
-                    <span className="avatar-circle sm" aria-hidden="true">
+                    <span className="avatar-circle sm" aria-hidden="true" style={{ flexShrink: 0 }}>
                       {ottieniIniziali(nomeInterlocutore)}
                     </span>
-                    <div style={{ display: 'grid', gap: '2px', minWidth: 0, flex: 1 }}>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gap: '2px',
+                        minWidth: 0,
+                        flex: 1,
+                        overflow: 'hidden',
+                      }}
+                    >
                       <div
                         style={{
                           display: 'flex',
                           justifyContent: 'space-between',
-                          gap: '6px',
+                          gap: '8px',
                           alignItems: 'center',
+                          minWidth: 0,
                         }}
                       >
                         <strong
                           style={{
+                            minWidth: 0,
+                            flex: 1,
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
@@ -282,12 +300,23 @@ export function ChatPrivatePage() {
                           {nomeInterlocutore}
                         </strong>
                         {c.ultimo_orario && (
-                          <span className="card-meta mono-code" style={{ fontSize: '0.72rem' }}>
+                          <span
+                            className="card-meta mono-code"
+                            style={{ fontSize: '0.72rem', flexShrink: 0, whiteSpace: 'nowrap' }}
+                          >
                             {formattaOrario(c.ultimo_orario)}
                           </span>
                         )}
                       </div>
-                      <span className="card-meta" style={{ fontSize: '0.78rem' }}>
+                      <span
+                        className="card-meta"
+                        style={{
+                          fontSize: '0.78rem',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
                         {ruoloLabel}
                       </span>
                       {c.ultimo_messaggio && (

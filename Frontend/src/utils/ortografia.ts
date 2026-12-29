@@ -145,6 +145,10 @@ function isInversioneAdiacente(studente: string, attesa: string): boolean {
  */
 function normalizzaOmofoni(parola: string): string {
   return rimuoviAccenti(parola)
+    .replace(/ph/g, 'f')
+    .replace(/y/g, 'i')
+    .replace(/np/g, 'mp')
+    .replace(/nb/g, 'mb')
     .replace(/cqu/g, 'ku')
     .replace(/qqu/g, 'ku')
     .replace(/cq/g, 'k')
@@ -159,6 +163,36 @@ function normalizzaOmofoni(parola: string): string {
     .replace(/ch(?=[ei])/g, 'k')
     .replace(/k(?=[aouei])/g, 'k')
     .replace(/c(?=[aou])/g, 'k');
+}
+
+function distanzaDamerauLevenshtein(a: string, b: string): number {
+  const lenA = a.length;
+  const lenB = b.length;
+  if (a === b) return 0;
+  if (lenA === 0) return lenB;
+  if (lenB === 0) return lenA;
+
+  const dp: number[][] = Array.from({ length: lenA + 1 }, () =>
+    new Array<number>(lenB + 1).fill(0)
+  );
+  for (let i = 0; i <= lenA; i += 1) dp[i][0] = i;
+  for (let j = 0; j <= lenB; j += 1) dp[0][j] = j;
+
+  for (let i = 1; i <= lenA; i += 1) {
+    for (let j = 1; j <= lenB; j += 1) {
+      const costo = a[i - 1] === b[j - 1] ? 0 : 1;
+      let val = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + costo
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        val = Math.min(val, dp[i - 2][j - 2] + 1);
+      }
+      dp[i][j] = val;
+    }
+  }
+  return dp[lenA][lenB];
 }
 
 function isScambioOmofono(studente: string, attesa: string): boolean {
@@ -209,6 +243,24 @@ function valutaCoppiaParole(
     sCombo === aCombo
   ) {
     return { valida: true, motivo: 'combinazione_minore' };
+  }
+
+  // Tolleranza lieve Damerau-Levenshtein (anche combinata con omofoni/doppie)
+  if (
+    aNorm.length >= 5 &&
+    !isSoloNumerica(sNorm) &&
+    !isSoloNumerica(aNorm)
+  ) {
+    const sOmof = normalizzaOmofoni(sNorm);
+    const aOmof = normalizzaOmofoni(aNorm);
+    const dist = Math.min(
+      distanzaDamerauLevenshtein(sNorm, aNorm),
+      distanzaDamerauLevenshtein(sOmof, aOmof)
+    );
+    const soglia = aNorm.length >= 9 ? 2 : 1;
+    if (dist <= soglia) {
+      return { valida: true, motivo: 'combinazione_minore' };
+    }
   }
 
   return { valida: false };

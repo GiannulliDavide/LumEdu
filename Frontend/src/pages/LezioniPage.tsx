@@ -5,6 +5,7 @@ import { ottieniIstitutoPerId } from '../services/istitutiService';
 import { useDidattica } from '../context/DidatticaContext';
 import type { TipoNotifica } from '../context/DidatticaContext';
 import { TtsTextReader } from '../components/dsa-tools/TtsTextReader';
+import { QuickConceptMap } from '../components/dsa-tools/QuickConceptMap';
 import type {
   GruppoClasse,
   LivelloVisibilitaMateriale,
@@ -2542,6 +2543,9 @@ export function LezioniPage({
   const preferisceSemplificato = Boolean(
     strumentiStudente?.modalitaTestoSemplificato
   );
+  const mostraMappaConcettuale = Boolean(
+    strumentiStudente?.mappaConcettualeRapida
+  );
 
   // Restituisce ESCLUSIVAMENTE le lezioni caricate dal docente di questa materia
   // e quelle prese dall'archivio pubblico e consigliate dal docente della materia.
@@ -2778,27 +2782,35 @@ export function LezioniPage({
                 />
 
                 {mat.paroleChiave.length > 0 && (
-                  <div
-                    style={{
-                      display: 'grid',
-                      gap: '8px',
-                      padding: '12px 14px',
-                      borderRadius: 'var(--radius-lg)',
-                      backgroundColor: 'var(--bg-primary)',
-                      border: '1px solid var(--border-color)',
-                    }}
-                  >
-                    <span className="dsa-label" style={{ fontSize: '0.86rem' }}>
-                      Concetti chiave da ricordare:
-                    </span>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                      {mat.paroleChiave.map((parola) => (
-                        <span key={parola} className="keyword-pill">
-                          {parola}
-                        </span>
-                      ))}
+                  mostraMappaConcettuale ? (
+                    <QuickConceptMap
+                      titolo={mat.titolo}
+                      descrizione="Mappa rapida attivata dalle impostazioni DSA sui concetti chiave:"
+                      nodi={mat.paroleChiave.map((parola) => ({ etichetta: parola }))}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gap: '8px',
+                        padding: '12px 14px',
+                        borderRadius: 'var(--radius-lg)',
+                        backgroundColor: 'var(--bg-primary)',
+                        border: '1px solid var(--border-color)',
+                      }}
+                    >
+                      <span className="dsa-label" style={{ fontSize: '0.86rem' }}>
+                        Concetti chiave da ricordare:
+                      </span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {mat.paroleChiave.map((parola) => (
+                          <span key={parola} className="keyword-pill">
+                            {parola}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                  )
                 )}
 
                 <div

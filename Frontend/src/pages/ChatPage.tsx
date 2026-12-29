@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { didatticaApi } from '../services/didatticaApi';
 import { ottieniIstitutoPerId } from '../services/istitutiService';
 import { generaMateriaId, useDidattica } from '../context/DidatticaContext';
 import {
@@ -16,6 +17,7 @@ export interface ChatPageProps {
   gruppoStudenteAttivo?: string;
   classeDocenteAttiva?: string;
   studenteChatIniziale?: string;
+  onGruppoEliminato?: () => void;
 }
 
 function normalizzaNome(valore: string): string {
@@ -39,6 +41,7 @@ export function ChatPage({
   gruppoStudenteAttivo,
   classeDocenteAttiva,
   studenteChatIniziale,
+  onGruppoEliminato,
 }: ChatPageProps = {}) {
   const { utente, ruolo, nomeUtente, istitutoAttivo, classeAttiva, materieAttive, figlioAttivo } =
     useAuth();
@@ -50,6 +53,7 @@ export function ChatPage({
     inviaMessaggioFiltrato,
     aggiungiPartecipanteEmailAClasse,
     rimuoviStudenteDaClasse,
+    eliminaGruppoClasse,
     inviaNotifica,
   } = useDidattica();
 
@@ -64,6 +68,10 @@ export function ChatPage({
   const [errorePartecipante, setErrorePartecipante] = useState('');
   const [studenteInConfermaRimozione, setStudenteInConfermaRimozione] = useState<string | null>(null);
   const [feedbackRimozione, setFeedbackRimozione] = useState('');
+  const [confermaEliminaGruppo, setConfermaEliminaGruppo] = useState(false);
+  const [studentiInsegnati, setStudentiInsegnati] = useState<
+    Array<{ id: number; nome: string; email: string; classe: string }>
+  >([]);
   const [testoMessaggio, setTestoMessaggio] = useState<string>('');
   const [confermaInvio, setConfermaInvio] = useState<string>('');
   const chatLogRef = useRef<HTMLDivElement>(null);
@@ -290,6 +298,37 @@ export function ChatPage({
     if (!el) return;
     el.scrollTop = el.scrollHeight;
   }, [stanzaIdAttiva, canaleEffettivo, interlocutoreId, messaggiVisualizzati.length]);
+
+  useEffect(() => {
+    if (ruolo !== 'docente') {
+      setStudentiInsegnati([]);
+      return;
+    }
+    let annullato = false;
+    didatticaApi
+      .elencoStudentiMateria({
+        materia: materiaCorrente,
+        solo_miei_studenti: true,
+      })
+      .then((lista) => {
+        if (!annullato) {
+          setStudentiInsegnati(
+            lista.map((s) => ({
+              id: s.id,
+              nome: s.nome,
+              email: s.email,
+              classe: s.classe,
+            }))
+          );
+        }
+      })
+      .catch(() => {
+        if (!annullato) setStudentiInsegnati([]);
+      });
+    return () => {
+      annullato = true;
+    };
+  }, [ruolo, materiaCorrente, istitutoCorrenteId]);
 
   const gestisciInvioMessaggio = (evento: FormEvent) => {
     evento.preventDefault();
@@ -864,9 +903,20 @@ export function ChatPage({
     e.preventDefault();
     setErrorePartecipante('');
     if (!gruppoAttivoCorrente) return;
+    const emailPulita = emailNuovoPartecipante.trim().toLowerCase();
+    const stuAbilitato = studentiInsegnati.find(
+      (s) => s.email.trim().toLowerCase() === emailPulita
+    );
+    if (!stuAbilitato) {
+      setErrorePartecipante(
+        `Puoi aggiungere al gruppo solo gli studenti a cui insegni ${materiaCorrente}.`
+      );
+      return;
+    }
     const res = aggiungiPartecipanteEmailAClasse({
       gruppoId: gruppoAttivoCorrente.id,
-      email: emailNuovoPartecipante,
+      email: stuAbilitato.email,
+      nome: stuAbilitato.nome,
       docenteId: utenteId,
       docenteNome: nomeUtente,
     });
@@ -934,6 +984,9 @@ export function ChatPage({
             style={{
               flex: '1 1 290px',
               minWidth: 0,
+              maxWidth: '100%',
+              boxSizing: 'border-box',
+              overflow: 'hidden',
               padding: '16px',
               display: 'grid',
               gap: '12px',
@@ -1166,46 +1219,121 @@ export function ChatPage({
                   })
                 )}
 
-                {gruppoAttivoCorrente && (
-                  <form
-                    onSubmit={gestisciAggiungiAlunnoViaEmail}
-                    style={{
-                      display: 'grid',
-                      gap: '6px',
-                      marginTop: '8px',
-                      paddingTop: '10px',
-                      borderTop: '1px solid var(--border-color)',
-                    }}
-                  >
-                    <label
-                      htmlFor="chat-aggiungi-email"
-                      className="card-meta"
-                      style={{ fontWeight: 700 }}
-                    >
-                      Aggiungi alunno (e-mail istituzionale)
-                    </label>
-                    <input
-                      id="chat-aggiungi-email"
-                      type="email"
-                      className="form-input"
-                      style={{ minHeight: '38px', fontSize: '0.84rem' }}
-                      placeholder="nome.cognome@salvemini.edu.it"
-                      value={emailNuovoPartecipante}
-                      onChange={(e) => {
-                        setEmailNuovoPartecipante(e.target.value);
-                        if (errorePartecipante) setErrorePartecipante('');
+                {gruppoAttivoCorrente && (() => {
+                  const emailGiaNelGruppo = new Set(
+                    (gruppoAttivoCorrente.partecipanti ?? []).map((p) =>
+                      p.email.trim().toLowerCase()
+                    )
+                  );
+                  const nomiGiaNelGruppo = new Set(
+                    gruppoAttivoCorrente.studentiAbilitati.map((n) => normalizzaNome(n))
+                  );
+                  const candidatiDisponibili = studentiInsegnati.filter(
+                    (s) =>
+                      !emailGiaNelGruppo.has(s.email.trim().toLowerCase()) &&
+                      !nomiGiaNelGruppo.has(normalizzaNome(s.nome))
+                  );
+                  return (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gap: '10px',
+                        marginTop: '8px',
+                        paddingTop: '10px',
+                        borderTop: '1px solid var(--border-color)',
                       }}
-                    />
-                    <button type="submit" className="btn btn-sm btn-outline">
-                      + Aggiungi alla classe
-                    </button>
-                    {errorePartecipante && (
-                      <span style={{ fontSize: '0.8rem', color: 'var(--accent-danger-text)' }}>
-                        {errorePartecipante}
-                      </span>
-                    )}
-                  </form>
-                )}
+                    >
+                      <form
+                        onSubmit={gestisciAggiungiAlunnoViaEmail}
+                        style={{ display: 'grid', gap: '6px' }}
+                      >
+                        <label
+                          htmlFor="chat-aggiungi-email"
+                          className="card-meta"
+                          style={{ fontWeight: 700 }}
+                        >
+                          Aggiungi un tuo studente ({materiaCorrente})
+                        </label>
+                        {candidatiDisponibili.length > 0 ? (
+                          <select
+                            id="chat-aggiungi-email"
+                            className="form-select"
+                            style={{ minHeight: '38px', fontSize: '0.84rem' }}
+                            value={emailNuovoPartecipante}
+                            onChange={(e) => {
+                              setEmailNuovoPartecipante(e.target.value);
+                              if (errorePartecipante) setErrorePartecipante('');
+                            }}
+                          >
+                            <option value="">Seleziona uno studente...</option>
+                            {candidatiDisponibili.map((s) => (
+                              <option key={s.id} value={s.email}>
+                                {s.nome} ({s.classe || 'Classe'}) — {s.email}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="card-meta" style={{ fontSize: '0.8rem' }}>
+                            Tutti gli studenti a cui insegni {materiaCorrente} sono già nel gruppo.
+                          </span>
+                        )}
+                        <button
+                          type="submit"
+                          className="btn btn-sm btn-outline"
+                          disabled={candidatiDisponibili.length === 0 || !emailNuovoPartecipante}
+                        >
+                          + Aggiungi al gruppo
+                        </button>
+                        {errorePartecipante && (
+                          <span style={{ fontSize: '0.8rem', color: 'var(--accent-danger-text)' }}>
+                            {errorePartecipante}
+                          </span>
+                        )}
+                      </form>
+
+                      <div
+                        style={{
+                          display: 'grid',
+                          gap: '6px',
+                          paddingTop: '8px',
+                          borderTop: '1px solid var(--border-color)',
+                        }}
+                      >
+                        {confermaEliminaGruppo ? (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-danger"
+                              style={{ flex: 1 }}
+                              onClick={() => {
+                                eliminaGruppoClasse(gruppoAttivoCorrente.id);
+                                setConfermaEliminaGruppo(false);
+                                onGruppoEliminato?.();
+                              }}
+                            >
+                              Conferma elimina gruppo
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline"
+                              onClick={() => setConfermaEliminaGruppo(false)}
+                            >
+                              Annulla
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            onClick={() => setConfermaEliminaGruppo(true)}
+                          >
+                            Elimina intero gruppo {gruppoAttivoCorrente.nome}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
           </aside>

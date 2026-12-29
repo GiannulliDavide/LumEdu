@@ -306,6 +306,36 @@ def _costruisci_materiale_out(
     )
 
 
+def _docente_insegna_allo_studente(
+    db: Session,
+    docente_id: int,
+    istituto_id: int | None,
+    studente_id: int,
+    materia_id: int | None = None,
+) -> bool:
+    """Verifica che lo studente appartenga a una classe attiva in cui il docente insegna (opz. nella stessa materia)."""
+    q = (
+        db.query(models.DocenteClasse.id)
+        .join(models.Classe, models.Classe.id == models.DocenteClasse.id_classe)
+        .join(
+            models.StudenteClasse,
+            models.StudenteClasse.id_classe == models.Classe.id,
+        )
+        .filter(
+            models.DocenteClasse.id_docente == docente_id,
+            models.DocenteClasse.attivo.is_(True),
+            models.Classe.attivo.is_(True),
+            models.StudenteClasse.id_studente == studente_id,
+            models.StudenteClasse.attivo.is_(True),
+        )
+    )
+    if istituto_id is not None:
+        q = q.filter(models.Classe.id_istituto == istituto_id)
+    if materia_id is not None:
+        q = q.filter(models.DocenteClasse.id_materia == materia_id)
+    return q.first() is not None
+
+
 def _studente_per_famiglia(
     db: Session,
     id_famiglia: int,
@@ -450,8 +480,22 @@ def crea_gruppo(
             .filter_by(id=stu_id, id_istituto=contesto.istituto_attivo_id)
             .first()
         )
-        if stu is not None:
-            db.add(models.GruppoStudente(id_gruppo=gruppo.id, id_studente=stu.id))
+        if stu is None:
+            continue
+        if not _docente_insegna_allo_studente(
+            db,
+            docente_id=docente.id,
+            istituto_id=contesto.istituto_attivo_id,
+            studente_id=stu.id,
+            materia_id=materia.id,
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Puoi inserire nel gruppo solo gli studenti a cui insegni {materia.nome}."
+                ),
+            )
+        db.add(models.GruppoStudente(id_gruppo=gruppo.id, id_studente=stu.id))
 
     db.commit()
     db.refresh(gruppo)
@@ -493,6 +537,22 @@ def iscrivi_studente_gruppo(
 
     if studente is None:
         raise HTTPException(status_code=404, detail="Studente non trovato nel database.")
+
+    if not _docente_insegna_allo_studente(
+        db,
+        docente_id=docente.id,
+        istituto_id=contesto.istituto_attivo_id,
+        studente_id=studente.id,
+        materia_id=gruppo.id_materia,
+    ):
+        materia_row = db.query(models.Materia).filter_by(id=gruppo.id_materia).first()
+        mat_label = f" {materia_row.nome}" if materia_row else ""
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Puoi aggiungere a questo gruppo solo gli studenti a cui insegni{mat_label}."
+            ),
+        )
 
     esiste = (
         db.query(models.GruppoStudente)

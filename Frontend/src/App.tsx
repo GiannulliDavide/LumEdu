@@ -447,6 +447,12 @@ function AreaAutenticata() {
             materiaAttiva={navigazioneDocente.materia}
             classeDocenteAttiva={navigazioneDocente.classeId}
             studenteChatIniziale={navigazioneDocente.studenteChatNome}
+            onGruppoEliminato={() =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'crea_classe',
+              })
+            }
           />
         );
       }

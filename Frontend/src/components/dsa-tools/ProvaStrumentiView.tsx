@@ -5,6 +5,7 @@ import { valutaRispostaTestuale } from '../../utils/ortografia';
 import { TtsTextReader } from './TtsTextReader';
 import { VisualMathSupport } from './VisualMathSupport';
 import { SupportCalculator } from './SupportCalculator';
+import { QuickConceptMap } from './QuickConceptMap';
 import { VoiceDictationButton } from './VoiceDictationButton';
 import type { TemaDsa } from '../../types/models';
 
@@ -16,6 +17,108 @@ const OPZIONI_TEMA: Array<{ id: TemaDsa; etichetta: string; bg: string; accent: 
 
 const TESTO_ESEMPIO =
   'La fotosintesi clorofilliana è il processo naturale con cui le piante trasformano acqua, anidride carbonica e luce solare in ossigeno e zuccheri. Questo processo è fondamentale per la vita sulla Terra.';
+
+const ESEMPI_TESTO_SEMPLIFICATO = [
+  {
+    id: 'fotosintesi',
+    titolo: 'Fotosintesi clorofilliana (Scienze)',
+    originale:
+      'La fotosintesi clorofilliana è il complesso processo biochimico mediante il quale le piante verdi, utilizzando la luce solare catturata dalla clorofilla, trasformano acqua e anidride carbonica in glucosio e ossigeno, risultando indispensabile per il mantenimento della vita sulla Terra.',
+    semplificato:
+      '• Le piante fanno la fotosintesi usando la luce del sole.\n• La clorofilla cattura la luce nelle foglie.\n• Con acqua e anidride carbonica le piante creano zuccheri (cibo).\n• Alla fine liberano ossigeno, molto importante per respirare.',
+    nodiMappa: [
+      { etichetta: 'Luce solare', dettaglio: 'Energia catturata dalla clorofilla nelle foglie' },
+      { etichetta: 'Acqua e CO₂', dettaglio: 'Assorbite da radici e foglie' },
+      { etichetta: 'Glucosio', dettaglio: 'Zucchero che nutre la pianta' },
+      { etichetta: 'Ossigeno', dettaglio: 'Liberato nell’aria per gli esseri viventi' },
+    ],
+  },
+  {
+    id: 'equazioni',
+    titolo: 'Equazioni di primo grado (Matematica)',
+    originale:
+      'Un’equazione di primo grado in un’incognita è un’uguaglianza tra due espressioni algebriche che risulta verificata esclusivamente per un determinato valore numerico della variabile x, individuabile applicando opportunamente i principi di equivalenza.',
+    semplificato:
+      '• Un’equazione è un’uguaglianza con una lettera da trovare (la x).\n• La x compare senza esponenti maggiori di 1.\n• Per trovare la x sposta i numeri da un lato e cambia il segno.\n• Alla fine controlla il risultato sostituendo la x nel testo.',
+    nodiMappa: [
+      { etichetta: 'Incognita x', dettaglio: 'Il valore numerico che vogliamo scoprire' },
+      { etichetta: 'Uguaglianza (=)', dettaglio: 'I due lati devono avere lo stesso valore' },
+      { etichetta: 'Principio di trasporto', dettaglio: 'Spostando un termine cambia segno (+ ↔ −)' },
+      { etichetta: 'Verifica finale', dettaglio: 'Sostituisci la x per controllare' },
+    ],
+  },
+  {
+    id: 'roma',
+    titolo: 'Antica Roma (Storia)',
+    originale:
+      'La civiltà romana attraversò tre distinte fasi istituzionali — Monarchia, Repubblica e Impero — consolidando progressivamente la propria egemonia sul bacino del Mediterraneo mediante l’organizzazione delle legioni, una vasta rete stradale e un articolato sistema giuridico.',
+    semplificato:
+      '• Roma ebbe tre fasi: Monarchia, Repubblica e Impero.\n• Controllò tutto il Mar Mediterraneo con l’esercito (le legioni).\n• Costruì strade e acquedotti per collegare le città.\n• Creò leggi scritte molto importanti per la storia.',
+    nodiMappa: [
+      { etichetta: 'Tre fasi storiche', dettaglio: 'Monarchia → Repubblica → Impero' },
+      { etichetta: 'Legioni', dettaglio: 'Esercito organizzato per difendere e conquistare' },
+      { etichetta: 'Strade romane', dettaglio: 'Collegavano velocemente tutto il territorio' },
+      { etichetta: 'Diritto romano', dettaglio: 'Base di molte leggi moderne' },
+    ],
+  },
+];
+
+const PAROLE_ORTOGRAFIA_PROVA: Array<{
+  attesa: string;
+  materia: string;
+  esempiQuasiCorretti: string[];
+}> = [
+  {
+    attesa: 'clorofilliana',
+    materia: 'Scienze',
+    esempiQuasiCorretti: ['clorofiliana', 'clorofillaina', 'klorofilliana', 'clorofillana', 'clorofilliano'],
+  },
+  {
+    attesa: 'fotosintesi',
+    materia: 'Scienze',
+    esempiQuasiCorretti: ['fotosintessi', 'photsintesi', 'fotosintsi', 'fotositnesi', 'fotosintesy'],
+  },
+  {
+    attesa: 'equazione',
+    materia: 'Matematica',
+    esempiQuasiCorretti: ['ecuazione', 'equazzione', 'equaizone', 'equazioni', 'eqazione'],
+  },
+  {
+    attesa: 'circonferenza',
+    materia: 'Matematica',
+    esempiQuasiCorretti: ['cirkonferenza', 'circonferensa', 'circonfferenza', 'circonfrenza', 'circonferneza'],
+  },
+  {
+    attesa: 'acqua',
+    materia: 'Scienze',
+    esempiQuasiCorretti: ['aqua', 'aqqua', 'acua', 'acqa'],
+  },
+  {
+    attesa: 'biblioteca',
+    materia: 'Generale',
+    esempiQuasiCorretti: ['bibblioteca', 'bibloteca', 'biblioteka', 'bibiloteca'],
+  },
+  {
+    attesa: 'costituzione',
+    materia: 'Storia / Educazione civica',
+    esempiQuasiCorretti: ['costituzzione', 'costituzone', 'costituizone', 'costitucione'],
+  },
+  {
+    attesa: 'scienza',
+    materia: 'Scienze',
+    esempiQuasiCorretti: ['scenza', 'sienza', 'sciensa', 'sceinza'],
+  },
+  {
+    attesa: 'ossigeno',
+    materia: 'Chimica / Scienze',
+    esempiQuasiCorretti: ['osigeno', 'ossiggeno', 'ossigemo', 'ossiegno'],
+  },
+  {
+    attesa: 'rinascimento',
+    materia: 'Storia / Arte',
+    esempiQuasiCorretti: ['rinascimeto', 'rinacimento', 'rinasscimento', 'rinascimnto', 'rinasciment'],
+  },
+];
 
 export function ProvaStrumentiView() {
   const { ruolo } = useAuth();
@@ -49,9 +152,18 @@ export function ProvaStrumentiView() {
 
   const [testoPersonalizzato, setTestoPersonalizzato] = useState(TESTO_ESEMPIO);
   const [testoDettato, setTestoDettato] = useState('');
+  const [indiceParolaOrt, setIndiceParolaOrt] = useState(0);
   const [provaOrtografiaInput, setProvaOrtografiaInput] = useState('clorofiliana');
-  const [provaOrtografiaAttesa] = useState('clorofilliana');
   const [provaLinguistica, setProvaLinguistica] = useState(false);
+  const [esempioStudioId, setEsempioStudioId] = useState(ESEMPI_TESTO_SEMPLIFICATO[0].id);
+  const [usaTestoSemplificatoDemo, setUsaTestoSemplificatoDemo] = useState(true);
+  const [mostraMappaDemo, setMostraMappaDemo] = useState(true);
+
+  const voceParolaOrt = PAROLE_ORTOGRAFIA_PROVA[indiceParolaOrt] ?? PAROLE_ORTOGRAFIA_PROVA[0];
+  const provaOrtografiaAttesa = voceParolaOrt.attesa;
+  const esempioStudioAttivo =
+    ESEMPI_TESTO_SEMPLIFICATO.find((e) => e.id === esempioStudioId) ??
+    ESEMPI_TESTO_SEMPLIFICATO[0];
 
   const esitoOrtografia = valutaRispostaTestuale({
     rispostaStudente: provaOrtografiaInput,
@@ -447,11 +559,47 @@ export function ProvaStrumentiView() {
           </button>
         </div>
 
+        <div style={{ display: 'grid', gap: '8px' }}>
+          <span className="card-meta" style={{ fontWeight: 700 }}>
+            Scegli una parola di prova ({PAROLE_ORTOGRAFIA_PROVA.length} disponibili):
+          </span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            {PAROLE_ORTOGRAFIA_PROVA.map((voce, idx) => (
+              <button
+                key={voce.attesa}
+                type="button"
+                className={`btn btn-sm ${idx === indiceParolaOrt ? 'btn-primary' : 'btn-outline'}`}
+                onClick={() => {
+                  setIndiceParolaOrt(idx);
+                  setProvaOrtografiaInput(voce.esempiQuasiCorretti[0] ?? voce.attesa);
+                }}
+              >
+                {voce.attesa}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <p className="card-meta" style={{ margin: 0 }}>
-          Soluzione attesa: <strong>&laquo;{provaOrtografiaAttesa}&raquo;</strong>. Prova a
-          scrivere errori minori (es. <code>clorofiliana</code>, <code>clorofillaina</code>,{' '}
-          <code>klorofilliana</code>).
+          Soluzione attesa ({voceParolaOrt.materia}):{' '}
+          <strong>&laquo;{provaOrtografiaAttesa}&raquo;</strong>. Clicca una versione
+          quasi corretta oppure scrivine una tu:
         </p>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+          {voceParolaOrt.esempiQuasiCorretti.map((variante) => (
+            <button
+              key={variante}
+              type="button"
+              className={`btn btn-sm ${
+                provaOrtografiaInput === variante ? 'btn-audio' : 'btn-outline'
+              }`}
+              onClick={() => setProvaOrtografiaInput(variante)}
+            >
+              {variante}
+            </button>
+          ))}
+        </div>
 
         <div className="form-row-2" style={{ alignItems: 'center' }}>
           <input
@@ -489,6 +637,88 @@ export function ProvaStrumentiView() {
             <div style={{ marginTop: '4px' }}>{esitoOrtografia.avvisoNonPunitivo}</div>
           )}
         </div>
+      </section>
+
+      {/* 6. TESTO SEMPLIFICATO PREDEFINITO & MAPPA CONCETTUALE RAPIDA */}
+      <section className="card" style={{ display: 'grid', gap: '14px' }}>
+        <div style={{ display: 'grid', gap: '4px' }}>
+          <h2 style={{ margin: 0, fontSize: '1.16rem' }}>
+            6. Testo semplificato predefinito &amp; Mappa concettuale rapida
+          </h2>
+          <p className="card-meta" style={{ margin: 0 }}>
+            Prova questi esempi per vedere come cambiano le lezioni quando lo studente attiva
+            il testo semplificato o la mappa concettuale rapida.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+          {ESEMPI_TESTO_SEMPLIFICATO.map((es) => (
+            <button
+              key={es.id}
+              type="button"
+              className={`btn btn-sm ${es.id === esempioStudioId ? 'btn-primary' : 'btn-outline'}`}
+              onClick={() => setEsempioStudioId(es.id)}
+            >
+              {es.titolo}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${usaTestoSemplificatoDemo ? 'btn-primary' : 'btn-outline'}`}
+            aria-pressed={usaTestoSemplificatoDemo}
+            onClick={() => setUsaTestoSemplificatoDemo((v) => !v)}
+          >
+            Testo semplificato predefinito: {usaTestoSemplificatoDemo ? 'ATTIVO' : 'SPENTO'}
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${mostraMappaDemo ? 'btn-primary' : 'btn-outline'}`}
+            aria-pressed={mostraMappaDemo}
+            onClick={() => setMostraMappaDemo((v) => !v)}
+          >
+            Mappa concettuale rapida: {mostraMappaDemo ? 'ATTIVA' : 'SPENTA'}
+          </button>
+        </div>
+
+        <div
+          style={{
+            padding: '16px',
+            borderRadius: 'var(--radius-lg)',
+            backgroundColor: 'var(--bg-primary)',
+            border: '1px solid var(--border-color)',
+            display: 'grid',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+            <span className={usaTestoSemplificatoDemo ? 'inline-pill-ok' : 'value-pill'}>
+              {usaTestoSemplificatoDemo ? 'Versione semplificata ad alta leggibilità' : 'Testo originale completo'}
+            </span>
+          </div>
+          <p
+            style={{
+              margin: 0,
+              whiteSpace: 'pre-line',
+              lineHeight: 'var(--dsa-line-height)',
+              fontSize: 'var(--dsa-font-size)',
+            }}
+          >
+            {usaTestoSemplificatoDemo
+              ? esempioStudioAttivo.semplificato
+              : esempioStudioAttivo.originale}
+          </p>
+        </div>
+
+        {mostraMappaDemo && (
+          <QuickConceptMap
+            titolo={esempioStudioAttivo.titolo}
+            descrizione="Schema sintetico generato dai concetti chiave della lezione:"
+            nodi={esempioStudioAttivo.nodiMappa}
+          />
+        )}
       </section>
     </div>
   );

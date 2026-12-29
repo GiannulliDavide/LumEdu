@@ -9,9 +9,14 @@ from dataclasses import dataclass
 from typing import Any
 
 try:
+    from pathlib import Path
     from dotenv import load_dotenv
 
-    load_dotenv()
+    _env_backend = Path(__file__).resolve().parents[2] / ".env"
+    if _env_backend.exists():
+        load_dotenv(dotenv_path=_env_backend)
+    else:
+        load_dotenv()
 except ImportError:
     pass
 

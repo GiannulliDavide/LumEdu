@@ -149,6 +149,10 @@ def _is_inversione_adiacente(studente: str, attesa: str) -> bool:
 
 def _normalizza_omofoni(parola: str) -> str:
     t = _rimuovi_accenti(parola)
+    t = t.replace("ph", "f")
+    t = t.replace("y", "i")
+    t = t.replace("np", "mp")
+    t = t.replace("nb", "mb")
     t = t.replace("cqu", "ku")
     t = t.replace("qqu", "ku")
     t = t.replace("cq", "k")
@@ -164,6 +168,40 @@ def _normalizza_omofoni(parola: str) -> str:
     t = _REGEX_K.sub("k", t)
     t = _REGEX_C.sub("k", t)
     return t
+
+
+def _distanza_damerau_levenshtein(a: str, b: str) -> int:
+    len_a, len_b = len(a), len(b)
+    if a == b:
+        return 0
+    if len_a == 0:
+        return len_b
+    if len_b == 0:
+        return len_a
+
+    dp = [[0] * (len_b + 1) for _ in range(len_a + 1)]
+    for i in range(len_a + 1):
+        dp[i][0] = i
+    for j in range(len_b + 1):
+        dp[0][j] = j
+
+    for i in range(1, len_a + 1):
+        for j in range(1, len_b + 1):
+            costo = 0 if a[i - 1] == b[j - 1] else 1
+            val = min(
+                dp[i - 1][j] + 1,
+                dp[i][j - 1] + 1,
+                dp[i - 1][j - 1] + costo,
+            )
+            if (
+                i > 1
+                and j > 1
+                and a[i - 1] == b[j - 2]
+                and a[i - 2] == b[j - 1]
+            ):
+                val = min(val, dp[i - 2][j - 2] + 1)
+            dp[i][j] = val
+    return dp[len_a][len_b]
 
 
 def _is_scambio_omofono(studente: str, attesa: str) -> bool:
@@ -211,6 +249,22 @@ def _valuta_coppia_parole(
         and s_combo == a_combo
     ):
         return True, "combinazione_minore"
+
+    # Tolleranza lieve Damerau-Levenshtein (anche combinata con omofoni/doppie)
+    if (
+        len(a_norm) >= 5
+        and not _is_solo_numerica(s_norm)
+        and not _is_solo_numerica(a_norm)
+    ):
+        s_omof = _normalizza_omofoni(s_norm)
+        a_omof = _normalizza_omofoni(a_norm)
+        dist = min(
+            _distanza_damerau_levenshtein(s_norm, a_norm),
+            _distanza_damerau_levenshtein(s_omof, a_omof),
+        )
+        soglia = 2 if len(a_norm) >= 9 else 1
+        if dist <= soglia:
+            return True, "combinazione_minore"
 
     return False, None
 

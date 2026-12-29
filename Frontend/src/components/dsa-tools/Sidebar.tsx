@@ -44,22 +44,22 @@ const OPZIONI_TEMA = [
   {
     id: 'crema',
     etichetta: 'Crema',
-    bg: '#faf7f0',
-    accent: '#2856c8',
-    ink: '#1a201c',
+    bg: '#f2e6cf',
+    accent: '#c27a2c',
+    ink: '#3a2c1c',
   },
   {
     id: 'azzurro',
     etichetta: 'Azzurro',
-    bg: '#ecf3fb',
-    accent: '#1c4f94',
-    ink: '#142333',
+    bg: '#cce3fa',
+    accent: '#1d4ed8',
+    ink: '#102a43',
   },
   {
     id: 'grigio',
     etichetta: 'Grigio',
-    bg: '#eff1f4',
-    accent: '#365694',
+    bg: '#d7dce3',
+    accent: '#475569',
     ink: '#1a1d21',
   },
 ] as const;
@@ -2275,17 +2275,33 @@ export function Sidebar({
                   Sfondo
                 </span>
                 <div className="swatch-group" role="group" aria-label="Cambio rapido tema">
-                  {OPZIONI_TEMA.map((opzione) => (
-                    <button
-                      key={opzione.id}
-                      type="button"
-                      className={`theme-swatch-btn ${configGlobale.tema === opzione.id ? 'active' : ''}`}
-                      aria-label={`Tema globale ${opzione.etichetta}`}
-                      aria-pressed={configGlobale.tema === opzione.id}
-                      style={{ backgroundColor: opzione.bg }}
-                      onClick={() => setTema(opzione.id)}
-                    />
-                  ))}
+                  {OPZIONI_TEMA.map((opzione) => {
+                    const isAttivo = configGlobale.tema === opzione.id;
+                    return (
+                      <button
+                        key={opzione.id}
+                        type="button"
+                        className={`theme-swatch-btn ${isAttivo ? 'active' : ''}`}
+                        aria-label={`Tema globale ${opzione.etichetta}`}
+                        title={`Sfondo ${opzione.etichetta}`}
+                        aria-pressed={isAttivo}
+                        style={{
+                          background: `linear-gradient(135deg, ${opzione.bg} 0%, ${opzione.bg} 56%, ${opzione.accent} 56%, ${opzione.accent} 100%)`,
+                          borderColor: isAttivo ? opzione.ink : opzione.accent,
+                        }}
+                        onClick={() => setTema(opzione.id)}
+                      >
+                        {isAttivo && (
+                          <span
+                            aria-hidden="true"
+                            className="theme-swatch-check"
+                          >
+                            ✓
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
               </>
