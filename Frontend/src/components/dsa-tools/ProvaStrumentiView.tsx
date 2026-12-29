@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { valutaRispostaTestuale } from '../../utils/ortografia';
 import { TtsTextReader } from './TtsTextReader';
 import { VisualMathSupport } from './VisualMathSupport';
+import { SupportCalculator } from './SupportCalculator';
 import { VoiceDictationButton } from './VoiceDictationButton';
 import type { TemaDsa } from '../../types/models';
 
@@ -37,6 +38,8 @@ export function ProvaStrumentiView() {
     setBordiAltoContrasto,
     supportoNumericoAttivo,
     setSupportoNumericoAttivo,
+    calcolatriceAttiva,
+    setCalcolatriceAttiva,
     tolleranzaOrtografica,
     setTolleranzaOrtografica,
     ripristinaPredefinitiDsa,
@@ -347,6 +350,38 @@ export function ProvaStrumentiView() {
             blocchi logici.
           </div>
         )}
+
+        <div
+          style={{
+            display: 'grid',
+            gap: '10px',
+            paddingTop: '12px',
+            borderTop: '1px solid var(--border-color)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <strong>Calcolatrice di supporto accessibile</strong>
+            <button
+              type="button"
+              className={`btn btn-sm ${calcolatriceAttiva ? 'btn-primary' : 'btn-outline'}`}
+              aria-pressed={calcolatriceAttiva}
+              onClick={() => setCalcolatriceAttiva(!calcolatriceAttiva)}
+            >
+              {calcolatriceAttiva
+                ? 'Calcolatrice attiva per lo studente'
+                : 'Attiva calcolatrice'}
+            </button>
+          </div>
+          <SupportCalculator mode="inline" inizialmenteAperta={true} />
+        </div>
       </section>
 
       {/* 4. DETTATURA VOCALE (RF-15.4) */}

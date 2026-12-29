@@ -19,6 +19,7 @@ import {
 } from '../../utils/quizHelpers';
 import { TtsTextReader } from './TtsTextReader';
 import { VisualMathSupport } from './VisualMathSupport';
+import { SupportCalculator } from './SupportCalculator';
 import { VoiceDictationButton } from './VoiceDictationButton';
 
 type FaseArchivioPubblico = 'lista' | 'svolgimento' | 'riepilogo' | 'confronto';
@@ -66,6 +67,7 @@ export function ArchivioPubblicoView() {
     righelloAttivo,
     bordiAltoContrasto,
     supportoNumericoAttivo,
+    calcolatriceAttiva,
     configGlobale,
     haOverrideLocale,
     aggiornaOverrideLocale,
@@ -581,6 +583,13 @@ export function ArchivioPubblicoView() {
               ? undefined
               : nuovoValore,
         });
+      } else if (chiave === 'calcolatriceSupporto') {
+        aggiornaOverrideLocale({
+          calcolatriceAttiva:
+            nuovoValore === configGlobale.calcolatriceAttiva
+              ? undefined
+              : nuovoValore,
+        });
       } else if (chiave === 'sintesiVocaleAttiva') {
         aggiornaOverrideLocale({
           sintesiVocaleAutomatica:
@@ -797,6 +806,20 @@ export function ArchivioPubblicoView() {
                 <button
                   type="button"
                   style={stileToggleOverride(
+                    calcolatriceAttiva || strumentiEffettivi.calcolatriceSupporto
+                  )}
+                  onClick={() => toggleStrumentoLocale('calcolatriceSupporto')}
+                >
+                  <span>Calcolatrice di supporto</span>
+                  <span>
+                    {calcolatriceAttiva || strumentiEffettivi.calcolatriceSupporto
+                      ? 'ON'
+                      : 'OFF'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  style={stileToggleOverride(
                     strumentiEffettivi.tolleranzaOrtograficaAttiva
                   )}
                   onClick={() => toggleStrumentoLocale('tolleranzaOrtograficaAttiva')}
@@ -966,6 +989,19 @@ export function ArchivioPubblicoView() {
                     descrizione="Supporto visivo calcolo (linea dei numeri):"
                   />
                 )}
+
+                {mostraAiutoMate &&
+                  (calcolatriceAttiva || strumentiEffettivi.calcolatriceSupporto) && (
+                    <SupportCalculator
+                      mode="inline"
+                      inizialmenteAperta={false}
+                      onInserisciRisultato={
+                        domanda.tipo === 'numerica'
+                          ? (val) => aggiornaRispostaTesto(domanda.id, val)
+                          : undefined
+                      }
+                    />
+                  )}
 
                 {hasOpzioniMultipla && domanda.opzioni && (
                   <div className="quiz-options" role="radiogroup">

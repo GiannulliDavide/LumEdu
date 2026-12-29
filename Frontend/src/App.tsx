@@ -4,6 +4,7 @@ import { DsaProvider, useDsa } from './context/DsaContext';
 import { DidatticaProvider, useDidattica } from './context/DidatticaContext';
 import { Sidebar } from './components/dsa-tools/Sidebar';
 import { ReadingRuler } from './components/dsa-tools/ReadingRuler';
+import { SupportCalculator } from './components/dsa-tools/SupportCalculator';
 import { OnboardingDsaModal } from './components/dsa-tools/OnboardingDsaModal';
 import { Topbar } from './components/dsa-tools/Topbar';
 import type { SezioneAttiva } from './components/dsa-tools/Topbar';
@@ -52,7 +53,7 @@ function AreaAutenticata() {
     ottieniMaterieStudente,
     registraSessioneStrumentiCompensativi,
   } = useDidattica();
-  const { fermaLettura, sessioniConsecutiveDsa } = useDsa();
+  const { fermaLettura, sessioniConsecutiveDsa, calcolatriceAttiva } = useDsa();
 
   const vociMaterieStudente =
     ruolo === 'studente' && istitutoAttivo?.id && (classeAttiva ?? utente?.classe ?? utente?.id)
@@ -744,6 +745,9 @@ function AreaAutenticata() {
           navigazioneFamiglia={ruolo === 'famiglia' ? navigazioneFamiglia : undefined}
         />
         <ReadingRuler />
+        {ruolo === 'studente' && calcolatriceAttiva && (
+          <SupportCalculator mode="floating" />
+        )}
 
         <main
           key={chiaveContestoPagina}

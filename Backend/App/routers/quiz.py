@@ -779,11 +779,34 @@ def crea_quiz(
             g = db.query(models.Gruppo).filter_by(id=gid, id_docente=docente.id).first()
             if g is not None:
                 db.add(models.InvioQuiz(id_quiz=qz.id, id_gruppo=g.id))
-                if dati.is_consigliato:
-                    db.flush()
-                    db.query(models.QuizGruppoStudente).filter_by(
-                        id_quiz=qz.id, id_gruppo=g.id
-                    ).update({"is_consigliato": True})
+                db.flush()
+                # Rete di sicurezza: assicura una riga `quiz_gruppo_studente` per ogni studente del gruppo
+                membri = (
+                    db.query(models.GruppoStudente.id_studente)
+                    .filter_by(id_gruppo=g.id)
+                    .all()
+                )
+                for (m_sid,) in membri:
+                    esiste_qgs = (
+                        db.query(models.QuizGruppoStudente.id)
+                        .filter_by(id_studente=m_sid, id_gruppo=g.id, id_quiz=qz.id)
+                        .first()
+                    )
+                    if esiste_qgs is None:
+                        db.add(
+                            models.QuizGruppoStudente(
+                                id_studente=m_sid,
+                                id_gruppo=g.id,
+                                id_quiz=qz.id,
+                                punteggio_massimo=punteggio_max_tot,
+                                is_consigliato=dati.is_consigliato,
+                                stato="assegnato",
+                            )
+                        )
+                    elif dati.is_consigliato:
+                        db.query(models.QuizGruppoStudente).filter_by(id=esiste_qgs[0]).update(
+                            {"is_consigliato": True}
+                        )
         for sid in dict.fromkeys(dati.studenti_ids):
             s = db.query(models.Studente).filter_by(id=sid).first()
             if s is not None:
@@ -858,11 +881,33 @@ def invia_quiz(
         if esiste is None:
             db.add(models.InvioQuiz(id_quiz=qz.id, id_gruppo=gid))
             inviati_gruppi += 1
-        if dati.is_consigliato:
-            db.flush()
-            db.query(models.QuizGruppoStudente).filter_by(
-                id_quiz=qz.id, id_gruppo=gid
-            ).update({"is_consigliato": True})
+        db.flush()
+        # Rete di sicurezza: assicura righe individuali per tutti gli studenti del gruppo
+        membri = (
+            db.query(models.GruppoStudente.id_studente)
+            .filter_by(id_gruppo=gid)
+            .all()
+        )
+        for (m_sid,) in membri:
+            esiste_qgs = (
+                db.query(models.QuizGruppoStudente.id)
+                .filter_by(id_studente=m_sid, id_gruppo=gid, id_quiz=qz.id)
+                .first()
+            )
+            if esiste_qgs is None:
+                db.add(
+                    models.QuizGruppoStudente(
+                        id_studente=m_sid,
+                        id_gruppo=gid,
+                        id_quiz=qz.id,
+                        is_consigliato=dati.is_consigliato,
+                        stato="assegnato",
+                    )
+                )
+            elif dati.is_consigliato:
+                db.query(models.QuizGruppoStudente).filter_by(id=esiste_qgs[0]).update(
+                    {"is_consigliato": True}
+                )
 
     inviati_studenti = 0
     for sid in dict.fromkeys(dati.studenti_ids):

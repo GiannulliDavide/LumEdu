@@ -12,6 +12,7 @@ import { useDsa } from '../context/DsaContext';
 import { TtsTextReader } from '../components/dsa-tools/TtsTextReader';
 import { VoiceDictationButton } from '../components/dsa-tools/VoiceDictationButton';
 import { VisualMathSupport } from '../components/dsa-tools/VisualMathSupport';
+import { SupportCalculator } from '../components/dsa-tools/SupportCalculator';
 import type { ConfigurazioneStrumentiDsa } from '../data/quizOnboarding';
 import type { DomandaQuiz, QuizDidattico, TipoDomanda } from '../types/models';
 import {
@@ -104,6 +105,7 @@ export function QuizPage({
     righelloAttivo,
     bordiAltoContrasto,
     supportoNumericoAttivo,
+    calcolatriceAttiva,
     configGlobale,
     overrideLocale,
     haOverrideLocale,
@@ -1919,6 +1921,11 @@ export function QuizPage({
           supportoNumericoAttivo:
             nuovoValore === configGlobale.supportoNumericoAttivo ? undefined : nuovoValore,
         });
+      } else if (chiave === 'calcolatriceSupporto') {
+        aggiornaOverrideLocale({
+          calcolatriceAttiva:
+            nuovoValore === configGlobale.calcolatriceAttiva ? undefined : nuovoValore,
+        });
       } else if (chiave === 'sintesiVocaleAttiva') {
         aggiornaOverrideLocale({
           sintesiVocaleAutomatica:
@@ -2097,6 +2104,20 @@ export function QuizPage({
                 </button>
                 <button
                   type="button"
+                  style={stileToggleOverride(
+                    calcolatriceAttiva || strumentiEffettivi.calcolatriceSupporto
+                  )}
+                  onClick={() => toggleStrumentoLocale('calcolatriceSupporto')}
+                >
+                  <span>Calcolatrice di supporto</span>
+                  <span>
+                    {calcolatriceAttiva || strumentiEffettivi.calcolatriceSupporto
+                      ? 'ON'
+                      : 'OFF'}
+                  </span>
+                </button>
+                <button
+                  type="button"
                   style={stileToggleOverride(strumentiEffettivi.tolleranzaOrtograficaAttiva)}
                   onClick={() => toggleStrumentoLocale('tolleranzaOrtograficaAttiva')}
                 >
@@ -2235,6 +2256,19 @@ export function QuizPage({
                     descrizione="Supporto visivo calcolo (linea dei numeri):"
                   />
                 )}
+
+                {mostraAiutoMate &&
+                  (calcolatriceAttiva || strumentiEffettivi.calcolatriceSupporto) && (
+                    <SupportCalculator
+                      mode="inline"
+                      inizialmenteAperta={false}
+                      onInserisciRisultato={
+                        domanda.tipo === 'numerica'
+                          ? (val) => aggiornaRispostaTesto(domanda.id, val)
+                          : undefined
+                      }
+                    />
+                  )}
 
                 {domanda.tipo === 'chiusa' &&
                   domanda.opzioni &&

@@ -49,6 +49,7 @@ export function ChatPage({
     ottieniMessaggiFiltrati,
     inviaMessaggioFiltrato,
     aggiungiPartecipanteEmailAClasse,
+    rimuoviStudenteDaClasse,
     inviaNotifica,
   } = useDidattica();
 
@@ -61,6 +62,8 @@ export function ChatPage({
   );
   const [emailNuovoPartecipante, setEmailNuovoPartecipante] = useState('');
   const [errorePartecipante, setErrorePartecipante] = useState('');
+  const [studenteInConfermaRimozione, setStudenteInConfermaRimozione] = useState<string | null>(null);
+  const [feedbackRimozione, setFeedbackRimozione] = useState('');
   const [testoMessaggio, setTestoMessaggio] = useState<string>('');
   const [confermaInvio, setConfermaInvio] = useState<string>('');
   const chatLogRef = useRef<HTMLDivElement>(null);
@@ -1029,6 +1032,16 @@ export function ChatPage({
                   Alunni della classe (clicca per chat privata)
                 </strong>
 
+                {feedbackRimozione && (
+                  <div
+                    role="status"
+                    className="quiz-feedback correct"
+                    style={{ marginTop: 0, padding: '8px 10px', fontSize: '0.84rem' }}
+                  >
+                    {feedbackRimozione}
+                  </div>
+                )}
+
                 {studentiClasseDsa.length === 0 ? (
                   <span className="card-meta">
                     Nessun alunno iscritto in questa classe. Aggiungilo qui sotto tramite
@@ -1041,35 +1054,114 @@ export function ChatPage({
                     const emailStu = gruppoAttivoCorrente?.partecipanti?.find(
                       (p) => normalizzaNome(p.nome) === normalizzaNome(stud)
                     )?.email;
+                    const inConferma = studenteInConfermaRimozione === stud;
                     return (
-                      <button
+                      <div
                         key={stud}
-                        type="button"
-                        className={`btn btn-sm ${attivo ? 'btn-primary' : 'btn-outline'}`}
-                        onClick={() => {
-                          setStudentePrivatoSelezionato(stud);
-                          setTipoCanale('privato');
-                          setConfermaInvio('');
-                        }}
                         style={{
-                          justifyContent: 'flex-start',
-                          textAlign: 'left',
-                          height: 'auto',
-                          padding: '8px 12px',
+                          display: 'grid',
+                          gap: '6px',
                         }}
                       >
-                        <span className="avatar-circle sm" aria-hidden="true">
-                          {ottieniIniziali(stud)}
-                        </span>
-                        <span style={{ display: 'grid', gap: '1px' }}>
-                          <span>{stud}</span>
-                          {emailStu && (
-                            <span style={{ fontSize: '0.72rem', opacity: 0.85 }}>
-                              {emailStu}
+                        <div style={{ display: 'flex', gap: '6px', alignItems: 'stretch' }}>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${attivo ? 'btn-primary' : 'btn-outline'}`}
+                            onClick={() => {
+                              setStudentePrivatoSelezionato(stud);
+                              setTipoCanale('privato');
+                              setConfermaInvio('');
+                            }}
+                            style={{
+                              flex: 1,
+                              justifyContent: 'flex-start',
+                              textAlign: 'left',
+                              height: 'auto',
+                              padding: '8px 12px',
+                              minWidth: 0,
+                            }}
+                          >
+                            <span className="avatar-circle sm" aria-hidden="true">
+                              {ottieniIniziali(stud)}
                             </span>
+                            <span style={{ display: 'grid', gap: '1px', minWidth: 0 }}>
+                              <span style={{ overflowWrap: 'anywhere' }}>{stud}</span>
+                              {emailStu && (
+                                <span style={{ fontSize: '0.72rem', opacity: 0.85, overflowWrap: 'anywhere' }}>
+                                  {emailStu}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+
+                          {gruppoAttivoCorrente && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline"
+                              aria-label={`Rimuovi ${stud} dal gruppo`}
+                              title={`Rimuovi ${stud} dal gruppo`}
+                              onClick={() => {
+                                setFeedbackRimozione('');
+                                setStudenteInConfermaRimozione(inConferma ? null : stud);
+                              }}
+                              style={{
+                                minWidth: '44px',
+                                padding: '0 10px',
+                                flexShrink: 0,
+                              }}
+                            >
+                              ×
+                            </button>
                           )}
-                        </span>
-                      </button>
+                        </div>
+
+                        {inConferma && gruppoAttivoCorrente && (
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '6px',
+                              padding: '8px 10px',
+                              borderRadius: 'var(--radius-md)',
+                              backgroundColor: 'var(--accent-warning-soft)',
+                              border: '1px solid var(--accent-warning-border)',
+                              fontSize: '0.82rem',
+                            }}
+                          >
+                            <span>Rimuovere <strong>{stud}</strong>?</span>
+                            <div style={{ display: 'flex', gap: '6px' }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-danger"
+                                style={{ minHeight: '34px', padding: '4px 10px' }}
+                                onClick={() => {
+                                  rimuoviStudenteDaClasse(gruppoAttivoCorrente.id, stud);
+                                  if (studentePrivatoSelezionato === stud) {
+                                    setStudentePrivatoSelezionato('');
+                                    setTipoCanale('classe');
+                                  }
+                                  setStudenteInConfermaRimozione(null);
+                                  setFeedbackRimozione(
+                                    `${stud} rimosso dal gruppo ${gruppoAttivoCorrente.nome}.`
+                                  );
+                                }}
+                              >
+                                Conferma
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline"
+                                style={{ minHeight: '34px', padding: '4px 10px' }}
+                                onClick={() => setStudenteInConfermaRimozione(null)}
+                              >
+                                Annulla
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     );
                   })
                 )}

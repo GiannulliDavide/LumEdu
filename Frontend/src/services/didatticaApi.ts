@@ -684,4 +684,54 @@ export const didatticaApi = {
   }> {
     return apiRequest('/ai/semplifica-testo', { method: 'POST', body: { testo } });
   },
+
+  generaAvvisoFamigliaAI(payload: {
+    studente_nome: string;
+    materia: string;
+    classe_nome: string;
+    errori_consecutivi?: number;
+    argomento_errore?: string;
+    xp_materia?: number;
+    quiz_completati?: number;
+    variante_seed?: number;
+    testo_precedente?: string;
+  }): Promise<{
+    titolo: string;
+    messaggio: string;
+    modalita_ai: string;
+    variante_id: number;
+    tempo_elaborazione_ms: number;
+  }> {
+    return apiRequest('/ai/genera-avviso-famiglia', { method: 'POST', body: payload });
+  },
+
+  generaQuizAI(payload: {
+    materia_id: string | number;
+    titolo?: string;
+    prompt?: string;
+    contenuto?: string;
+    materiale_id?: number;
+    num_domande: number;
+    variante_seed?: number;
+  }): Promise<{
+    materia_id: number;
+    materiale_id: number | null;
+    num_parole: number;
+    modalita_ai: string;
+    tempo_elaborazione_ms: number;
+    bozze_domande: Array<{
+      tipo: 'chiusa' | 'aperta' | 'numerica';
+      sottotipo_chiusa?: 'scelta_multipla' | 'risposta_breve' | null;
+      testo: string;
+      opzioni?: string[] | null;
+      indice_corretto?: number | null;
+      risposta_attesa?: string | null;
+      valore_numerico?: number | null;
+      punti_max: number;
+      spiegazione?: string | null;
+      tolleranza_ortografica: boolean;
+    }>;
+  }> {
+    return apiRequest('/ai/genera-quiz', { method: 'POST', body: payload });
+  },
 };

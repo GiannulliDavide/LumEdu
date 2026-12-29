@@ -28,6 +28,7 @@ export interface ImpostazioniDsaVisive {
   righelloAttivo: boolean;
   bordiAltoContrasto: boolean;
   supportoNumericoAttivo: boolean;
+  calcolatriceAttiva?: boolean;
   tolleranzaOrtografica: boolean;
   sintesiVocaleAutomatica: boolean;
   dettaturaAttiva?: boolean;
@@ -70,6 +71,7 @@ export interface PreferenzeInizialiDsa {
 
 interface ConfigDsaSalvata extends ImpostazioniDsaVisive {
   tipoFont: TipoFontDsa;
+  calcolatriceAttiva: boolean;
   dettaturaAttiva: boolean;
   sessioniConsecutiveDsa: number;
   ultimaDataSessione: string | null;
@@ -97,6 +99,8 @@ interface DsaContextType {
   setBordiAltoContrasto: (v: boolean) => void;
   supportoNumericoAttivo: boolean;
   setSupportoNumericoAttivo: (v: boolean) => void;
+  calcolatriceAttiva: boolean;
+  setCalcolatriceAttiva: (v: boolean) => void;
   tolleranzaOrtografica: boolean;
   setTolleranzaOrtografica: (v: boolean) => void;
   sintesiVocaleAutomatica: boolean;
@@ -139,6 +143,7 @@ const CONFIG_DEFAULT: ConfigDsaSalvata = {
   righelloAttivo: false,
   bordiAltoContrasto: false,
   supportoNumericoAttivo: true,
+  calcolatriceAttiva: false,
   tolleranzaOrtografica: true,
   sintesiVocaleAutomatica: false,
   dettaturaAttiva: false,
@@ -207,6 +212,9 @@ function pulisciOverride(
   }
   if (typeof override.supportoNumericoAttivo === 'boolean') {
     pulito.supportoNumericoAttivo = override.supportoNumericoAttivo;
+  }
+  if (typeof override.calcolatriceAttiva === 'boolean') {
+    pulito.calcolatriceAttiva = override.calcolatriceAttiva;
   }
   if (typeof override.tolleranzaOrtografica === 'boolean') {
     pulito.tolleranzaOrtografica = override.tolleranzaOrtografica;
@@ -292,6 +300,8 @@ function applicaOverrideSuConfig(
     bordiAltoContrasto: override.bordiAltoContrasto ?? base.bordiAltoContrasto,
     supportoNumericoAttivo:
       override.supportoNumericoAttivo ?? base.supportoNumericoAttivo,
+    calcolatriceAttiva:
+      override.calcolatriceAttiva ?? base.calcolatriceAttiva,
     tolleranzaOrtografica:
       override.tolleranzaOrtografica ?? base.tolleranzaOrtografica,
     sintesiVocaleAutomatica:
@@ -366,6 +376,10 @@ function caricaConfigIniziale(
         typeof parsed.supportoNumericoAttivo === 'boolean'
           ? parsed.supportoNumericoAttivo
           : baseDefault.supportoNumericoAttivo,
+      calcolatriceAttiva:
+        typeof parsed.calcolatriceAttiva === 'boolean'
+          ? parsed.calcolatriceAttiva
+          : baseDefault.calcolatriceAttiva,
       tolleranzaOrtografica:
         typeof parsed.tolleranzaOrtografica === 'boolean'
           ? parsed.tolleranzaOrtografica
@@ -502,6 +516,7 @@ export function DsaProvider({ children }: { children: ReactNode }) {
       righelloAttivo: config.righelloAttivo,
       bordiAltoContrasto: config.bordiAltoContrasto,
       supportoNumericoAttivo: config.supportoNumericoAttivo,
+      calcolatriceAttiva: config.calcolatriceAttiva,
       tolleranzaOrtografica: config.tolleranzaOrtografica,
       sintesiVocaleAutomatica: config.sintesiVocaleAutomatica,
       dettaturaAttiva: config.dettaturaAttiva,
@@ -516,6 +531,7 @@ export function DsaProvider({ children }: { children: ReactNode }) {
       config.righelloAttivo,
       config.bordiAltoContrasto,
       config.supportoNumericoAttivo,
+      config.calcolatriceAttiva,
       config.tolleranzaOrtografica,
       config.sintesiVocaleAutomatica,
       config.dettaturaAttiva,
@@ -668,6 +684,10 @@ export function DsaProvider({ children }: { children: ReactNode }) {
     setConfig((prev) => ({ ...prev, supportoNumericoAttivo }));
   };
 
+  const setCalcolatriceAttiva = (calcolatriceAttiva: boolean) => {
+    setConfig((prev) => ({ ...prev, calcolatriceAttiva }));
+  };
+
   const setTolleranzaOrtografica = (tolleranzaOrtografica: boolean) => {
     setConfig((prev) => ({ ...prev, tolleranzaOrtografica }));
   };
@@ -772,6 +792,7 @@ export function DsaProvider({ children }: { children: ReactNode }) {
       righelloAttivo: CONFIG_DEFAULT.righelloAttivo,
       bordiAltoContrasto: CONFIG_DEFAULT.bordiAltoContrasto,
       supportoNumericoAttivo: CONFIG_DEFAULT.supportoNumericoAttivo,
+      calcolatriceAttiva: CONFIG_DEFAULT.calcolatriceAttiva,
       tolleranzaOrtografica: CONFIG_DEFAULT.tolleranzaOrtografica,
       sintesiVocaleAutomatica: CONFIG_DEFAULT.sintesiVocaleAutomatica,
       dettaturaAttiva: CONFIG_DEFAULT.dettaturaAttiva,
@@ -953,6 +974,8 @@ export function DsaProvider({ children }: { children: ReactNode }) {
         setBordiAltoContrasto,
         supportoNumericoAttivo: configEffettiva.supportoNumericoAttivo,
         setSupportoNumericoAttivo,
+        calcolatriceAttiva: configEffettiva.calcolatriceAttiva,
+        setCalcolatriceAttiva,
         tolleranzaOrtografica: configEffettiva.tolleranzaOrtografica,
         setTolleranzaOrtografica,
         sintesiVocaleAutomatica: configEffettiva.sintesiVocaleAutomatica,

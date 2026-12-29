@@ -7,7 +7,9 @@ from .. import models
 from ..database import get_db
 from ..services.ai_service import (
     MAX_PAROLE_AI,
+    genera_avviso_famiglia_ai,
     genera_bozze_quiz,
+    genera_quiz_da_prompt_e_materiale,
     semplifica_testo,
     spiega_risposta_ai,
 )
@@ -35,6 +37,8 @@ class GeneraQuizAIRequest(BaseModel):
     materia_id: str | int | None = None
     titolo: str | None = Field(default=None, max_length=200)
     contenuto: str | None = None
+    prompt: str | None = None
+    variante_seed: int = Field(default=0, ge=0)
     num_domande: int = Field(default=3, ge=1, le=10)
 
 
@@ -205,12 +209,20 @@ def genera_quiz_assistito(
     titolo = (
         dati.titolo.strip()
         if dati.titolo and dati.titolo.strip()
-        else (disp.titolo if disp else "Materiale didattico")
+        else (
+            dati.prompt.strip()[:120]
+            if dati.prompt and dati.prompt.strip()
+            else (disp.titolo if disp else "Materiale didattico")
+        )
     )
     contenuto = (
         dati.contenuto.strip()
         if dati.contenuto and dati.contenuto.strip()
-        else (disp.contenuto if disp else "")
+        else (
+            dati.prompt.strip()
+            if dati.prompt and dati.prompt.strip()
+            else (disp.contenuto if disp else "")
+        )
     )
 
     if materia is None:
@@ -218,16 +230,17 @@ def genera_quiz_assistito(
     if not contenuto:
         raise HTTPException(
             status_code=400,
-            detail="Indica materiale_id oppure un contenuto testuale da elaborare.",
+            detail="Indica materiale_id oppure un contenuto testuale/prompt da elaborare.",
         )
 
     _valida_limite_parole(contenuto)
 
-    ris = genera_bozze_quiz(
+    ris = genera_quiz_da_prompt_e_materiale(
         titolo=titolo,
         contenuto=contenuto,
         is_materia_linguistica=bool(materia.is_linguistica),
         num_domande=dati.num_domande,
+        variante_seed=dati.variante_seed,
     )
 
     return GeneraQuizAIResponse(
@@ -323,5 +336,52 @@ def spiega_risposta_endpoint(
     return SpiegaRispostaResponse(
         spiegazione_ai=ris.spiegazione_ai,
         modalita_ai=ris.modalita_ai,
+        tempo_elaborazione_ms=ris.tempo_elaborazione_ms,
+    )
+
+
+class GeneraAvvisoFamigliaRequest(BaseModel):
+    studente_nome: str = Field(min_length=1)
+    materia: str = Field(min_length=1)
+    classe_nome: str = ""
+    errori_consecutivi: int = Field(default=0, ge=0)
+    argomento_errore: str | None = None
+    xp_materia: float = Field(default=0.0, ge=0.0)
+    quiz_completati: int = Field(default=0, ge=0)
+    variante_seed: int = Field(default=0, ge=0)
+    testo_precedente: str | None = None
+
+
+class GeneraAvvisoFamigliaResponse(BaseModel):
+    titolo: str
+    messaggio: str
+    modalita_ai: str
+    variante_id: int
+    tempo_elaborazione_ms: int
+
+
+@router.post("/genera-avviso-famiglia", response_model=GeneraAvvisoFamigliaResponse)
+def genera_avviso_famiglia_endpoint(
+    dati: GeneraAvvisoFamigliaRequest,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+):
+    """Genera una nuova comunicazione scuola-famiglia ogni volta che il docente preme il pulsante AI."""
+    _verifica_docente(contesto)
+    ris = genera_avviso_famiglia_ai(
+        studente_nome=dati.studente_nome,
+        materia=dati.materia,
+        classe_nome=dati.classe_nome,
+        errori_consecutivi=dati.errori_consecutivi,
+        argomento_errore=dati.argomento_errore,
+        xp_materia=dati.xp_materia,
+        quiz_completati=dati.quiz_completati,
+        variante_seed=dati.variante_seed,
+        testo_precedente=dati.testo_precedente,
+    )
+    return GeneraAvvisoFamigliaResponse(
+        titolo=ris.titolo,
+        messaggio=ris.messaggio,
+        modalita_ai=ris.modalita_ai,
+        variante_id=ris.variante_id,
         tempo_elaborazione_ms=ris.tempo_elaborazione_ms,
     )

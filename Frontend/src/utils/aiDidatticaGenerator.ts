@@ -283,32 +283,74 @@ export function generaAvvisoFamigliaConAI(params: {
   argomentoErrore?: string;
   xpMateria?: number;
   quizCompletati?: number;
+  varianteSeed?: number;
+  testoPrecedente?: string;
 }): { titolo: string; messaggio: string } {
   const nomeBreve = params.studenteNome.trim() || 'lo studente';
   const materia = params.materia.trim();
   const errori = params.erroriConsecutivi ?? 0;
+  const seed = params.varianteSeed ?? 0;
+
+  let varianti: Array<{ titolo: string; messaggio: string }>;
 
   if (errori > 0) {
     const rifArgomento = params.argomentoErrore
       ? ` sull'argomento "${params.argomentoErrore}"`
       : '';
-    return {
-      titolo: `Aggiornamento didattico e supporto in ${materia}`,
-      messaggio: `Gentile Famiglia di ${nomeBreve} (Classe ${params.classeNome}), nelle attività recenti di ${materia}${rifArgomento} sono emersi alcuni passaggi che richiedono consolidamento (${errori} errori consecutivi sullo stesso esercizio). Consigliamo un breve ripasso guidato utilizzando la lettura vocale TTS e la scheda semplificata prima del prossimo quiz.`,
-    };
+    varianti = [
+      {
+        titolo: `Supporto mirato in ${materia} per ${nomeBreve}`,
+        messaggio: `Gentile Famiglia di ${nomeBreve} (Classe ${params.classeNome}), nelle attività recenti di ${materia}${rifArgomento} sono emersi ${errori} errori consecutivi sullo stesso esercizio. Consigliamo un breve ripasso guidato utilizzando la sintesi vocale TTS e la scheda semplificata.`,
+      },
+      {
+        titolo: `Piccolo ripasso consigliato — ${materia} (${params.classeNome})`,
+        messaggio: `Buongiorno, scriviamo alla famiglia di ${nomeBreve} riguardo a ${materia}${rifArgomento}. Dopo ${errori} tentativi da consolidare, suggeriamo 10 minuti di ripasso sereno senza fretta attivando il righello di lettura digitale.`,
+      },
+      {
+        titolo: `Consolidamento guidato in ${materia}`,
+        messaggio: `Cari genitori di ${nomeBreve} (${params.classeNome}), vorremmo condividere un feedback costruttivo su ${materia}${rifArgomento} (${errori} passaggi errati consecutivi). Rivedere le spiegazioni passo dopo passo aiuterà a superare subito l'incertezza.`,
+      },
+    ];
+  } else if ((params.quizCompletati ?? 0) > 0) {
+    varianti = [
+      {
+        titolo: `Andamento positivo in ${materia} (${nomeBreve})`,
+        messaggio: `Gentile Famiglia di ${nomeBreve} (Classe ${params.classeNome}), segnaliamo con piacere la partecipazione costante alle attività di ${materia} (${params.quizCompletati} quiz svolti, ${params.xpMateria ?? 0} punti maturati).`,
+      },
+      {
+        titolo: `Ottimi progressi in ${materia}!`,
+        messaggio: `Buongiorno! Vi aggiorniamo con soddisfazione sui risultati di ${nomeBreve} in ${materia} (${params.classeNome}): ${params.xpMateria ?? 0} punti in ${params.quizCompletati} prove completate. Complimenti per l'impegno!`,
+      },
+      {
+        titolo: `Feedback incoraggiante dal docente di ${materia}`,
+        messaggio: `Cari genitori di ${nomeBreve}, in ${materia} (${params.classeNome}) si nota un ottimo ritmo di lavoro (${params.quizCompletati} quiz completati, ${params.xpMateria ?? 0} punti). Continuate così!`,
+      },
+    ];
+  } else {
+    varianti = [
+      {
+        titolo: `Promemoria attività di ${materia} — Classe ${params.classeNome}`,
+        messaggio: `Gentile Famiglia di ${nomeBreve}, ricordiamo che nella sezione Materiale e Quiz di ${materia} sono disponibili nuove schede inclusive e attività guidate DSA da rivedere insieme a casa.`,
+      },
+      {
+        titolo: `Nuovi contenuti pronti in ${materia}`,
+        messaggio: `Buongiorno alla famiglia di ${nomeBreve} (${params.classeNome}): su LumEdu sono disponibili le nuove risorse di ${materia} ad alta leggibilità. La sintesi vocale può rendere il primo ripasso ancora più semplice.`,
+      },
+      {
+        titolo: `Avvio percorso guidato — ${materia}`,
+        messaggio: `Cari genitori di ${nomeBreve}, vi invitiamo ad accompagnare lo studente nelle prime esercitazioni di ${materia} (Classe ${params.classeNome}), pensate per un apprendimento graduale e senza ansia.`,
+      },
+    ];
   }
 
-  if ((params.quizCompletati ?? 0) > 0) {
-    return {
-      titolo: `Andamento positivo in ${materia} (${nomeBreve})`,
-      messaggio: `Gentile Famiglia di ${nomeBreve} (Classe ${params.classeNome}), segnaliamo con piacere la partecipazione costante alle attività di ${materia} (${params.quizCompletati} quiz svolti, ${params.xpMateria ?? 0} punti maturati). Invitiamo a proseguire con i materiali condivisi in piattaforma.`,
-    };
+  let idx = Math.abs(seed) % varianti.length;
+  if (
+    params.testoPrecedente &&
+    varianti[idx].messaggio.trim() === params.testoPrecedente.trim()
+  ) {
+    idx = (idx + 1) % varianti.length;
   }
-
-  return {
-    titolo: `Promemoria attività di ${materia} — Classe ${params.classeNome}`,
-    messaggio: `Gentile Famiglia di ${nomeBreve}, ricordiamo che nella sezione Materiale e Quiz di ${materia} sono disponibili nuove schede inclusive e attività guidate DSA da rivedere insieme a casa.`,
-  };
+  return varianti[idx];
 }
 
 /**

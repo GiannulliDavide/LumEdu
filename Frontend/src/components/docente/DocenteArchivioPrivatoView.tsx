@@ -38,7 +38,7 @@ export function DocenteArchivioPrivatoView({
   const {
     gruppiClasse,
     ottieniBozzeMaterialiDocente,
-    ottieniBozzeQuizDocente,
+    ottieniArchivioQuizDocente,
     pubblicaDaArchivioPersonale,
     applicaSemplificazioneAMateriale,
     eliminaMateriale,
@@ -87,7 +87,7 @@ export function DocenteArchivioPrivatoView({
     istitutoId,
     docenteId,
   });
-  const tutteBozzeQuiz = ottieniBozzeQuizDocente({
+  const tutteBozzeQuiz = ottieniArchivioQuizDocente({
     istitutoId,
     docenteId,
   });
@@ -283,8 +283,8 @@ export function DocenteArchivioPrivatoView({
     setErrorePubblicazione('');
     setFeedback(
       inviaConsigliato
-        ? `Quiz "${quiz.titolo}" inviato come consigliato!`
-        : `Quiz "${quiz.titolo}" pubblicato correttamente.`
+        ? `Quiz "${quiz.titolo}" inviato come consigliato e conservato nel tuo Archivio privato!`
+        : `Quiz "${quiz.titolo}" pubblicato agli studenti e conservato nel tuo Archivio privato!`
     );
   };
 
@@ -844,11 +844,18 @@ export function DocenteArchivioPrivatoView({
                 >
                   <span className="subject-tag">Quiz</span>
                   <span className="value-pill">{quiz.materia}</span>
-                  <span className="inline-pill-muted">
-                    {isTabSalvati
-                      ? 'Salvato dall’Archivio Pubblico'
-                      : 'Privato'}
-                  </span>
+                  {isTabSalvati ? (
+                    <span className="inline-pill-muted">
+                      Salvato dall’Archivio Pubblico
+                    </span>
+                  ) : quiz.isBozza ? (
+                    <span className="inline-pill-muted">Bozza / Privato</span>
+                  ) : (
+                    <span className="inline-pill-ok">Pubblicato in classe</span>
+                  )}
+                  {!quiz.isBozza && quiz.pubblico && (
+                    <span className="inline-pill-ok">Archivio Pubblico</span>
+                  )}
                   {quiz.isCompitoInClasse && (
                     <span className="inline-pill-warn">Compito in classe</span>
                   )}

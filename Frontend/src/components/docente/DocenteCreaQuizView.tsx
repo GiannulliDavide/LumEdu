@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { generaMateriaId, useDidattica } from '../../context/DidatticaContext';
+import { didatticaApi } from '../../services/didatticaApi';
 import type { DomandaQuiz, TipoDomanda } from '../../types/models';
 import { generaQuizDaPromptAI } from '../../utils/aiDidatticaGenerator';
 import { etichettaTipoDomanda } from '../../utils/quizHelpers';
@@ -53,6 +54,8 @@ export function DocenteCreaQuizView({
 
   const [promptAI, setPromptAI] = useState('');
   const [numeroDomandeAI, setNumeroDomandeAI] = useState(3);
+  const [varianteSeedAI, setVarianteSeedAI] = useState(1);
+  const [caricamentoAI, setCaricamentoAI] = useState(false);
   const [titolo, setTitolo] = useState(quizIniziale?.titolo ?? '');
   const [argomento, setArgomento] = useState(quizIniziale?.argomento ?? '');
   const [domande, setDomande] = useState<DomandaQuiz[]>(
@@ -107,13 +110,117 @@ export function DocenteCreaQuizView({
     (d) => generaMateriaId(d.materia) === matIdTarget
   );
 
-  const gestisciGeneraConAI = () => {
+  const gestisciGeneraConAI = async () => {
     const promptPulito = promptAI.trim();
     if (!promptPulito) {
       setErrore('Scrivi un prompt per generare automaticamente il quiz con AI.');
       return;
     }
     setErrore('');
+    setCaricamentoAI(true);
+    const seedCorrente = varianteSeedAI;
+    setVarianteSeedAI((prev) => prev + 1);
+
+    try {
+      const rispostaApi = await didatticaApi.generaQuizAI({
+        materia_id: materia,
+        titolo: promptPulito.slice(0, 80),
+        prompt: promptPulito,
+        num_domande: numeroDomandeAI,
+        variante_seed: seedCorrente,
+      });
+
+      const bozze = Array.isArray(rispostaApi.bozze_domande)
+        ? rispostaApi.bozze_domande
+        : [];
+
+      if (bozze.length > 0) {
+        const domandeMappate: DomandaQuiz[] = bozze.map((b, idx) => {
+          const idGen = `q-ai-${Date.now()}-${idx}`;
+          if (b.tipo === 'numerica') {
+            const valNum =
+              typeof b.valore_numerico === 'number' && Number.isFinite(b.valore_numerico)
+                ? b.valore_numerico
+                : Number(String(b.risposta_attesa ?? '').replace(',', '.'));
+            return {
+              id: idGen,
+              materia,
+              tipo: 'numerica',
+              testo: b.testo,
+              valoreNumerico: Number.isFinite(valNum) ? valNum : 0,
+              puntiMax: b.punti_max || 10,
+              spiegazione:
+                b.spiegazione ||
+                'Controlla i passaggi di calcolo con la linea dei numeri o la calcolatrice.',
+              tolleranzaOrtografica: false,
+            };
+          }
+          if (
+            b.tipo === 'chiusa' &&
+            Array.isArray(b.opzioni) &&
+            b.opzioni.length >= 2 &&
+            b.sottotipo_chiusa !== 'risposta_breve'
+          ) {
+            const opzioniPulite = b.opzioni.slice(0, 6).map((o) => String(o));
+            const idxCorrettoRaw =
+              typeof b.indice_corretto === 'number' &&
+              b.indice_corretto >= 0 &&
+              b.indice_corretto < opzioniPulite.length
+                ? b.indice_corretto
+                : 0;
+            return {
+              id: idGen,
+              materia,
+              tipo: 'chiusa',
+              sottotipoChiusa: 'scelta_multipla',
+              testo: b.testo,
+              opzioni: opzioniPulite,
+              indiceCorretto: idxCorrettoRaw,
+              puntiMax: b.punti_max || 10,
+              spiegazione:
+                b.spiegazione ||
+                `Rivedi il concetto legato a "${promptPulito.slice(0, 50)}".`,
+              tolleranzaOrtografica: false,
+            };
+          }
+          return {
+            id: idGen,
+            materia,
+            tipo: 'aperta',
+            testo: b.testo,
+            rispostaAttesa: b.risposta_attesa ? String(b.risposta_attesa) : undefined,
+            puntiMax: b.punti_max || 15,
+            spiegazione:
+              b.spiegazione ||
+              'Confronta i concetti chiave con il docente.',
+            tolleranzaOrtografica: !linguistica && Boolean(b.tolleranza_ortografica ?? true),
+          };
+        });
+
+        const titoloSuggerito =
+          titolo.trim() ||
+          (promptPulito.length > 56
+            ? `Quiz: ${promptPulito.slice(0, 56).trim()}...`
+            : `Quiz: ${promptPulito}`);
+        setTitolo(titoloSuggerito);
+        setArgomento(promptPulito.slice(0, 120));
+        setDomande(domandeMappate);
+        const modalita =
+          rispostaApi.modalita_ai === 'llm'
+            ? 'AI LLM'
+            : 'AI didattica';
+        setFeedback({
+          testo: `Quiz generato con ${modalita} (${domandeMappate.length} domande su misura)! Puoi modificarle, aggiungerne altre o salvare.`,
+          isBozza: false,
+        });
+        return;
+      }
+    } catch {
+      // Fallback locale se il backend non è raggiungibile
+    } finally {
+      setCaricamentoAI(false);
+    }
+
     const generato = generaQuizDaPromptAI({
       prompt: promptPulito,
       materia,
@@ -124,7 +231,7 @@ export function DocenteCreaQuizView({
     setArgomento(generato.argomento);
     setDomande(generato.domande);
     setFeedback({
-      testo: `Quiz generato con AI (${generato.domande.length} domande)! Puoi modificarle, aggiungerne altre o salvare subito.`,
+      testo: `Quiz generato in modalità locale (${generato.domande.length} domande). Puoi modificarle o rigenerare.`,
       isBozza: false,
     });
   };
@@ -329,7 +436,7 @@ export function DocenteCreaQuizView({
     setFeedback({
       testo: comeBozza
         ? `Quiz "${titoloPulito}" salvato nell'Archivio privato.`
-        : `Quiz "${titoloPulito}" pubblicato con successo!`,
+        : `Quiz "${titoloPulito}" pubblicato agli studenti e conservato nel tuo Archivio privato!`,
       isBozza: comeBozza,
     });
   };
@@ -415,9 +522,10 @@ export function DocenteCreaQuizView({
           <button
             type="button"
             className="btn btn-audio"
-            onClick={gestisciGeneraConAI}
+            disabled={caricamentoAI}
+            onClick={() => void gestisciGeneraConAI()}
           >
-            Genera quiz con AI
+            {caricamentoAI ? 'Generazione in corso...' : 'Genera quiz con AI'}
           </button>
         </div>
       </section>

@@ -589,6 +589,11 @@ interface DidatticaContextType {
     materia?: string;
     docenteId: string;
   }) => QuizDidattico[];
+  ottieniArchivioQuizDocente: (params: {
+    istitutoId: string;
+    materia?: string;
+    docenteId: string;
+  }) => QuizDidattico[];
   adottaQuizArchivioPerClasse: (params: {
     quizId: string;
     docenteId: string;
@@ -2297,8 +2302,25 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     );
     const grpIdNum = Number(gruppoId);
     const stuIdNum = partMatch?.id ? Number(partMatch.id) : NaN;
-    if (Number.isFinite(grpIdNum) && grpIdNum > 0 && Number.isFinite(stuIdNum) && stuIdNum > 0) {
-      void didatticaApi.rimuoviStudenteGruppo(grpIdNum, stuIdNum).catch(() => {});
+    if (Number.isFinite(grpIdNum) && grpIdNum > 0) {
+      if (Number.isFinite(stuIdNum) && stuIdNum > 0) {
+        void didatticaApi.rimuoviStudenteGruppo(grpIdNum, stuIdNum).catch(() => {});
+      } else {
+        const emailCercata = partMatch?.email?.trim().toLowerCase();
+        void didatticaApi
+          .elencoStudentiMateria({ materia: targetPrima?.materia })
+          .then((lista) => {
+            const trovato = lista.find((s) => {
+              if (emailCercata && s.email.trim().toLowerCase() === emailCercata) return true;
+              return normalizzaTesto(s.nome) === studenteNorm;
+            });
+            if (trovato) {
+              return didatticaApi.rimuoviStudenteGruppo(grpIdNum, trovato.id);
+            }
+            return undefined;
+          })
+          .catch(() => {});
+      }
     }
 
     setStato((prev) => {
@@ -2658,6 +2680,12 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     }));
 
     const tempMatId = nuovoMateriale.id;
+    const corrispondeNomeGruppo = (nomeGruppoDb: string, target: string) => {
+      const gUp = nomeGruppoDb.trim().toUpperCase();
+      const tUp = target.trim().toUpperCase();
+      if (!gUp || !tUp) return false;
+      return gUp === tUp || gUp.startsWith(`${tUp} -`) || tUp.startsWith(`${gUp} -`);
+    };
     const gruppiIdsNum = stato.gruppiClasse
       .filter(
         (g) =>
@@ -2665,9 +2693,9 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
           generaMateriaId(g.materia) === generaMateriaId(dati.materia) &&
           (dati.visibilita === 'tutte_classi_materia' ||
             (dati.visibilita === 'singola_classe' &&
-              g.nome.toUpperCase() === (destinatarioSingolo ?? '').toUpperCase()) ||
+              corrispondeNomeGruppo(g.nome, destinatarioSingolo ?? '')) ||
             (dati.visibilita === 'piu_classi' &&
-              Boolean(classiDest?.includes(g.nome.toUpperCase()))))
+              Boolean(classiDest?.some((c) => corrispondeNomeGruppo(g.nome, c)))))
       )
       .map((g) => Number(g.id))
       .filter((n) => Number.isFinite(n) && n > 0);
@@ -3613,6 +3641,12 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     }));
 
     const tempQuizId = nuovoQuiz.id;
+    const corrispondeNomeGruppo = (nomeGruppoDb: string, target: string) => {
+      const gUp = nomeGruppoDb.trim().toUpperCase();
+      const tUp = target.trim().toUpperCase();
+      if (!gUp || !tUp) return false;
+      return gUp === tUp || gUp.startsWith(`${tUp} -`) || tUp.startsWith(`${gUp} -`);
+    };
     const gruppiIdsNum = stato.gruppiClasse
       .filter(
         (g) =>
@@ -3620,9 +3654,9 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
           generaMateriaId(g.materia) === generaMateriaId(dati.materia) &&
           (visibilitaFinale === 'tutte_classi_materia' ||
             (visibilitaFinale === 'singola_classe' &&
-              g.nome.toUpperCase() === (nuovoQuiz.classeId ?? '').toUpperCase()) ||
+              corrispondeNomeGruppo(g.nome, nuovoQuiz.classeId ?? '')) ||
             (visibilitaFinale === 'piu_classi' &&
-              Boolean(classiDest?.includes(g.nome.toUpperCase()))))
+              Boolean(classiDest?.some((c) => corrispondeNomeGruppo(g.nome, c)))))
       )
       .map((g) => Number(g.id))
       .filter((n) => Number.isFinite(n) && n > 0);
@@ -3826,15 +3860,21 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
 
     const quizIdNum = Number(quizId);
     if (Number.isFinite(quizIdNum) && quizIdNum > 0) {
+      const corrispondeNomeGruppo = (nomeGruppoDb: string, target: string) => {
+        const gUp = nomeGruppoDb.trim().toUpperCase();
+        const tUp = target.trim().toUpperCase();
+        if (!gUp || !tUp) return false;
+        return gUp === tUp || gUp.startsWith(`${tUp} -`) || tUp.startsWith(`${gUp} -`);
+      };
       const gruppiIdsNum = stato.gruppiClasse
         .filter(
           (g) =>
             generaMateriaId(g.materia) === generaMateriaId(targetQuiz.materia) &&
             (opzioni.visibilita === 'tutte_classi_materia' ||
               (opzioni.visibilita === 'singola_classe' &&
-                g.nome.toUpperCase() === classePrincipale) ||
+                corrispondeNomeGruppo(g.nome, classePrincipale)) ||
               (opzioni.visibilita === 'piu_classi' &&
-                Boolean(classiDest?.includes(g.nome.toUpperCase()))))
+                Boolean(classiDest?.some((c) => corrispondeNomeGruppo(g.nome, c)))))
         )
         .map((g) => Number(g.id))
         .filter((n) => Number.isFinite(n) && n > 0);
@@ -4059,6 +4099,20 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
     const matIdTarget = params.materia ? generaMateriaId(params.materia) : null;
     return stato.quizDidattici.filter((quiz) => {
       if (!quiz.isBozza) return false;
+      if (quiz.istitutoId && quiz.istitutoId !== params.istitutoId) return false;
+      if (quiz.docenteId && quiz.docenteId !== params.docenteId) return false;
+      if (!matIdTarget) return true;
+      return (quiz.materiaId ?? generaMateriaId(quiz.materia)) === matIdTarget;
+    });
+  };
+
+  const ottieniArchivioQuizDocente = (params: {
+    istitutoId: string;
+    materia?: string;
+    docenteId: string;
+  }): QuizDidattico[] => {
+    const matIdTarget = params.materia ? generaMateriaId(params.materia) : null;
+    return stato.quizDidattici.filter((quiz) => {
       if (quiz.istitutoId && quiz.istitutoId !== params.istitutoId) return false;
       if (quiz.docenteId && quiz.docenteId !== params.docenteId) return false;
       if (!matIdTarget) return true;
@@ -6561,6 +6615,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
         ottieniQuizMateriaStudente,
         ottieniQuizClasseDocente,
         ottieniBozzeQuizDocente,
+        ottieniArchivioQuizDocente,
         adottaQuizArchivioPerClasse,
         salvaQuizArchivioInBozza,
         ottieniQuizArchivioPubblico,

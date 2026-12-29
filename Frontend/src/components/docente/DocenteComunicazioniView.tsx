@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { generaMateriaId, useDidattica } from '../../context/DidatticaContext';
+import { didatticaApi } from '../../services/didatticaApi';
 import { trovaContattoStudentePerNome } from '../../services/istitutiService';
 import {
   generaAvvisoFamigliaConAI,
@@ -104,6 +105,8 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
   const [modalitaMessaggio, setModalitaMessaggio] = useState<'ai' | 'manuale'>('ai');
   const [titoloAvviso, setTitoloAvviso] = useState('');
   const [testoAvviso, setTestoAvviso] = useState('');
+  const [varianteAvvisoAi, setVarianteAvvisoAi] = useState(0);
+  const [generazioneAiInCorso, setGenerazioneAiInCorso] = useState(false);
   const [feedbackInvio, setFeedbackInvio] = useState<{
     testo: string;
     ok: boolean;
@@ -173,7 +176,7 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
     setFeedbackInvio(null);
   };
 
-  const gestisciGeneraConAI = () => {
+  const gestisciGeneraConAI = async () => {
     if (!studenteAttivo || !gruppoAttivo) return;
     const matClasse = materiaComunicazione || gruppoAttivo.materia;
     const prog = ottieniProgressoIndividuale({
@@ -186,20 +189,46 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
         normalizza(s.studenteNome) === normalizza(studenteAttivo.nome) &&
         generaMateriaId(s.materia) === generaMateriaId(matClasse)
     );
-    const bozzaAI = generaAvvisoFamigliaConAI({
-      studenteNome: studenteAttivo.nome,
-      materia: matClasse,
-      classeNome: gruppoAttivo.nome,
-      erroriConsecutivi:
-        allertaSpecifica?.erroriConsecutivi ?? erroriStudente[matClasse] ?? 0,
-      argomentoErrore: allertaSpecifica?.quizTitolo,
-      xpMateria: prog.puntiAttuali,
-      quizCompletati: prog.quizCompletati,
-    });
-    setTitoloAvviso(bozzaAI.titolo);
-    setTestoAvviso(bozzaAI.messaggio);
+    const erroriCount =
+      allertaSpecifica?.erroriConsecutivi ?? erroriStudente[matClasse] ?? 0;
+    const prossimoSeed = varianteAvvisoAi + 1;
+    const precedente = testoAvviso;
+    setVarianteAvvisoAi(prossimoSeed);
     setModalitaMessaggio('ai');
     setFeedbackInvio(null);
+    setGenerazioneAiInCorso(true);
+
+    try {
+      const bozzaApi = await didatticaApi.generaAvvisoFamigliaAI({
+        studente_nome: studenteAttivo.nome,
+        materia: matClasse,
+        classe_nome: gruppoAttivo.nome,
+        errori_consecutivi: erroriCount,
+        argomento_errore: allertaSpecifica?.quizTitolo,
+        xp_materia: prog.puntiAttuali,
+        quiz_completati: prog.quizCompletati,
+        variante_seed: prossimoSeed,
+        testo_precedente: precedente || undefined,
+      });
+      setTitoloAvviso(bozzaApi.titolo);
+      setTestoAvviso(bozzaApi.messaggio);
+    } catch {
+      const bozzaAI = generaAvvisoFamigliaConAI({
+        studenteNome: studenteAttivo.nome,
+        materia: matClasse,
+        classeNome: gruppoAttivo.nome,
+        erroriConsecutivi: erroriCount,
+        argomentoErrore: allertaSpecifica?.quizTitolo,
+        xpMateria: prog.puntiAttuali,
+        quizCompletati: prog.quizCompletati,
+        varianteSeed: prossimoSeed,
+        testoPrecedente: precedente || undefined,
+      });
+      setTitoloAvviso(bozzaAI.titolo);
+      setTestoAvviso(bozzaAI.messaggio);
+    } finally {
+      setGenerazioneAiInCorso(false);
+    }
   };
 
   const gestisciInviaComunicazione = (e: FormEvent) => {
@@ -554,9 +583,14 @@ export function DocenteComunicazioniView({ materia }: DocenteComunicazioniViewPr
               <button
                 type="button"
                 className="btn btn-sm btn-audio"
-                onClick={gestisciGeneraConAI}
+                disabled={generazioneAiInCorso}
+                onClick={() => void gestisciGeneraConAI()}
               >
-                Genera avviso AI per {studenteAttivo?.nome ?? 'alunno'}
+                {generazioneAiInCorso
+                  ? 'Generazione in corso...'
+                  : varianteAvvisoAi > 0
+                    ? `Genera un altro avviso AI (${studenteAttivo?.nome ?? 'alunno'})`
+                    : `Genera avviso AI per ${studenteAttivo?.nome ?? 'alunno'}`}
               </button>
             )}
           </div>

@@ -313,6 +313,7 @@ export function Sidebar({
     setRighelloAttivo,
     setBordiAltoContrasto,
     setSupportoNumericoAttivo,
+    setCalcolatriceAttiva,
     setTolleranzaOrtografica,
     setSintesiVocaleAutomatica,
     setDettaturaAttiva,
@@ -2796,12 +2797,17 @@ export function Sidebar({
                         <span className="switch">
                           <input
                             type="checkbox"
-                            checked={strumentiGlobaliStudente.calcolatriceSupporto}
-                            onChange={(e) =>
-                              aggiornaStrumentiGlobaliStudente(utente.id, {
-                                calcolatriceSupporto: e.target.checked,
-                              })
+                            checked={
+                              strumentiGlobaliStudente.calcolatriceSupporto ||
+                              Boolean(configGlobale.calcolatriceAttiva)
                             }
+                            onChange={(e) => {
+                              const attivo = e.target.checked;
+                              setCalcolatriceAttiva(attivo);
+                              aggiornaStrumentiGlobaliStudente(utente.id, {
+                                calcolatriceSupporto: attivo,
+                              });
+                            }}
                           />
                           <span className="switch-slider" />
                         </span>
