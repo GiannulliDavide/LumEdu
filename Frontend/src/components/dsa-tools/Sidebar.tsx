@@ -1883,6 +1883,47 @@ export function Sidebar({
                         </span>
                       )}
                     </button>
+
+                    <button
+                      type="button"
+                      className={`nav-item ${
+                        navigazioneDocente?.vista === 'prova_strumenti' ? 'active' : ''
+                      }`}
+                      aria-current={
+                        navigazioneDocente?.vista === 'prova_strumenti'
+                          ? 'page'
+                          : undefined
+                      }
+                      aria-label="Prova strumenti compensativi"
+                      title="Prova gli strumenti compensativi DSA"
+                      onClick={() =>
+                        navigaDocente({
+                          materia:
+                            navigazioneDocente?.materia ??
+                            materieDocente[0] ??
+                            'Scienze',
+                          vista: 'prova_strumenti',
+                        })
+                      }
+                    >
+                      <span className="nav-item-left">
+                        <svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="12" cy="12" r="3" />
+                          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                        </svg>
+                        <span className="hide-on-collapse">Prova strumenti</span>
+                      </span>
+                    </button>
                   </nav>
                 </>
               ) : (
@@ -2173,10 +2214,54 @@ export function Sidebar({
                         <span className="hide-on-collapse">Aggiungi studente</span>
                       </span>
                     </button>
+
+                    {/* PROVA STRUMENTI COMPENSATIVI */}
+                    <button
+                      type="button"
+                      className={`nav-item ${
+                        navigazioneFamiglia?.vista === 'prova_strumenti' ? 'active' : ''
+                      }`}
+                      aria-current={
+                        navigazioneFamiglia?.vista === 'prova_strumenti'
+                          ? 'page'
+                          : undefined
+                      }
+                      aria-label="Prova strumenti compensativi"
+                      title="Prova gli strumenti compensativi DSA"
+                      onClick={() => {
+                        if (window.innerWidth <= 960) {
+                          setMostraImpostazioni(false);
+                        }
+                        onCambiaNavigazioneFamiglia?.({
+                          figlioId: figlioAttivo?.id,
+                          vista: 'prova_strumenti',
+                        });
+                      }}
+                    >
+                      <span className="nav-item-left">
+                        <svg
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <circle cx="12" cy="12" r="3" />
+                          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                        </svg>
+                        <span className="hide-on-collapse">Prova strumenti</span>
+                      </span>
+                    </button>
                   </nav>
                 </>
               )}
 
+              {ruolo === 'studente' && (
+              <>
               <p className="sidebar-section-label hide-on-collapse">Tema rapido</p>
               <div className="quick-theme-row hide-on-collapse">
                 <span
@@ -2202,6 +2287,8 @@ export function Sidebar({
                   ))}
                 </div>
               </div>
+              </>
+              )}
 
               <div className="sidebar-footer">
                 <button
@@ -2452,6 +2539,8 @@ export function Sidebar({
                     </div>
                   )}
 
+                {ruolo === 'studente' ? (
+                <>
                 <div className="settings-group">
                   <p className="settings-group-title">Temi visivi anti-abbagliamento</p>
                   <div className="theme-cards-grid">
@@ -2751,6 +2840,40 @@ export function Sidebar({
                     </button>
                   )}
                 </div>
+                </>
+                ) : (
+                <div className="settings-group">
+                  <p className="settings-group-title">Strumenti compensativi</p>
+                  <p className="card-meta" style={{ margin: '0 0 10px' }}>
+                    Per provare tutti gli strumenti compensativi usa la sezione dedicata
+                    &laquo;Prova strumenti&raquo; nel menu laterale.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    style={{ width: '100%' }}
+                    onClick={() => {
+                      setMostraImpostazioni(false);
+                      if (ruolo === 'docente') {
+                        navigaDocente({
+                          materia:
+                            navigazioneDocente?.materia ??
+                            materieDocente[0] ??
+                            'Scienze',
+                          vista: 'prova_strumenti',
+                        });
+                      } else {
+                        onCambiaNavigazioneFamiglia?.({
+                          figlioId: figlioAttivo?.id,
+                          vista: 'prova_strumenti',
+                        });
+                      }
+                    }}
+                  >
+                    Apri Prova strumenti →
+                  </button>
+                </div>
+                )}
 
                 <div className="settings-group">
                   <button type="button" className="btn btn-logout" onClick={esci}>

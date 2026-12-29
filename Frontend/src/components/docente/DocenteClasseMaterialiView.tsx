@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { generaMateriaId, useDidattica } from '../../context/DidatticaContext';
+import { didatticaApi } from '../../services/didatticaApi';
 import { ottieniNomeIstituto } from '../../services/istitutiService';
 import type { MaterialeDidattico } from '../../types/models';
 
@@ -9,6 +10,7 @@ interface DocenteClasseMaterialiViewProps {
   classeId: string;
   onModificaMateriale?: (materialeId: string) => void;
   onApriCreaMateriale?: () => void;
+  onGruppoEliminato?: () => void;
 }
 
 function etichettaDestinatariMateriale(
@@ -55,6 +57,7 @@ export function DocenteClasseMaterialiView({
   classeId,
   onModificaMateriale,
   onApriCreaMateriale,
+  onGruppoEliminato,
 }: DocenteClasseMaterialiViewProps) {
   const { utente, nomeUtente, istitutoAttivo } = useAuth();
   const {
@@ -67,6 +70,8 @@ export function DocenteClasseMaterialiView({
     generaDomandeDaMaterialeIA,
     modificaMateriale,
     eliminaMateriale,
+    rimuoviStudenteDaClasse,
+    eliminaGruppoClasse,
   } = useDidattica();
 
   const istitutoId = istitutoAttivo?.id ?? 'ist-salvemini';
@@ -75,11 +80,31 @@ export function DocenteClasseMaterialiView({
   const matIdTarget = generaMateriaId(materia);
 
   const [mostraArchivioPubblico, setMostraArchivioPubblico] = useState(false);
+  const [mostraGestioneGruppo, setMostraGestioneGruppo] = useState(false);
+  const [confermaEliminaGruppo, setConfermaEliminaGruppo] = useState(false);
+  const [confermaEliminaClasse, setConfermaEliminaClasse] = useState(false);
+  const [confermaRimuoviStudente, setConfermaRimuoviStudente] = useState<string | null>(null);
+  const [classiDb, setClassiDb] = useState<Array<{ id: number; nome: string; anno_scolastico: string }>>([]);
   const [studentiTargetArchivio, setStudentiTargetArchivio] = useState<
     Record<string, string[]>
   >({});
   const [confermaEliminaId, setConfermaEliminaId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string>('');
+
+  useEffect(() => {
+    let annullato = false;
+    didatticaApi
+      .elencoClassiDettaglio()
+      .then((lista) => {
+        if (!annullato) setClassiDb(lista);
+      })
+      .catch(() => {
+        if (!annullato) setClassiDb([]);
+      });
+    return () => {
+      annullato = true;
+    };
+  }, [istitutoId]);
 
   const gruppo = gruppiClasse.find(
     (g) =>
@@ -147,6 +172,15 @@ export function DocenteClasseMaterialiView({
             <button
               type="button"
               className={`btn btn-sm ${
+                mostraGestioneGruppo ? 'btn-primary' : 'btn-outline'
+              }`}
+              onClick={() => setMostraGestioneGruppo((prev) => !prev)}
+            >
+              Gestisci gruppo / classe
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${
                 mostraArchivioPubblico ? 'btn-primary' : 'btn-outline'
               }`}
               onClick={() => setMostraArchivioPubblico((prev) => !prev)}
@@ -166,6 +200,177 @@ export function DocenteClasseMaterialiView({
             )}
           </div>
         </div>
+
+        {mostraGestioneGruppo && gruppo && (() => {
+          const nomeBaseClasse = classeUpper.split(' - ')[0]?.trim() || classeUpper;
+          const classeDbMatch = classiDb.find(
+            (c) => c.nome.trim().toUpperCase() === nomeBaseClasse
+          );
+          return (
+            <div
+              style={{
+                padding: '14px',
+                borderRadius: 'var(--radius-lg)',
+                backgroundColor: 'var(--bg-primary)',
+                border: '1px solid var(--border-color)',
+                display: 'grid',
+                gap: '12px',
+              }}
+            >
+              <strong style={{ fontSize: '0.98rem' }}>
+                Gestione gruppo {gruppo.nome} — {materia}
+              </strong>
+
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <span className="card-meta" style={{ fontWeight: 700 }}>
+                  Studenti iscritti ({studentiClasse.length}):
+                </span>
+                {studentiClasse.length === 0 ? (
+                  <span className="card-meta">Nessuno studente iscritto in questo gruppo.</span>
+                ) : (
+                  <div style={{ display: 'grid', gap: '6px' }}>
+                    {studentiClasse.map((stu) => (
+                      <div
+                        key={stu}
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '8px 12px',
+                          borderRadius: 'var(--radius-md)',
+                          backgroundColor: 'var(--bg-card)',
+                          border: '1px solid var(--border-color)',
+                        }}
+                      >
+                        <strong>{stu}</strong>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          {confermaRimuoviStudente === stu ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-danger"
+                                onClick={() => {
+                                  rimuoviStudenteDaClasse(gruppo.id, stu);
+                                  setConfermaRimuoviStudente(null);
+                                  setFeedback(`Studente ${stu} rimosso dal gruppo ${gruppo.nome}.`);
+                                }}
+                              >
+                                Conferma rimozione
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline"
+                                onClick={() => setConfermaRimuoviStudente(null)}
+                              >
+                                Annulla
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline"
+                              onClick={() => setConfermaRimuoviStudente(stu)}
+                            >
+                              Rimuovi studente
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  paddingTop: '10px',
+                  borderTop: '1px solid var(--border-color)',
+                }}
+              >
+                {confermaEliminaGruppo ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      onClick={() => {
+                        eliminaGruppoClasse(gruppo.id);
+                        setConfermaEliminaGruppo(false);
+                        setFeedback(`Gruppo ${gruppo.nome} eliminato.`);
+                        onGruppoEliminato?.();
+                      }}
+                    >
+                      Conferma eliminazione gruppo
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={() => setConfermaEliminaGruppo(false)}
+                    >
+                      Annulla
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => setConfermaEliminaGruppo(true)}
+                  >
+                    Elimina gruppo {gruppo.nome}
+                  </button>
+                )}
+
+                {classeDbMatch &&
+                  (confermaEliminaClasse ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        onClick={() => {
+                          void didatticaApi
+                            .eliminaClasse(classeDbMatch.id)
+                            .then(() => {
+                              setClassiDb((prev) =>
+                                prev.filter((c) => c.id !== classeDbMatch.id)
+                              );
+                              setConfermaEliminaClasse(false);
+                              setFeedback(
+                                `Classe ${classeDbMatch.nome} (${classeDbMatch.anno_scolastico}) eliminata.`
+                              );
+                              onGruppoEliminato?.();
+                            })
+                            .catch(() => {
+                              setFeedback('Impossibile eliminare la classe selezionata.');
+                            });
+                        }}
+                      >
+                        Conferma eliminazione classe {classeDbMatch.nome}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        onClick={() => setConfermaEliminaClasse(false)}
+                      >
+                        Annulla
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={() => setConfermaEliminaClasse(true)}
+                    >
+                      Elimina classe {classeDbMatch.nome}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {feedback && (
           <div role="status" className="quiz-feedback correct" style={{ marginTop: 0 }}>

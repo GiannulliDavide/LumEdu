@@ -375,6 +375,81 @@ def associa_docente_a_classe(
     return {"id": riga.id, "stato": "creato"}
 
 
+@router.delete("/classi/{classe_id}", status_code=status.HTTP_204_NO_CONTENT)
+def elimina_classe(
+    classe_id: int,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    if contesto.ruolo != "docente" or contesto.docente is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Funzione riservata agli account docente.",
+        )
+
+    classe = (
+        db.query(models.Classe)
+        .filter(
+            models.Classe.id == classe_id,
+            models.Classe.id_istituto == contesto.istituto_attivo_id,
+        )
+        .first()
+    )
+    if classe is None:
+        raise HTTPException(status_code=404, detail="Classe non trovata nell'istituto attivo.")
+
+    # Rimuove eventuali gruppi associati a questa classe del docente o imposta id_classe = None via FK
+    db.delete(classe)
+    db.commit()
+
+
+@router.delete(
+    "/classi/{classe_id}/studenti/{studente_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def rimuovi_studente_da_classe(
+    classe_id: int,
+    studente_id: int,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+    db: Session = Depends(get_db),
+):
+    if contesto.ruolo != "docente" or contesto.docente is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Funzione riservata agli account docente.",
+        )
+
+    classe = (
+        db.query(models.Classe)
+        .filter(
+            models.Classe.id == classe_id,
+            models.Classe.id_istituto == contesto.istituto_attivo_id,
+        )
+        .first()
+    )
+    if classe is None:
+        raise HTTPException(status_code=404, detail="Classe non trovata nell'istituto attivo.")
+
+    db.query(models.StudenteClasse).filter_by(
+        id_classe=classe.id, id_studente=studente_id
+    ).delete()
+
+    # Rimuove lo studente anche dai gruppi collegati a questa classe
+    gruppi_ids = [
+        r[0]
+        for r in db.query(models.Gruppo.id)
+        .filter_by(id_classe=classe.id, id_istituto=contesto.istituto_attivo_id)
+        .all()
+    ]
+    if gruppi_ids:
+        db.query(models.GruppoStudente).filter(
+            models.GruppoStudente.id_gruppo.in_(gruppi_ids),
+            models.GruppoStudente.id_studente == studente_id,
+        ).delete(synchronize_session=False)
+
+    db.commit()
+
+
 @router.get("/studenti", response_model=list[schemas.StudenteClasseOut])
 def elenco_studenti_istituto_attivo(
     classe: str | None = Query(

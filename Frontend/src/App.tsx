@@ -11,6 +11,7 @@ import { BadgeView } from './components/dsa-tools/BadgeView';
 import { ArchivioPubblicoView } from './components/dsa-tools/ArchivioPubblicoView';
 import { ProfiloStudenteView } from './components/dsa-tools/ProfiloStudenteView';
 import { AvvisiDocenteView } from './components/dsa-tools/AvvisiDocenteView';
+import { ProvaStrumentiView } from './components/dsa-tools/ProvaStrumentiView';
 import { DocenteCreaClasseView } from './components/docente/DocenteCreaClasseView';
 import { DocenteClasseMaterialiView } from './components/docente/DocenteClasseMaterialiView';
 import { DocenteClasseQuizView } from './components/docente/DocenteClasseQuizView';
@@ -380,6 +381,10 @@ function AreaAutenticata() {
         );
       }
 
+      if (navigazioneDocente.vista === 'prova_strumenti') {
+        return <ProvaStrumentiView />;
+      }
+
       if (navigazioneDocente.vista === 'chat_private') {
         return <ChatPrivatePage />;
       }
@@ -464,6 +469,12 @@ function AreaAutenticata() {
                 materia: navigazioneDocente.materia,
                 vista: 'archivio_privato',
                 tabArchivioPrivato: 'crea_materiale',
+              })
+            }
+            onGruppoEliminato={() =>
+              gestisciCambiaNavigazioneDocente({
+                materia: navigazioneDocente.materia,
+                vista: 'crea_classe',
               })
             }
           />
@@ -589,6 +600,9 @@ function AreaAutenticata() {
     }
 
     if (ruolo === 'famiglia') {
+      if (navigazioneFamiglia.vista === 'prova_strumenti') {
+        return <ProvaStrumentiView />;
+      }
       if (navigazioneFamiglia.vista === 'aggiungi_studente') {
         return (
           <FamigliaAggiungiStudenteView

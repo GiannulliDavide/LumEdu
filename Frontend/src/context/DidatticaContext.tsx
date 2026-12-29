@@ -749,7 +749,6 @@ interface DidatticaContextType {
 
 const SOGLIA_ERRORI_CONSECUTIVI_DEFAULT = 3;
 const STUDENTE_RIFERIMENTO_DEFAULT = '';
-const ID_STUDENTE_DEFAULT = '';
 const PUNTI_MAX_DOMANDA_DEFAULT = 10;
 
 const MATERIE_LINGUISTICHE = new Set([
@@ -808,10 +807,6 @@ const STOPWORDS_IT = new Set([
 ]);
 
 const ANAGRAFICA_ID_STUDENTI: Record<string, string> = {};
-
-function normalizzaNomeDocenteDemo(nome?: string): string | undefined {
-  return nome;
-}
 
 function normalizzaTesto(valore: string): string {
   return valore
@@ -899,10 +894,6 @@ function applicaToggleLike<
   });
 }
 
-function dataIsoGiorniFa(giorni: number): string {
-  return new Date(Date.now() - giorni * 24 * 60 * 60 * 1000).toISOString();
-}
-
 function formattaDataBreve(data: Date): string {
   return data.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
 }
@@ -925,21 +916,6 @@ function unisciStudentiDsa(studentiAbilitati: string[], studentiDsa?: string[]):
   return Array.from(mappa.values());
 }
 
-function costruisciPartecipantiDaNomi(nomi: string[]): PartecipanteClasse[] {
-  return nomi.map((nome) => {
-    const contatto = trovaContattoStudentePerNome(nome);
-    if (contatto) {
-      return { id: contatto.id, nome: contatto.nome, email: contatto.email };
-    }
-    const slug = normalizzaTesto(nome).replace(/\s+/g, '.');
-    return {
-      id: ANAGRAFICA_ID_STUDENTI[normalizzaTesto(nome)] ?? `stu-${slug}`,
-      nome,
-      email: `${slug}@salvemini.edu.it`,
-    };
-  });
-}
-
 const OBIETTIVO_DEFAULT: ObiettivoClasse = {
   istitutoId: '',
   classe: '',
@@ -947,18 +923,6 @@ const OBIETTIVO_DEFAULT: ObiettivoClasse = {
   puntiAttuali: 0,
   puntiObiettivo: 200,
 };
-
-function costruisciConsigliatiDaMateriali(
-  materiali: MaterialeDidattico[]
-): Record<string, string[]> {
-  const mappa: Record<string, string[]> = {};
-  for (const mat of materiali) {
-    if (mat.consigliatoDalDocente && mat.consigliatoDaDocenteId) {
-      mappa[mat.id] = [mat.consigliatoDaDocenteId];
-    }
-  }
-  return mappa;
-}
 
 function contaStudentiDsaUnici(
   gruppi: GruppoClasse[],
@@ -1099,20 +1063,6 @@ function formattaSoluzioneDomanda(domanda: DomandaQuiz): string {
       : (domanda.rispostaAttesa ?? '');
   }
   return domanda.rispostaAttesa ?? 'Valutazione a cura del docente';
-}
-
-const LIKES_SEED_QUIZ: Record<string, number> = {};
-
-function normalizzaLikesQuiz(quiz: QuizDidattico): QuizDidattico {
-  const likesSeed = LIKES_SEED_QUIZ[quiz.id] ?? 0;
-  return {
-    ...quiz,
-    likes: typeof quiz.likes === 'number' ? quiz.likes : likesSeed,
-    piaciutiDaUtenti: Array.isArray(quiz.piaciutiDaUtenti)
-      ? quiz.piaciutiDaUtenti
-      : [],
-    piaciutoDaMe: Boolean(quiz.piaciutoDaMe),
-  };
 }
 
 function calcolaPuntiIndividualiDaConsegne(params: {
@@ -2340,6 +2290,16 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
   const rimuoviStudenteDaClasse = (gruppoId: string, nomeStudente: string) => {
     const studenteNorm = normalizzaTesto(nomeStudente);
     if (!studenteNorm) return;
+
+    const targetPrima = stato.gruppiClasse.find((g) => g.id === gruppoId);
+    const partMatch = targetPrima?.partecipanti?.find(
+      (p) => normalizzaTesto(p.nome) === studenteNorm
+    );
+    const grpIdNum = Number(gruppoId);
+    const stuIdNum = partMatch?.id ? Number(partMatch.id) : NaN;
+    if (Number.isFinite(grpIdNum) && grpIdNum > 0 && Number.isFinite(stuIdNum) && stuIdNum > 0) {
+      void didatticaApi.rimuoviStudenteGruppo(grpIdNum, stuIdNum).catch(() => {});
+    }
 
     setStato((prev) => {
       const target = prev.gruppiClasse.find((g) => g.id === gruppoId);
@@ -3772,6 +3732,24 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
             : prev.notifiche,
       };
     });
+
+    const quizIdNum = Number(quizId);
+    if (Number.isFinite(quizIdNum) && quizIdNum > 0) {
+      void didatticaApi
+        .aggiornaQuiz(quizIdNum, {
+          titolo: modifiche.titolo,
+          argomento: modifiche.argomento,
+          is_compito_in_classe: modifiche.isCompitoInClasse,
+          is_pubblico:
+            modifiche.isBozza || modifiche.isCompitoInClasse
+              ? false
+              : modifiche.pubblico,
+          is_bozza: modifiche.isBozza,
+          accumulo_punti_ripetizione: modifiche.accumuloPuntiRipetizione,
+          soglia_errori_allerta: modifiche.sogliaErroriAllerta,
+        })
+        .catch(() => {});
+    }
   };
 
   const pubblicaQuizDaBozza = (
@@ -3845,6 +3823,42 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
           ? [...notificheNuove, ...prev.notifiche]
           : prev.notifiche,
     }));
+
+    const quizIdNum = Number(quizId);
+    if (Number.isFinite(quizIdNum) && quizIdNum > 0) {
+      const gruppiIdsNum = stato.gruppiClasse
+        .filter(
+          (g) =>
+            generaMateriaId(g.materia) === generaMateriaId(targetQuiz.materia) &&
+            (opzioni.visibilita === 'tutte_classi_materia' ||
+              (opzioni.visibilita === 'singola_classe' &&
+                g.nome.toUpperCase() === classePrincipale) ||
+              (opzioni.visibilita === 'piu_classi' &&
+                Boolean(classiDest?.includes(g.nome.toUpperCase()))))
+        )
+        .map((g) => Number(g.id))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const stuIdsNum = (opzioni.destinatariStudentiIds ?? [])
+        .map((id) => Number(id))
+        .filter((n) => Number.isFinite(n) && n > 0);
+
+      void didatticaApi
+        .aggiornaQuiz(quizIdNum, {
+          is_bozza: false,
+          is_pubblico: quizAggiornato.pubblico,
+        })
+        .then(() => {
+          if (gruppiIdsNum.length > 0 || stuIdsNum.length > 0) {
+            return didatticaApi.inviaQuiz(quizIdNum, {
+              gruppi_ids: gruppiIdsNum,
+              studenti_ids: stuIdsNum,
+              is_consigliato: Boolean(opzioni.consigliatoDalDocente),
+            });
+          }
+          return undefined;
+        })
+        .catch(() => {});
+    }
   };
 
   const eliminaQuiz = (quizId: string) => {

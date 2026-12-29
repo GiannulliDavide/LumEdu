@@ -43,6 +43,7 @@ export function DocenteArchivioPrivatoView({
     applicaSemplificazioneAMateriale,
     eliminaMateriale,
     pubblicaQuizDaBozza,
+    modificaQuiz,
     eliminaQuiz,
   } = useDidattica();
 
@@ -890,8 +891,33 @@ export function DocenteArchivioPrivatoView({
                       setTabAttivo('crea_quiz');
                     }}
                   >
-                    Modifica
+                    Revisiona / Modifica
                   </button>
+
+                  {!isTabSalvati && !quiz.isCompitoInClasse && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${quiz.pubblico ? 'btn-soft' : 'btn-outline'}`}
+                      onClick={() => {
+                        const prossimoPub = !quiz.pubblico;
+                        modificaQuiz(quiz.id, {
+                          isBozza: prossimoPub ? false : quiz.isBozza,
+                          pubblicato: prossimoPub ? true : quiz.pubblicato,
+                          pubblico: prossimoPub,
+                          visibilita: prossimoPub
+                            ? 'solo_archivio_pubblico'
+                            : quiz.visibilita,
+                        });
+                        setFeedback(
+                          prossimoPub
+                            ? `Quiz "${quiz.titolo}" reso pubblico nell'Archivio Pubblico!`
+                            : `Quiz "${quiz.titolo}" impostato come privato.`
+                        );
+                      }}
+                    >
+                      {quiz.pubblico ? 'Rendi privato' : 'Rendi pubblico'}
+                    </button>
+                  )}
 
                   {confermaEliminaKey === key ? (
                     <>

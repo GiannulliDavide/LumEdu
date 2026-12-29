@@ -482,6 +482,7 @@ export function DsaProvider({ children }: { children: ReactNode }) {
   const utenteDsaAttivoIdRef = useRef<string | null>(null);
   const vociRef = useRef<SpeechSynthesisVoice[]>([]);
   const letturaTokenRef = useRef(0);
+  const ttsFallbackTimerRef = useRef<number | null>(null);
 
   const chiaveStorage = calcolaChiaveStorage(utenteDsaAttivoId);
 
@@ -592,6 +593,10 @@ export function DsaProvider({ children }: { children: ReactNode }) {
 
     return () => {
       letturaTokenRef.current += 1;
+      if (ttsFallbackTimerRef.current !== null) {
+        window.clearInterval(ttsFallbackTimerRef.current);
+        ttsFallbackTimerRef.current = null;
+      }
       window.speechSynthesis.removeEventListener('voiceschanged', aggiornaVoci);
       window.speechSynthesis.cancel();
     };
@@ -599,6 +604,10 @@ export function DsaProvider({ children }: { children: ReactNode }) {
 
   const fermaLettura = useCallback(() => {
     letturaTokenRef.current += 1;
+    if (ttsFallbackTimerRef.current !== null) {
+      window.clearInterval(ttsFallbackTimerRef.current);
+      ttsFallbackTimerRef.current = null;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -778,6 +787,11 @@ export function DsaProvider({ children }: { children: ReactNode }) {
     letturaTokenRef.current += 1;
     const tokenCorrente = letturaTokenRef.current;
 
+    if (ttsFallbackTimerRef.current !== null) {
+      window.clearInterval(ttsFallbackTimerRef.current);
+      ttsFallbackTimerRef.current = null;
+    }
+
     window.speechSynthesis.cancel();
 
     const utterance = new SpeechSynthesisUtterance(testoPulito);
@@ -791,25 +805,61 @@ export function DsaProvider({ children }: { children: ReactNode }) {
       utterance.voice = voceItaliana;
     }
 
+    const parole = testoPulito.split(/\s+/).filter(Boolean);
+    let boundaryRicevuto = false;
+    let idxTimer = 0;
+
     setTestoInLetturaId(sorgenteId ?? 'globale');
     setIndiceParolaAttiva(0);
     registraUsoStrumento('tts');
 
+    // Fallback sincronizzato se la voce TTS del browser non emette eventi onboundary
+    const msPerParola = Math.max(240, Math.round(370 / utterance.rate));
+    ttsFallbackTimerRef.current = window.setInterval(() => {
+      if (letturaTokenRef.current !== tokenCorrente || boundaryRicevuto) {
+        if (ttsFallbackTimerRef.current !== null) {
+          window.clearInterval(ttsFallbackTimerRef.current);
+          ttsFallbackTimerRef.current = null;
+        }
+        return;
+      }
+      if (idxTimer + 1 < parole.length) {
+        idxTimer += 1;
+        setIndiceParolaAttiva(idxTimer);
+      } else if (ttsFallbackTimerRef.current !== null) {
+        window.clearInterval(ttsFallbackTimerRef.current);
+        ttsFallbackTimerRef.current = null;
+      }
+    }, msPerParola);
+
     utterance.onboundary = (evento) => {
       if (letturaTokenRef.current !== tokenCorrente) return;
       if (evento.name === 'word' || typeof evento.charIndex === 'number') {
+        boundaryRicevuto = true;
+        if (ttsFallbackTimerRef.current !== null) {
+          window.clearInterval(ttsFallbackTimerRef.current);
+          ttsFallbackTimerRef.current = null;
+        }
         setIndiceParolaAttiva(calcolaIndiceParola(testoPulito, evento.charIndex));
       }
     };
 
     utterance.onend = () => {
       if (letturaTokenRef.current !== tokenCorrente) return;
+      if (ttsFallbackTimerRef.current !== null) {
+        window.clearInterval(ttsFallbackTimerRef.current);
+        ttsFallbackTimerRef.current = null;
+      }
       setTestoInLetturaId(null);
       setIndiceParolaAttiva(-1);
     };
 
     utterance.onerror = () => {
       if (letturaTokenRef.current !== tokenCorrente) return;
+      if (ttsFallbackTimerRef.current !== null) {
+        window.clearInterval(ttsFallbackTimerRef.current);
+        ttsFallbackTimerRef.current = null;
+      }
       setTestoInLetturaId(null);
       setIndiceParolaAttiva(-1);
     };

@@ -282,6 +282,31 @@ export const didatticaApi = {
     return apiRequest<void>(`/gruppi/${gruppoId}`, { method: 'DELETE' });
   },
 
+  elencoClassiDettaglio(): Promise<
+    Array<{
+      id: number;
+      id_istituto: number;
+      id_indirizzo: number;
+      indirizzo_nome: string;
+      nome: string;
+      anno: number;
+      anno_scolastico: string;
+      attivo: boolean;
+    }>
+  > {
+    return apiRequest('/istituti/classi/dettaglio');
+  },
+
+  eliminaClasse(classeId: number): Promise<void> {
+    return apiRequest<void>(`/istituti/classi/${classeId}`, { method: 'DELETE' });
+  },
+
+  rimuoviStudenteDaClasse(classeId: number, studenteId: number): Promise<void> {
+    return apiRequest<void>(`/istituti/classi/${classeId}/studenti/${studenteId}`, {
+      method: 'DELETE',
+    });
+  },
+
   elencoMateriali(params?: {
     solo_pubblici?: boolean;
     solo_bozze?: boolean;

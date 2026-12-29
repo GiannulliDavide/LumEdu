@@ -85,10 +85,12 @@ export function DocenteCreaQuizView({
     return creaDestinatariIniziali(gruppiMateria);
   });
 
-  // Aggiunta domanda manuale inline
+  // Aggiunta domanda manuale inline (opzioni sempre visibili, fino a 6 opzioni per scelta multipla)
+  const MAX_OPZIONI_MULTIPLA = 6;
+  const MIN_OPZIONI_MULTIPLA = 2;
   const [nuovoTipo, setNuovoTipo] = useState<TipoDomanda>('chiusa');
   const [nuovoTesto, setNuovoTesto] = useState('');
-  const [opzioni, setOpzioni] = useState<string[]>(['', '', '']);
+  const [opzioni, setOpzioni] = useState<string[]>(['', '', '', '']);
   const [indiceCorretto, setIndiceCorretto] = useState(0);
   const [rispostaAttesa, setRispostaAttesa] = useState('');
   const [valoreNumerico, setValoreNumerico] = useState('');
@@ -188,7 +190,7 @@ export function DocenteCreaQuizView({
 
     setDomande((prev) => [...prev, nuova]);
     setNuovoTesto('');
-    setOpzioni(['', '', '']);
+    setOpzioni(['', '', '', '']);
     setIndiceCorretto(0);
     setRispostaAttesa('');
     setValoreNumerico('');
@@ -572,6 +574,29 @@ export function DocenteCreaQuizView({
                       <span className="card-meta">({dom.puntiMax ?? 10} pt)</span>
                     </div>
                     <strong>{dom.testo}</strong>
+                    {dom.tipo === 'chiusa' && dom.opzioni && dom.opzioni.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px' }}>
+                        {dom.opzioni.map((opz, oi) => {
+                          const isCorr = oi === (dom.indiceCorretto ?? 0);
+                          return (
+                            <span
+                              key={oi}
+                              className={isCorr ? 'inline-pill-ok' : 'value-pill'}
+                              style={{ fontSize: '0.82rem' }}
+                            >
+                              {isCorr ? '✓ ' : ''}
+                              {String.fromCharCode(65 + oi)}. {opz}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {dom.tipo === 'numerica' && dom.valoreNumerico !== undefined && (
+                      <span className="card-meta">Soluzione numerica: <strong>{dom.valoreNumerico}</strong></span>
+                    )}
+                    {dom.tipo === 'aperta' && dom.rispostaAttesa && (
+                      <span className="card-meta">Traccia: {dom.rispostaAttesa}</span>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -588,20 +613,22 @@ export function DocenteCreaQuizView({
           )}
         </div>
 
-        {/* AGGIUNTA DOMANDA MANUALE + BANCA QUESITI */}
-        <details
+        {/* AGGIUNTA DOMANDA MANUALE + BANCA QUESITI (sempre visibile con opzioni fino a 6) */}
+        <section
           style={{
-            padding: '12px 14px',
+            padding: '16px',
             borderRadius: 'var(--radius-lg)',
             backgroundColor: 'var(--bg-primary)',
             border: '1px solid var(--border-color)',
+            display: 'grid',
+            gap: '14px',
           }}
         >
-          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+          <strong style={{ fontSize: '1.02rem' }}>
             + Aggiungi domanda manuale o dalla Banca Quesiti ({bancaMateria.length})
-          </summary>
+          </strong>
 
-          <div style={{ display: 'grid', gap: '12px', marginTop: '12px' }}>
+          <div style={{ display: 'grid', gap: '12px' }}>
             {bancaMateria.length > 0 && (
               <div style={{ display: 'grid', gap: '6px' }}>
                 <span className="card-meta" style={{ fontWeight: 700 }}>
@@ -632,12 +659,12 @@ export function DocenteCreaQuizView({
               style={{
                 display: 'grid',
                 gap: '10px',
-                paddingTop: '10px',
-                borderTop: '1px solid var(--border-color)',
+                paddingTop: bancaMateria.length > 0 ? '10px' : 0,
+                borderTop: bancaMateria.length > 0 ? '1px solid var(--border-color)' : 'none',
               }}
             >
               <span className="card-meta" style={{ fontWeight: 700 }}>
-                Oppure crea una nuova domanda:
+                Crea una nuova domanda:
               </span>
               <div className="form-row-2">
                 <label style={{ display: 'grid', gap: '4px' }}>
@@ -648,7 +675,7 @@ export function DocenteCreaQuizView({
                     value={nuovoTipo}
                     onChange={(e) => setNuovoTipo(e.target.value as TipoDomanda)}
                   >
-                    <option value="chiusa">Scelta multipla</option>
+                    <option value="chiusa">Scelta multipla (fino a 6 opzioni)</option>
                     <option value="aperta">Risposta aperta</option>
                     <option value="numerica">Calcolo numerico</option>
                   </select>
@@ -659,6 +686,7 @@ export function DocenteCreaQuizView({
                     type="text"
                     className="form-input"
                     style={{ backgroundColor: 'var(--bg-card)' }}
+                    placeholder="Scrivi qui la domanda..."
                     value={nuovoTesto}
                     onChange={(e) => setNuovoTesto(e.target.value)}
                   />
@@ -666,7 +694,32 @@ export function DocenteCreaQuizView({
               </div>
 
               {nuovoTipo === 'chiusa' && (
-                <div style={{ display: 'grid', gap: '6px' }}>
+                <div style={{ display: 'grid', gap: '8px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <span className="card-meta" style={{ fontWeight: 700 }}>
+                      Opzioni di risposta ({opzioni.length}/{MAX_OPZIONI_MULTIPLA}) — seleziona la risposta corretta:
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      disabled={opzioni.length >= MAX_OPZIONI_MULTIPLA}
+                      onClick={() => {
+                        if (opzioni.length >= MAX_OPZIONI_MULTIPLA) return;
+                        setOpzioni((prev) => [...prev, '']);
+                      }}
+                    >
+                      + Aggiungi opzione
+                    </button>
+                  </div>
+
                   {opzioni.map((opz, idx) => (
                     <div key={idx} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                       <input
@@ -676,10 +729,13 @@ export function DocenteCreaQuizView({
                         onChange={() => setIndiceCorretto(idx)}
                         aria-label={`Segna opzione ${idx + 1} come corretta`}
                       />
+                      <span className="value-pill" style={{ minWidth: '34px', justifyContent: 'center' }}>
+                        {String.fromCharCode(65 + idx)}
+                      </span>
                       <input
                         type="text"
                         className="form-input"
-                        style={{ backgroundColor: 'var(--bg-card)' }}
+                        style={{ backgroundColor: 'var(--bg-card)', flex: 1 }}
                         placeholder={`Opzione ${idx + 1}`}
                         value={opz}
                         onChange={(e) =>
@@ -688,6 +744,21 @@ export function DocenteCreaQuizView({
                           )
                         }
                       />
+                      {opzioni.length > MIN_OPZIONI_MULTIPLA && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          aria-label={`Rimuovi opzione ${idx + 1}`}
+                          onClick={() => {
+                            setOpzioni((prev) => prev.filter((_, i) => i !== idx));
+                            setIndiceCorretto((prev) =>
+                              prev === idx ? 0 : prev > idx ? prev - 1 : prev
+                            );
+                          }}
+                        >
+                          Rimuovi
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -740,7 +811,7 @@ export function DocenteCreaQuizView({
               <div>
                 <button
                   type="button"
-                  className="btn btn-sm btn-outline"
+                  className="btn btn-sm btn-primary"
                   onClick={aggiungiDomandaManuale}
                 >
                   + Aggiungi domanda al quiz
@@ -748,7 +819,7 @@ export function DocenteCreaQuizView({
               </div>
             </div>
           </div>
-        </details>
+        </section>
 
         <SelettoreDestinatariPubblicazione
           idPrefisso="crea-quiz"
@@ -769,16 +840,16 @@ export function DocenteCreaQuizView({
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => salvaQuiz(false)}
+            onClick={() => salvaQuiz(true)}
           >
-            Pubblica quiz
+            Salva nell&apos;Archivio privato
           </button>
           <button
             type="button"
             className="btn btn-outline"
-            onClick={() => salvaQuiz(true)}
+            onClick={() => salvaQuiz(false)}
           >
-            Salva come bozza
+            Salva e pubblica subito
           </button>
         </div>
 
@@ -802,7 +873,7 @@ export function DocenteCreaQuizView({
                 className="btn btn-sm btn-primary"
                 onClick={onApriBozze}
               >
-                Vai a Bozze quiz →
+                Apri Archivio privato →
               </button>
             )}
           </div>

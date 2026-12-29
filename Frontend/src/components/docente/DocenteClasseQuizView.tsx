@@ -98,6 +98,8 @@ export function DocenteClasseQuizView({
     ottieniQuizArchivioPubblico,
     adottaQuizArchivioPerClasse,
     salvaQuizArchivioInBozza,
+    modificaQuiz,
+    eliminaQuiz,
     valutaConsegnaDocente,
   } = useDidattica();
 
@@ -118,6 +120,8 @@ export function DocenteClasseQuizView({
   const [studentiTargetArchivio, setStudentiTargetArchivio] = useState<
     Record<string, string[]>
   >({});
+  const [areaAttiva, setAreaAttiva] = useState<'quiz' | 'compiti'>('quiz');
+  const [confermaEliminaQuizId, setConfermaEliminaQuizId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     testo: string;
     studenteChat?: string;
@@ -857,94 +861,233 @@ export function DocenteClasseQuizView({
         </section>
       )}
 
-      <section className="card" style={{ display: 'grid', gap: '12px' }}>
-        <h2 style={{ margin: 0, fontSize: '1.14rem' }}>
-          Quiz attivi in {classeUpper} ({quizClasse.length})
-        </h2>
+      <section className="card" style={{ display: 'grid', gap: '16px' }}>
+        {(() => {
+          const soloQuiz = quizClasse.filter((q) => !q.isCompitoInClasse);
+          const soloCompiti = quizClasse.filter((q) => q.isCompitoInClasse);
+          const listaCorrente = areaAttiva === 'quiz' ? soloQuiz : soloCompiti;
 
-        {quizClasse.length === 0 ? (
-          <div className="empty-bento">
-            Nessun quiz pubblicato o adottato dall&apos;Archivio Pubblico per {classeUpper} (
-            {materia}).
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gap: '12px' }}>
-            {quizClasse.map((quiz) => {
-              const consegne = consegneQuiz.filter(
-                (c) =>
-                  c.quizId === quiz.id &&
-                  (!c.classeId || c.classeId.toUpperCase() === classeUpper)
-              );
-              const daValutare = consegne.filter(
-                (c) => c.stato === 'inviato_in_attesa'
-              ).length;
-              const badgeDest = etichettaDestinatariQuiz(
-                quiz,
-                classeUpper,
-                docenteId,
-                istitutoId
-              );
-
-              return (
-                <article
-                  key={quiz.id}
-                  style={{
-                    padding: '16px',
-                    borderRadius: 'var(--radius-lg)',
-                    border: '1px solid var(--border-color)',
-                    backgroundColor: 'var(--bg-primary)',
-                    display: 'grid',
-                    gap: '10px',
-                  }}
+          return (
+            <>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '10px',
+                }}
+              >
+                <div
+                  role="tablist"
+                  aria-label="Aree quiz e compiti in classe"
+                  style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}
                 >
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      justifyContent: 'space-between',
-                      alignItems: 'flex-start',
-                      gap: '10px',
-                    }}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={areaAttiva === 'quiz'}
+                    className={`btn btn-sm ${
+                      areaAttiva === 'quiz' ? 'btn-primary' : 'btn-outline'
+                    }`}
+                    style={{ borderRadius: '999px', padding: '8px 16px' }}
+                    onClick={() => setAreaAttiva('quiz')}
                   >
-                    <div style={{ display: 'grid', gap: '6px' }}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                        <span className="subject-tag">{quiz.materia}</span>
-                        <span className="score-badge">{badgeDest}</span>
-                        {quiz.isCompitoInClasse && (
-                          <span className="inline-pill-warn">Compito in classe</span>
-                        )}
-                        <span className="value-pill mono-num">
-                          {quiz.domande.length} domande
-                        </span>
-                      </div>
+                    Quiz ed esercitazioni ({soloQuiz.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={areaAttiva === 'compiti'}
+                    className={`btn btn-sm ${
+                      areaAttiva === 'compiti' ? 'btn-primary' : 'btn-outline'
+                    }`}
+                    style={{ borderRadius: '999px', padding: '8px 16px' }}
+                    onClick={() => setAreaAttiva('compiti')}
+                  >
+                    Compiti in classe ({soloCompiti.length})
+                  </button>
+                </div>
 
-                      <h3 style={{ margin: 0, fontSize: '1.12rem' }}>{quiz.titolo}</h3>
-                      <span className="card-meta">
-                        Consegne ricevute: <strong>{consegne.length}</strong>
-                        {daValutare > 0 ? ` · ${daValutare} da valutare` : ''}
-                      </span>
-                    </div>
+                <span className="card-meta">
+                  {areaAttiva === 'quiz'
+                    ? 'Esercitazioni con correzione automatica provvisoria e XP'
+                    : 'Verifiche valutate esclusivamente dal docente (senza XP)'}
+                </span>
+              </div>
 
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                      {daValutare > 0 && (
-                        <span className="inline-pill-warn mono-num">
-                          {daValutare} in attesa
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => apriDettaglioQuiz(quiz)}
+              <h2 style={{ margin: 0, fontSize: '1.14rem' }}>
+                {areaAttiva === 'quiz'
+                  ? `Quiz ed esercitazioni attivi in ${classeUpper} (${soloQuiz.length})`
+                  : `Compiti in classe attivi in ${classeUpper} (${soloCompiti.length})`}
+              </h2>
+
+              {listaCorrente.length === 0 ? (
+                <div className="empty-bento">
+                  {areaAttiva === 'quiz'
+                    ? `Nessun quiz pubblicato o adottato per ${classeUpper} (${materia}).`
+                    : `Nessun compito in classe assegnato per ${classeUpper} (${materia}).`}
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gap: '12px' }}>
+                  {listaCorrente.map((quiz) => {
+                    const consegne = consegneQuiz.filter(
+                      (c) =>
+                        c.quizId === quiz.id &&
+                        (!c.classeId || c.classeId.toUpperCase() === classeUpper)
+                    );
+                    const daValutare = consegne.filter(
+                      (c) => c.stato === 'inviato_in_attesa'
+                    ).length;
+                    const badgeDest = etichettaDestinatariQuiz(
+                      quiz,
+                      classeUpper,
+                      docenteId,
+                      istitutoId
+                    );
+                    const isProprio = !quiz.docenteId || quiz.docenteId === docenteId;
+
+                    return (
+                      <article
+                        key={quiz.id}
+                        style={{
+                          padding: '16px',
+                          borderRadius: 'var(--radius-lg)',
+                          border: '1px solid var(--border-color)',
+                          borderLeft: quiz.isCompitoInClasse
+                            ? '4px solid var(--accent-warning-border)'
+                            : '4px solid var(--accent-primary)',
+                          backgroundColor: 'var(--bg-primary)',
+                          display: 'grid',
+                          gap: '10px',
+                        }}
                       >
-                        Apri risposte alunni ({consegne.length})
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start',
+                            gap: '10px',
+                          }}
+                        >
+                          <div style={{ display: 'grid', gap: '6px' }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                              <span className="subject-tag">{quiz.materia}</span>
+                              <span className="score-badge">{badgeDest}</span>
+                              {quiz.isCompitoInClasse ? (
+                                <span className="inline-pill-warn">Compito in classe</span>
+                              ) : quiz.pubblico ? (
+                                <span className="inline-pill-ok">Pubblico</span>
+                              ) : (
+                                <span className="inline-pill-muted">Privato</span>
+                              )}
+                              <span className="value-pill mono-num">
+                                {quiz.domande.length} domande
+                              </span>
+                            </div>
+
+                            <h3 style={{ margin: 0, fontSize: '1.12rem' }}>{quiz.titolo}</h3>
+                            <span className="card-meta">
+                              Consegne ricevute: <strong>{consegne.length}</strong>
+                              {daValutare > 0 ? ` · ${daValutare} da valutare` : ''}
+                            </span>
+                          </div>
+
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                            {daValutare > 0 && (
+                              <span className="inline-pill-warn mono-num">
+                                {daValutare} in attesa
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              onClick={() => apriDettaglioQuiz(quiz)}
+                            >
+                              Apri risposte alunni ({consegne.length})
+                            </button>
+                          </div>
+                        </div>
+
+                        {isProprio && (
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              gap: '8px',
+                              paddingTop: '8px',
+                              borderTop: '1px solid var(--border-color)',
+                            }}
+                          >
+                            {onModificaQuiz && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline"
+                                onClick={() => onModificaQuiz(quiz.id)}
+                              >
+                                Revisiona / Modifica
+                              </button>
+                            )}
+                            {!quiz.isCompitoInClasse && (
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${quiz.pubblico ? 'btn-soft' : 'btn-outline'}`}
+                                onClick={() => {
+                                  const prossimo = !quiz.pubblico;
+                                  modificaQuiz(quiz.id, { pubblico: prossimo });
+                                  setFeedback({
+                                    testo: prossimo
+                                      ? `Quiz "${quiz.titolo}" reso pubblico nell'Archivio Pubblico.`
+                                      : `Quiz "${quiz.titolo}" rimosso dall'Archivio Pubblico.`,
+                                  });
+                                }}
+                              >
+                                {quiz.pubblico ? 'Rendi privato' : 'Rendi pubblico'}
+                              </button>
+                            )}
+                            {confermaEliminaQuizId === quiz.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-danger"
+                                  onClick={() => {
+                                    eliminaQuiz(quiz.id);
+                                    setConfermaEliminaQuizId(null);
+                                    setFeedback({
+                                      testo: `${quiz.isCompitoInClasse ? 'Compito' : 'Quiz'} "${quiz.titolo}" eliminato.`,
+                                    });
+                                  }}
+                                >
+                                  Conferma eliminazione
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline"
+                                  onClick={() => setConfermaEliminaQuizId(null)}
+                                >
+                                  Annulla
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline"
+                                onClick={() => setConfermaEliminaQuizId(quiz.id)}
+                              >
+                                Elimina
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          );
+        })()}
       </section>
     </div>
   );

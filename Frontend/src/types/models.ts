@@ -178,7 +178,8 @@ export type VistaDocenteSezione =
   | 'bozze_quiz'
   | 'crea_materiale'
   | 'crea_quiz'
-  | 'avvisi';
+  | 'avvisi'
+  | 'prova_strumenti';
 
 export type TabArchivioPrivato =
   | 'miei'
@@ -201,7 +202,8 @@ export type VistaFamigliaSezione =
   | 'dashboard'
   | 'andamento'
   | 'comunicazioni'
-  | 'aggiungi_studente';
+  | 'aggiungi_studente'
+  | 'prova_strumenti';
 
 export interface NavigazioneFamiglia {
   figlioId?: string;
