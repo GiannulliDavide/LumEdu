@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { generaMateriaId, useDidattica } from '../../context/DidatticaContext';
+import { didatticaApi } from '../../services/didatticaApi';
 import { generaMaterialeDaPromptAI } from '../../utils/aiDidatticaGenerator';
+import { QuickConceptMap } from '../dsa-tools/QuickConceptMap';
+import type { NodoMappaConcettuale } from '../dsa-tools/QuickConceptMap';
 import { SelettoreDestinatariPubblicazione } from './SelettoreDestinatariPubblicazione';
 import {
   creaDestinatariIniziali,
@@ -60,6 +63,10 @@ export function DocenteCreaMaterialeView({
   const [mostraSemplificato, setMostraSemplificato] = useState(
     Boolean(materialeIniziale?.contenutoSemplificato)
   );
+  const [nodiMappa, setNodiMappa] = useState<NodoMappaConcettuale[]>([]);
+  const [caricamentoAI, setCaricamentoAI] = useState(false);
+  const [caricamentoSemplifica, setCaricamentoSemplifica] = useState(false);
+  const [caricamentoMappa, setCaricamentoMappa] = useState(false);
   const [destinatari, setDestinatari] = useState<ValoreDestinatariPubblicazione>(() => {
     if (materialeIniziale) {
       return {
@@ -83,33 +90,102 @@ export function DocenteCreaMaterialeView({
     isBozza: boolean;
   } | null>(null);
 
-  const gestisciGeneraConAI = () => {
+  const gestisciGeneraConAI = async () => {
     const promptPulito = promptAI.trim();
     if (!promptPulito) {
       setErrore('Scrivi un prompt per generare automaticamente il materiale con AI.');
       return;
     }
     setErrore('');
-    const generato = generaMaterialeDaPromptAI({
-      prompt: promptPulito,
-      materia,
-    });
-    setTitolo(generato.titolo);
-    setContenuto(generato.contenuto);
-    setContenutoSemplificato(generato.contenutoSemplificato);
-    setParoleChiave(generato.paroleChiave);
-    setMostraSemplificato(true);
-    setFeedback({
-      testo: 'Materiale generato automaticamente con AI! Puoi modificarlo prima di salvare in bozza o pubblicare.',
-      isBozza: false,
-    });
+    setCaricamentoAI(true);
+    try {
+      const res = await didatticaApi.generaMaterialeAI({
+        prompt: promptPulito,
+        materia,
+      });
+      setTitolo(res.titolo);
+      setContenuto(res.contenuto);
+      setContenutoSemplificato(res.contenuto_semplificato);
+      setParoleChiave(res.parole_chiave);
+      setNodiMappa(res.nodi_mappa ?? []);
+      setMostraSemplificato(true);
+      setFeedback({
+        testo:
+          res.modalita_ai === 'api_esterna'
+            ? 'Materiale, testo semplificato e mappa concettuale generati con Gemini AI!'
+            : 'Materiale generato in modalità locale! Puoi modificarlo prima di salvare o pubblicare.',
+        isBozza: false,
+      });
+      return;
+    } catch {
+      const generato = generaMaterialeDaPromptAI({
+        prompt: promptPulito,
+        materia,
+      });
+      setTitolo(generato.titolo);
+      setContenuto(generato.contenuto);
+      setContenutoSemplificato(generato.contenutoSemplificato);
+      setParoleChiave(generato.paroleChiave);
+      setNodiMappa(
+        generato.paroleChiave.slice(0, 5).map((k) => ({ etichetta: k }))
+      );
+      setMostraSemplificato(true);
+      setFeedback({
+        testo: 'Materiale generato automaticamente (modalità locale)! Puoi modificarlo prima di salvare.',
+        isBozza: false,
+      });
+    } finally {
+      setCaricamentoAI(false);
+    }
   };
 
-  const gestisciSemplificaManuale = () => {
+  const gestisciSemplificaManuale = async () => {
     if (!contenuto.trim()) return;
-    setContenutoSemplificato(semplificaTestoConIA(contenuto));
-    setParoleChiave(estraiParoleChiaveIA(contenuto));
-    setMostraSemplificato(true);
+    setCaricamentoSemplifica(true);
+    try {
+      const res = await didatticaApi.semplificaTestoAI(contenuto);
+      setContenutoSemplificato(res.contenuto_semplificato);
+      if (res.parole_chiave.length > 0) setParoleChiave(res.parole_chiave);
+      setMostraSemplificato(true);
+      setFeedback({
+        testo:
+          res.modalita_ai === 'api_esterna'
+            ? 'Testo semplificato generato con Gemini AI!'
+            : 'Testo semplificato generato in modalità locale.',
+        isBozza: false,
+      });
+    } catch {
+      setContenutoSemplificato(semplificaTestoConIA(contenuto));
+      setParoleChiave(estraiParoleChiaveIA(contenuto));
+      setMostraSemplificato(true);
+    } finally {
+      setCaricamentoSemplifica(false);
+    }
+  };
+
+  const gestisciGeneraMappaAI = async () => {
+    if (!contenuto.trim()) return;
+    setCaricamentoMappa(true);
+    try {
+      const res = await didatticaApi.generaMappaConcettualeAI({
+        titolo: titolo.trim() || materia,
+        contenuto,
+        max_nodi: 5,
+      });
+      setNodiMappa(res.nodi);
+      setFeedback({
+        testo:
+          res.modalita_ai === 'api_esterna'
+            ? 'Mappa concettuale generata con Gemini AI!'
+            : 'Mappa concettuale generata in modalità locale.',
+        isBozza: false,
+      });
+    } catch {
+      const pk = paroleChiave.length > 0 ? paroleChiave : estraiParoleChiaveIA(contenuto);
+      setNodiMappa(pk.slice(0, 5).map((k) => ({ etichetta: k })));
+    } finally {
+      setCaricamentoMappa(false);
+    }
   };
 
   const resetCampi = () => {
@@ -118,6 +194,7 @@ export function DocenteCreaMaterialeView({
     setContenuto('');
     setContenutoSemplificato('');
     setParoleChiave([]);
+    setNodiMappa([]);
     setMostraSemplificato(false);
     setDestinatari(creaDestinatariIniziali(gruppiMateria));
   };
@@ -311,10 +388,11 @@ export function DocenteCreaMaterialeView({
           <button
             type="button"
             className="btn btn-audio"
-            onClick={gestisciGeneraConAI}
+            disabled={caricamentoAI}
+            onClick={() => void gestisciGeneraConAI()}
             style={{ alignSelf: 'center' }}
           >
-            Genera materiale con AI
+            {caricamentoAI ? 'Generazione AI...' : 'Genera materiale con AI'}
           </button>
         </div>
       </section>
@@ -347,6 +425,31 @@ export function DocenteCreaMaterialeView({
             value={contenuto}
             onChange={(e) => setContenuto(e.target.value)}
           />
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-audio"
+              disabled={caricamentoSemplifica || !contenuto.trim()}
+              onClick={() => void gestisciSemplificaManuale()}
+            >
+              {caricamentoSemplifica ? 'Semplificazione...' : 'Semplifica con AI'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              disabled={caricamentoMappa || !contenuto.trim()}
+              onClick={() => void gestisciGeneraMappaAI()}
+            >
+              {caricamentoMappa ? 'Generazione mappa...' : 'Genera mappa concettuale AI'}
+            </button>
+          </div>
+          {nodiMappa.length > 0 && (
+            <QuickConceptMap
+              titolo={titolo.trim() || materia}
+              descrizione="Anteprima della mappa concettuale generata dall'AI:"
+              nodi={nodiMappa}
+            />
+          )}
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>

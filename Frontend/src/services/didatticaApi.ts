@@ -514,10 +514,18 @@ export const didatticaApi = {
     return apiRequest<TentativoApi[]>(`/tentativi${suffix}`);
   },
 
-  revisionaTentativo(tentativoId: number, punteggioFinale: number): Promise<TentativoApi> {
+  revisionaTentativo(
+    tentativoId: number,
+    punteggioFinale: number,
+    opzioni?: { invia_in_chat?: boolean; messaggio_chat?: string }
+  ): Promise<TentativoApi> {
     return apiRequest<TentativoApi>(`/tentativi/${tentativoId}/revisione`, {
       method: 'PATCH',
-      body: { punteggio_finale: punteggioFinale },
+      body: {
+        punteggio_finale: punteggioFinale,
+        ...(opzioni?.invia_in_chat ? { invia_in_chat: true } : {}),
+        ...(opzioni?.messaggio_chat ? { messaggio_chat: opzioni.messaggio_chat } : {}),
+      },
     });
   },
 
@@ -681,6 +689,9 @@ export const didatticaApi = {
   semplificaTestoAI(testo: string): Promise<{
     contenuto_semplificato: string;
     parole_chiave: string[];
+    num_parole?: number;
+    modalita_ai?: string;
+    tempo_elaborazione_ms?: number;
   }> {
     return apiRequest('/ai/semplifica-testo', { method: 'POST', body: { testo } });
   },
@@ -733,5 +744,33 @@ export const didatticaApi = {
     }>;
   }> {
     return apiRequest('/ai/genera-quiz', { method: 'POST', body: payload });
+  },
+
+  generaMaterialeAI(payload: {
+    prompt: string;
+    materia: string;
+  }): Promise<{
+    titolo: string;
+    contenuto: string;
+    contenuto_semplificato: string;
+    parole_chiave: string[];
+    nodi_mappa: Array<{ etichetta: string; dettaglio: string }>;
+    modalita_ai: string;
+    tempo_elaborazione_ms: number;
+  }> {
+    return apiRequest('/ai/genera-materiale', { method: 'POST', body: payload });
+  },
+
+  generaMappaConcettualeAI(payload: {
+    titolo: string;
+    contenuto: string;
+    max_nodi?: number;
+  }): Promise<{
+    titolo: string;
+    nodi: Array<{ etichetta: string; dettaglio: string }>;
+    modalita_ai: string;
+    tempo_elaborazione_ms: number;
+  }> {
+    return apiRequest('/ai/genera-mappa-concettuale', { method: 'POST', body: payload });
   },
 };

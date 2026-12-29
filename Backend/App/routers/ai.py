@@ -9,6 +9,8 @@ from ..services.ai_service import (
     MAX_PAROLE_AI,
     genera_avviso_famiglia_ai,
     genera_bozze_quiz,
+    genera_mappa_concettuale_ai,
+    genera_materiale_ai,
     genera_quiz_da_prompt_e_materiale,
     semplifica_testo,
     spiega_risposta_ai,
@@ -134,7 +136,7 @@ def semplifica_testo_libero(
     dati: SemplificaTestoRequest,
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
 ):
-    _verifica_docente(contesto)
+    _ = contesto
     _valida_limite_parole(dati.testo)
 
     ris = semplifica_testo(dati.testo)
@@ -383,5 +385,78 @@ def genera_avviso_famiglia_endpoint(
         messaggio=ris.messaggio,
         modalita_ai=ris.modalita_ai,
         variante_id=ris.variante_id,
+        tempo_elaborazione_ms=ris.tempo_elaborazione_ms,
+    )
+
+
+class NodoMappaOut(BaseModel):
+    etichetta: str
+    dettaglio: str = ""
+
+
+class GeneraMaterialeAIRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=2000)
+    materia: str = Field(min_length=1, max_length=120)
+
+
+class GeneraMaterialeAIResponse(BaseModel):
+    titolo: str
+    contenuto: str
+    contenuto_semplificato: str
+    parole_chiave: list[str]
+    nodi_mappa: list[NodoMappaOut]
+    modalita_ai: str
+    tempo_elaborazione_ms: int
+
+
+@router.post("/genera-materiale", response_model=GeneraMaterialeAIResponse)
+def genera_materiale_endpoint(
+    dati: GeneraMaterialeAIRequest,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+):
+    """Genera una scheda didattica completa (inclusa versione semplificata DSA e nodi mappa) con Gemini API."""
+    _verifica_docente(contesto)
+    ris = genera_materiale_ai(prompt=dati.prompt, materia=dati.materia)
+    return GeneraMaterialeAIResponse(
+        titolo=ris.titolo,
+        contenuto=ris.contenuto,
+        contenuto_semplificato=ris.contenuto_semplificato,
+        parole_chiave=ris.parole_chiave,
+        nodi_mappa=[NodoMappaOut(**n) for n in ris.nodi_mappa],
+        modalita_ai=ris.modalita_ai,
+        tempo_elaborazione_ms=ris.tempo_elaborazione_ms,
+    )
+
+
+class GeneraMappaConcettualeRequest(BaseModel):
+    titolo: str = Field(min_length=1, max_length=200)
+    contenuto: str = Field(min_length=1)
+    max_nodi: int = Field(default=5, ge=2, le=8)
+
+
+class GeneraMappaConcettualeResponse(BaseModel):
+    titolo: str
+    nodi: list[NodoMappaOut]
+    modalita_ai: str
+    tempo_elaborazione_ms: int
+
+
+@router.post("/genera-mappa-concettuale", response_model=GeneraMappaConcettualeResponse)
+def genera_mappa_concettuale_endpoint(
+    dati: GeneraMappaConcettualeRequest,
+    contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
+):
+    """Genera i nodi di una mappa concettuale inclusiva DSA tramite Gemini API."""
+    _ = contesto
+    _valida_limite_parole(dati.contenuto)
+    ris = genera_mappa_concettuale_ai(
+        titolo=dati.titolo,
+        contenuto=dati.contenuto,
+        max_nodi=dati.max_nodi,
+    )
+    return GeneraMappaConcettualeResponse(
+        titolo=ris.titolo,
+        nodi=[NodoMappaOut(**n) for n in ris.nodi],
+        modalita_ai=ris.modalita_ai,
         tempo_elaborazione_ms=ris.tempo_elaborazione_ms,
     )

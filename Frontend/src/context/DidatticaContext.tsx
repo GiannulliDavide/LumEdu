@@ -5175,6 +5175,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       stanzaId?: string;
     }
   ) => {
+    let testoMessaggioPrivatoDb = '';
     setStato((prev) => {
       const target = prev.consegneQuiz.find((c) => c.id === consegnaId);
       if (!target) return prev;
@@ -5337,6 +5338,7 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
             ? ['(Compito in classe: questa valutazione non influisce su punteggio XP e badge della piattaforma.)']
             : []),
         ].join('\n');
+        testoMessaggioPrivatoDb = testoChat;
 
         const nuovoMessaggioPrivato: MessaggioChat = {
           id: generaId('msg-val'),
@@ -5434,7 +5436,31 @@ export function DidatticaProvider({ children }: { children: ReactNode }) {
       0
     );
     if (Number.isFinite(tentIdNum) && tentIdNum > 0) {
-      void didatticaApi.revisionaTentativo(tentIdNum, totaleFinale).catch(() => {});
+      const targetSync = stato.consegneQuiz.find((c) => c.id === consegnaId);
+      const quizSync = targetSync
+        ? stato.quizDidattici.find((q) => q.id === targetSync.quizId)
+        : undefined;
+      const messaggioFallback =
+        testoMessaggioPrivatoDb ||
+        (opzioni?.inviaInChat && targetSync
+          ? [
+              `Valutazione ${quizSync?.isCompitoInClasse ? 'Compito in classe' : 'Quiz'} "${quizSync?.titolo ?? targetSync.materia}": ${totaleFinale}/${targetSync.punteggioMassimoTotale} pt.`,
+              ...targetSync.risposte.map((risp, idx) => {
+                const v = valutazioni.find((val) => val.domandaId === risp.domandaId);
+                const p = v?.punteggioFinale ?? 0;
+                const nota = v?.feedbackDocente?.trim()
+                  ? ` — Nota/errori: ${v.feedbackDocente.trim()}`
+                  : '';
+                return `D${idx + 1}: ${p}/${risp.punteggioMax} pt${nota}`;
+              }),
+            ].join('\n')
+          : '');
+      void didatticaApi
+        .revisionaTentativo(tentIdNum, totaleFinale, {
+          invia_in_chat: Boolean(opzioni?.inviaInChat && messaggioFallback),
+          messaggio_chat: messaggioFallback || undefined,
+        })
+        .catch(() => {});
     }
   };
 

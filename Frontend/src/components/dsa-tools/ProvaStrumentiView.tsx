@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useDsa } from '../../context/DsaContext';
 import { useAuth } from '../../context/AuthContext';
+import { didatticaApi } from '../../services/didatticaApi';
 import { valutaRispostaTestuale } from '../../utils/ortografia';
 import { TtsTextReader } from './TtsTextReader';
 import { VisualMathSupport } from './VisualMathSupport';
 import { SupportCalculator } from './SupportCalculator';
 import { QuickConceptMap } from './QuickConceptMap';
+import type { NodoMappaConcettuale } from './QuickConceptMap';
 import { VoiceDictationButton } from './VoiceDictationButton';
 import type { TemaDsa } from '../../types/models';
 
@@ -158,6 +160,11 @@ export function ProvaStrumentiView() {
   const [esempioStudioId, setEsempioStudioId] = useState(ESEMPI_TESTO_SEMPLIFICATO[0].id);
   const [usaTestoSemplificatoDemo, setUsaTestoSemplificatoDemo] = useState(true);
   const [mostraMappaDemo, setMostraMappaDemo] = useState(true);
+  const [testoSemplificatoAiMap, setTestoSemplificatoAiMap] = useState<Record<string, string>>({});
+  const [nodiMappaAiMap, setNodiMappaAiMap] = useState<Record<string, NodoMappaConcettuale[]>>({});
+  const [caricaSemplAi, setCaricaSemplAi] = useState(false);
+  const [caricaMappaAi, setCaricaMappaAi] = useState(false);
+  const [feedbackDemoAi, setFeedbackDemoAi] = useState('');
 
   const voceParolaOrt = PAROLE_ORTOGRAFIA_PROVA[indiceParolaOrt] ?? PAROLE_ORTOGRAFIA_PROVA[0];
   const provaOrtografiaAttesa = voceParolaOrt.attesa;
@@ -681,7 +688,73 @@ export function ProvaStrumentiView() {
           >
             Mappa concettuale rapida: {mostraMappaDemo ? 'ATTIVA' : 'SPENTA'}
           </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-audio"
+            disabled={caricaSemplAi}
+            onClick={async () => {
+              setCaricaSemplAi(true);
+              setFeedbackDemoAi('');
+              try {
+                const res = await didatticaApi.semplificaTestoAI(esempioStudioAttivo.originale);
+                setTestoSemplificatoAiMap((prev) => ({
+                  ...prev,
+                  [esempioStudioAttivo.id]: res.contenuto_semplificato,
+                }));
+                setUsaTestoSemplificatoDemo(true);
+                setFeedbackDemoAi(
+                  res.modalita_ai === 'api_esterna'
+                    ? 'Testo semplificato rigenerato in tempo reale con Gemini AI!'
+                    : 'Testo semplificato generato in modalità locale.'
+                );
+              } catch {
+                setFeedbackDemoAi('Modalità esempio offline attiva.');
+              } finally {
+                setCaricaSemplAi(false);
+              }
+            }}
+          >
+            {caricaSemplAi ? 'Semplificazione AI...' : 'Semplifica con AI'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-audio"
+            disabled={caricaMappaAi}
+            onClick={async () => {
+              setCaricaMappaAi(true);
+              setFeedbackDemoAi('');
+              try {
+                const res = await didatticaApi.generaMappaConcettualeAI({
+                  titolo: esempioStudioAttivo.titolo,
+                  contenuto: esempioStudioAttivo.originale,
+                  max_nodi: 5,
+                });
+                setNodiMappaAiMap((prev) => ({
+                  ...prev,
+                  [esempioStudioAttivo.id]: res.nodi,
+                }));
+                setMostraMappaDemo(true);
+                setFeedbackDemoAi(
+                  res.modalita_ai === 'api_esterna'
+                    ? 'Mappa concettuale rigenerata in tempo reale con Gemini AI!'
+                    : 'Mappa concettuale generata in modalità locale.'
+                );
+              } catch {
+                setFeedbackDemoAi('Modalità esempio offline attiva.');
+              } finally {
+                setCaricaMappaAi(false);
+              }
+            }}
+          >
+            {caricaMappaAi ? 'Generazione mappa AI...' : 'Genera mappa con AI'}
+          </button>
         </div>
+
+        {feedbackDemoAi && (
+          <div role="status" className="quiz-feedback correct" style={{ marginTop: 0 }}>
+            {feedbackDemoAi}
+          </div>
+        )}
 
         <div
           style={{
@@ -707,7 +780,7 @@ export function ProvaStrumentiView() {
             }}
           >
             {usaTestoSemplificatoDemo
-              ? esempioStudioAttivo.semplificato
+              ? (testoSemplificatoAiMap[esempioStudioAttivo.id] ?? esempioStudioAttivo.semplificato)
               : esempioStudioAttivo.originale}
           </p>
         </div>
@@ -716,7 +789,7 @@ export function ProvaStrumentiView() {
           <QuickConceptMap
             titolo={esempioStudioAttivo.titolo}
             descrizione="Schema sintetico generato dai concetti chiave della lezione:"
-            nodi={esempioStudioAttivo.nodiMappa}
+            nodi={nodiMappaAiMap[esempioStudioAttivo.id] ?? esempioStudioAttivo.nodiMappa}
           />
         )}
       </section>

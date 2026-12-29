@@ -71,6 +71,25 @@ class RisultatoAvvisoFamiglia:
     tempo_elaborazione_ms: int
 
 
+@dataclass
+class RisultatoMaterialeAI:
+    titolo: str
+    contenuto: str
+    contenuto_semplificato: str
+    parole_chiave: list[str]
+    nodi_mappa: list[dict[str, str]]
+    modalita_ai: str
+    tempo_elaborazione_ms: int
+
+
+@dataclass
+class RisultatoMappaConcettualeAI:
+    titolo: str
+    nodi: list[dict[str, str]]
+    modalita_ai: str
+    tempo_elaborazione_ms: int
+
+
 _SOSTITUZIONI_LESSICALI: tuple[tuple[str, str], ...] = (
     ("al fine di", "per"),
     ("in grado di", "capace di"),
@@ -1230,6 +1249,159 @@ def genera_quiz_da_prompt_e_materiale(
     return RisultatoGenerazioneQuiz(
         bozze_domande=bozze_loc,
         num_parole=num_parole,
+        modalita_ai="locale_gratuita",
+        tempo_elaborazione_ms=ms,
+    )
+
+
+def genera_materiale_ai(
+    prompt: str,
+    materia: str,
+) -> RisultatoMaterialeAI:
+    """Genera una scheda didattica completa (testo, versione semplificata DSA, parole chiave e nodi mappa) tramite Gemini API."""
+    t0 = time.perf_counter()
+    prompt_pulito = prompt.strip()
+    materia_pulita = materia.strip() or "Disciplina scolastica"
+
+    system_prompt = (
+        "Sei un docente italiano esperto di didattica inclusiva DSA. "
+        "Genera una scheda didattica chiara, accurata e completa in italiano, senza corsivo né markdown pesante. "
+        "Rispondi SOLO con JSON valido nel formato esatto: "
+        '{"titolo": "...", "contenuto": "...", '
+        '"contenuto_semplificato": "Frasi brevi separate da \\n", '
+        '"parole_chiave": ["parola1", "parola2", "..."], '
+        '"nodi_mappa": [{"etichetta": "...", "dettaglio": "..."}]}'
+    )
+    user_prompt = f"Materia: {materia_pulita}\nRichiesta del docente: {prompt_pulito}"
+
+    risposta_llm = _chiama_llm_compatibile(system_prompt, user_prompt, temperature=0.5)
+    if risposta_llm:
+        dati = _estrai_json(risposta_llm)
+        if dati:
+            titolo = str(dati.get("titolo", "")).strip() or prompt_pulito[:80]
+            contenuto = str(dati.get("contenuto", "")).strip()
+            sempl = str(dati.get("contenuto_semplificato", "")).strip()
+            pk_raw = dati.get("parole_chiave")
+            pk = (
+                [str(x).strip() for x in pk_raw if str(x).strip()][:8]
+                if isinstance(pk_raw, list)
+                else []
+            )
+            nodi_raw = dati.get("nodi_mappa")
+            nodi: list[dict[str, str]] = []
+            if isinstance(nodi_raw, list):
+                for n in nodi_raw[:6]:
+                    if isinstance(n, dict) and str(n.get("etichetta", "")).strip():
+                        nodi.append(
+                            {
+                                "etichetta": str(n.get("etichetta", "")).strip(),
+                                "dettaglio": str(n.get("dettaglio", "")).strip(),
+                            }
+                        )
+            if contenuto:
+                if not sempl:
+                    sempl, pk_loc = _semplifica_locale(contenuto)
+                    if not pk:
+                        pk = pk_loc
+                if not pk:
+                    pk = _estrai_parole_chiave(contenuto, limite=8)
+                if not nodi:
+                    nodi = [
+                        {"etichetta": k.capitalize(), "dettaglio": f"Concetto chiave di {materia_pulita}"}
+                        for k in pk[:5]
+                    ]
+                ms = int((time.perf_counter() - t0) * 1000)
+                return RisultatoMaterialeAI(
+                    titolo=titolo,
+                    contenuto=contenuto,
+                    contenuto_semplificato=sempl,
+                    parole_chiave=pk,
+                    nodi_mappa=nodi,
+                    modalita_ai="api_esterna",
+                    tempo_elaborazione_ms=ms,
+                )
+
+    # Fallback locale intelligente
+    titolo_loc = prompt_pulito[:70].strip().capitalize()
+    contenuto_loc = (
+        f"Scheda didattica di {materia_pulita} dedicata a: {prompt_pulito}. "
+        f"Individua i concetti principali, collegali agli esempi visti in classe e "
+        f"usa le parole chiave per organizzare un ripasso semplice e ordinato."
+    )
+    sempl_loc, pk_loc = _semplifica_locale(contenuto_loc)
+    nodi_loc = [
+        {"etichetta": k.capitalize(), "dettaglio": f"Punto chiave su {titolo_loc}"}
+        for k in pk_loc[:4]
+    ]
+    ms = int((time.perf_counter() - t0) * 1000)
+    return RisultatoMaterialeAI(
+        titolo=titolo_loc,
+        contenuto=contenuto_loc,
+        contenuto_semplificato=sempl_loc,
+        parole_chiave=pk_loc,
+        nodi_mappa=nodi_loc,
+        modalita_ai="locale_gratuita",
+        tempo_elaborazione_ms=ms,
+    )
+
+
+def genera_mappa_concettuale_ai(
+    titolo: str,
+    contenuto: str,
+    max_nodi: int = 5,
+) -> RisultatoMappaConcettualeAI:
+    """Genera i nodi sintetici di una mappa concettuale inclusiva DSA tramite Gemini API."""
+    t0 = time.perf_counter()
+    titolo_pulito = titolo.strip() or "Argomento"
+    testo_pulito = contenuto.strip()
+    limite = max(2, min(8, max_nodi))
+
+    system_prompt = (
+        "Sei un esperto di didattica inclusiva DSA. "
+        f"Estrai esattamente {limite} concetti chiave collegati al titolo e al testo forniti "
+        "per costruire una mappa concettuale rapida e chiarissima in italiano (senza corsivo). "
+        "Ogni nodo deve avere un'etichetta breve (1-3 parole) e un dettaglio semplicissimo (max 10 parole). "
+        "Rispondi SOLO con JSON valido nel formato: "
+        '{"titolo": "...", "nodi": [{"etichetta": "...", "dettaglio": "..."}]}'
+    )
+    user_prompt = f"Titolo: {titolo_pulito}\n\nTesto:\n{testo_pulito}"
+
+    risposta_llm = _chiama_llm_compatibile(system_prompt, user_prompt, temperature=0.3)
+    if risposta_llm:
+        dati = _estrai_json(risposta_llm)
+        if dati:
+            nodi_raw = dati.get("nodi")
+            nodi: list[dict[str, str]] = []
+            if isinstance(nodi_raw, list):
+                for n in nodi_raw[:limite]:
+                    if isinstance(n, dict):
+                        et = str(n.get("etichetta", "")).strip()
+                        det = str(n.get("dettaglio", "")).strip()
+                        if et:
+                            nodi.append({"etichetta": et, "dettaglio": det})
+            if len(nodi) >= 2:
+                ms = int((time.perf_counter() - t0) * 1000)
+                return RisultatoMappaConcettualeAI(
+                    titolo=str(dati.get("titolo", "")).strip() or titolo_pulito,
+                    nodi=nodi,
+                    modalita_ai="api_esterna",
+                    tempo_elaborazione_ms=ms,
+                )
+
+    keywords = _estrai_parole_chiave(f"{titolo_pulito} {testo_pulito}", limite=limite)
+    frasi = _dividi_frasi_pulite(testo_pulito)
+    nodi_loc: list[dict[str, str]] = []
+    for k in keywords[:limite]:
+        frase_match = next((f for f in frasi if k.lower() in f.lower()), "")
+        dettaglio = frase_match[:75].strip() if frase_match else f"Concetto legato a {titolo_pulito}"
+        nodi_loc.append({"etichetta": k.capitalize(), "dettaglio": dettaglio})
+    if not nodi_loc:
+        nodi_loc.append({"etichetta": titolo_pulito, "dettaglio": "Concetto principale"})
+
+    ms = int((time.perf_counter() - t0) * 1000)
+    return RisultatoMappaConcettualeAI(
+        titolo=titolo_pulito,
+        nodi=nodi_loc,
         modalita_ai="locale_gratuita",
         tempo_elaborazione_ms=ms,
     )

@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { generaMateriaId, useDidattica } from '../../context/DidatticaContext';
-import { didatticaApi } from '../../services/didatticaApi';
 import { ottieniNomeIstituto } from '../../services/istitutiService';
 import type { MaterialeDidattico } from '../../types/models';
 
@@ -82,29 +81,12 @@ export function DocenteClasseMaterialiView({
   const [mostraArchivioPubblico, setMostraArchivioPubblico] = useState(false);
   const [mostraGestioneGruppo, setMostraGestioneGruppo] = useState(false);
   const [confermaEliminaGruppo, setConfermaEliminaGruppo] = useState(false);
-  const [confermaEliminaClasse, setConfermaEliminaClasse] = useState(false);
   const [confermaRimuoviStudente, setConfermaRimuoviStudente] = useState<string | null>(null);
-  const [classiDb, setClassiDb] = useState<Array<{ id: number; nome: string; anno_scolastico: string }>>([]);
   const [studentiTargetArchivio, setStudentiTargetArchivio] = useState<
     Record<string, string[]>
   >({});
   const [confermaEliminaId, setConfermaEliminaId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string>('');
-
-  useEffect(() => {
-    let annullato = false;
-    didatticaApi
-      .elencoClassiDettaglio()
-      .then((lista) => {
-        if (!annullato) setClassiDb(lista);
-      })
-      .catch(() => {
-        if (!annullato) setClassiDb([]);
-      });
-    return () => {
-      annullato = true;
-    };
-  }, [istitutoId]);
 
   const gruppo = gruppiClasse.find(
     (g) =>
@@ -201,12 +183,7 @@ export function DocenteClasseMaterialiView({
           </div>
         </div>
 
-        {mostraGestioneGruppo && gruppo && (() => {
-          const nomeBaseClasse = classeUpper.split(' - ')[0]?.trim() || classeUpper;
-          const classeDbMatch = classiDb.find(
-            (c) => c.nome.trim().toUpperCase() === nomeBaseClasse
-          );
-          return (
+        {mostraGestioneGruppo && gruppo && (
             <div
               style={{
                 padding: '14px',
@@ -323,54 +300,9 @@ export function DocenteClasseMaterialiView({
                     Elimina gruppo {gruppo.nome}
                   </button>
                 )}
-
-                {classeDbMatch &&
-                  (confermaEliminaClasse ? (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger"
-                        onClick={() => {
-                          void didatticaApi
-                            .eliminaClasse(classeDbMatch.id)
-                            .then(() => {
-                              setClassiDb((prev) =>
-                                prev.filter((c) => c.id !== classeDbMatch.id)
-                              );
-                              setConfermaEliminaClasse(false);
-                              setFeedback(
-                                `Classe ${classeDbMatch.nome} (${classeDbMatch.anno_scolastico}) eliminata.`
-                              );
-                              onGruppoEliminato?.();
-                            })
-                            .catch(() => {
-                              setFeedback('Impossibile eliminare la classe selezionata.');
-                            });
-                        }}
-                      >
-                        Conferma eliminazione classe {classeDbMatch.nome}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline"
-                        onClick={() => setConfermaEliminaClasse(false)}
-                      >
-                        Annulla
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      onClick={() => setConfermaEliminaClasse(true)}
-                    >
-                      Elimina classe {classeDbMatch.nome}
-                    </button>
-                  ))}
               </div>
             </div>
-          );
-        })()}
+        )}
 
         {feedback && (
           <div role="status" className="quiz-feedback correct" style={{ marginTop: 0 }}>

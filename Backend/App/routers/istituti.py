@@ -375,32 +375,17 @@ def associa_docente_a_classe(
     return {"id": riga.id, "stato": "creato"}
 
 
-@router.delete("/classi/{classe_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/classi/{classe_id}", status_code=status.HTTP_403_FORBIDDEN)
 def elimina_classe(
     classe_id: int,
     contesto: ContestoAutenticato = Depends(ottieni_contesto_corrente),
     db: Session = Depends(get_db),
 ):
-    if contesto.ruolo != "docente" or contesto.docente is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Funzione riservata agli account docente.",
-        )
-
-    classe = (
-        db.query(models.Classe)
-        .filter(
-            models.Classe.id == classe_id,
-            models.Classe.id_istituto == contesto.istituto_attivo_id,
-        )
-        .first()
+    _ = (classe_id, contesto, db)
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Non è possibile eliminare un'intera classe: puoi eliminare solo un singolo gruppo.",
     )
-    if classe is None:
-        raise HTTPException(status_code=404, detail="Classe non trovata nell'istituto attivo.")
-
-    # Rimuove eventuali gruppi associati a questa classe del docente o imposta id_classe = None via FK
-    db.delete(classe)
-    db.commit()
 
 
 @router.delete(

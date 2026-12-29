@@ -168,6 +168,8 @@ class TentativoOut(BaseModel):
 
 class RevisioneTentativoRequest(BaseModel):
     punteggio_finale: float = Field(ge=0.0)
+    invia_in_chat: bool = False
+    messaggio_chat: str | None = None
 
 
 def _verifica_docente(contesto: ContestoAutenticato) -> models.Docente:
@@ -1463,6 +1465,79 @@ def revisiona_tentativo(
                         ),
                     )
                 )
+
+    # Salvataggio effettivo del messaggio di valutazione nella chat privata docente-studente
+    if dati.invia_in_chat and dati.messaggio_chat and dati.messaggio_chat.strip():
+        testo_chat = dati.messaggio_chat.strip()
+        conv_priv = (
+            db.query(models.Conversazione)
+            .join(models.Gruppo, models.Gruppo.id == models.Conversazione.id_gruppo)
+            .filter(
+                models.Conversazione.tipo == "privata",
+                models.Conversazione.id_docente == docente.id,
+                models.Conversazione.id_studente == t.id_studente,
+                models.Gruppo.id_materia == qz.id_materia,
+            )
+            .first()
+        )
+        if conv_priv is None:
+            conv_priv = (
+                db.query(models.Conversazione)
+                .filter(
+                    models.Conversazione.tipo == "privata",
+                    models.Conversazione.id_docente == docente.id,
+                    models.Conversazione.id_studente == t.id_studente,
+                )
+                .first()
+            )
+        if conv_priv is None:
+            stu_obj_chat = db.query(models.Studente).filter_by(id=t.id_studente).first()
+            stu_u_chat = db.query(models.Utente).filter_by(id=t.id_studente).first()
+            ist_id_chat = (
+                stu_obj_chat.id_istituto
+                if stu_obj_chat is not None
+                else contesto.istituto_attivo_id
+            )
+            gruppo_priv = models.Gruppo(
+                id_istituto=ist_id_chat,
+                id_classe=None,
+                id_docente=docente.id,
+                id_materia=qz.id_materia,
+                nome=f"Privata - {stu_u_chat.nome if stu_u_chat else 'Studente'}",
+                descrizione="Canale individuale docente-studente",
+                is_privato=True,
+            )
+            db.add(gruppo_priv)
+            db.flush()
+            db.add(models.GruppoStudente(id_gruppo=gruppo_priv.id, id_studente=t.id_studente))
+            conv_priv = models.Conversazione(
+                id_gruppo=gruppo_priv.id,
+                tipo="privata",
+                testo=f"Chat privata con {stu_u_chat.nome if stu_u_chat else 'Studente'}.",
+                id_docente=docente.id,
+                id_studente=t.id_studente,
+            )
+            db.add(conv_priv)
+            db.flush()
+
+        db.add(
+            models.Messaggio(
+                testo=testo_chat,
+                id_utente=contesto.utente.id,
+                id_conversazione=conv_priv.id,
+            )
+        )
+        db.add(
+            models.Comunicazione(
+                id_docente=docente.id,
+                id_materia=qz.id_materia,
+                id_studente=t.id_studente,
+                id_famiglia=None,
+                tipo="comunicazione",
+                titolo=f"Valutazione: {qz.titolo}",
+                testo=testo_chat[:500],
+            )
+        )
 
     db.commit()
     db.refresh(t)
