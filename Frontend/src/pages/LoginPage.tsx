@@ -703,22 +703,45 @@ export function LoginPage() {
               onSubmit={gestisciSubmitTokenFamiglia}
               style={{ display: 'grid', gap: '14px' }}
             >
-              <p
+              <div
                 style={{
                   margin: 0,
-                  padding: '10px 12px',
+                  padding: '12px 14px',
                   borderRadius: 'var(--radius-md)',
                   backgroundColor: 'var(--bg-subtle)',
                   border: '1px solid var(--border-color)',
                   fontSize: '0.88rem',
                   color: 'var(--text-secondary)',
+                  display: 'grid',
+                  gap: '6px',
                 }}
               >
-                Registra un account Famiglia con il codice di attivazione fornito dalla
-                scuola (valido fino a un massimo di <strong>2 utilizzi</strong>). Dopo
-                l&apos;attivazione potrai accedere sempre con la tua e-mail personale e
-                password, e aggiungere altri figli dalla sidebar.
-              </p>
+                <strong style={{ color: 'var(--text-primary)' }}>
+                  Come creare un nuovo account Famiglia (4 passaggi):
+                </strong>
+                <ol style={{ margin: 0, paddingLeft: '18px', display: 'grid', gap: '3px' }}>
+                  <li>
+                    Inserisci un <strong>Codice Token valido</strong> dello studente
+                    (es. <code className="mono-code">LUM-DC-2026F</code>,{' '}
+                    <code className="mono-code">LUM-ES-2026F</code> o{' '}
+                    <code className="mono-code">LUM-FB-2026F</code>).
+                  </li>
+                  <li>Scrivi nome e cognome del genitore.</li>
+                  <li>
+                    Usa un&apos;<strong>e-mail personale nuova</strong> (non già
+                    registrata nel sistema).
+                  </li>
+                  <li>
+                    Scegli una password di almeno <strong>8 caratteri</strong> e premi il
+                    pulsante qui sotto.
+                  </li>
+                </ol>
+                <span style={{ fontSize: '0.82rem' }}>
+                  Hai già creato l&apos;account? Usa la scheda{' '}
+                  <strong>Accedi Famiglia</strong>. Per collegare un altro figlio potrai
+                  usare <strong>Aggiungi studente</strong> dopo l&apos;accesso.
+                </span>
+              </div>
 
               <div className="form-row-2">
                 <div style={{ display: 'grid', gap: '6px' }}>
@@ -800,8 +823,15 @@ export function LoginPage() {
                 </div>
               </div>
 
-              <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
-                Attiva profilo Famiglia e collega studente
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={caricamento}
+                style={{ width: '100%' }}
+              >
+                {caricamento
+                  ? 'Attivazione in corso...'
+                  : 'Attiva profilo Famiglia e collega studente'}
               </button>
             </form>
           )}
